@@ -2,7 +2,7 @@ import { backendFetch } from '../../../../lib/backend';
 import { getAdminEmail } from '../../../../lib/adminAuth';
 import { getAccess } from '../../../../lib/access';
 import { canView } from '../../../../lib/permissions';
-import { EmptyState, FilterTabs } from '../../../../components/ui';
+import { EmptyState } from '../../../../components/ui';
 import { DashboardShell } from '../../DashboardShell';
 import { AccountIssueRow, type AccountIssue } from './AccountIssueRow';
 import { StoppedMentorRow, type StoppedMentor } from './StoppedMentorRow';
@@ -10,13 +10,9 @@ import { parseStep } from './accountSteps';
 import { parseLeftAt } from './stoppedMentors';
 import { when } from './when';
 
-const VIEWS = ['attention', 'all'] as const;
-type View = (typeof VIEWS)[number];
-
 interface LeadStats {
   /** Absent on an older backend. */
   accountFailed?: number;
-  withoutAccount?: number;
 }
 
 interface LeadFromApi {
@@ -53,8 +49,6 @@ interface StoppedMentorsFromApi {
   total: number;
 }
 
-const PAGE = '/dashboard/leads/account-creation';
-
 const EXPORT_LINK_CLASS =
   'inline-flex h-9 items-center rounded-md border border-zinc-300 bg-white px-3.5 text-sm font-medium text-zinc-700 shadow-sm transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800/60';
 
@@ -87,14 +81,7 @@ const UNAVAILABLE = (
   </p>
 );
 
-export default async function AccountCreationPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ view?: string }>;
-}) {
-  const { view: raw } = await searchParams;
-  const view: View = raw === 'all' ? 'all' : 'attention';
-
+export default async function AccountCreationPage() {
   // The mentors come from the Users section, so they are shown only to an admin
   // who can view Users (they include real names and phone numbers).
   const access = await getAccess();
@@ -104,25 +91,17 @@ export default async function AccountCreationPage({
     getAdminEmail(),
     backendFetch<LeadStats>('/enrollments/stats').catch(() => null),
     backendFetch<{ data: LeadFromApi[]; nextCursor: string | null }>(
-      `/enrollments?account=${view === 'all' ? 'missing' : 'failed'}&limit=100&sortBy=created&sortDir=desc`,
+      '/enrollments?account=failed&limit=100&sortBy=created&sortDir=desc',
     ).catch(() => null),
     showMentors
-      ? backendFetch<StoppedMentorsFromApi>(
-          // The other tab only needs the count for its label.
-          `/users/stopped-mentors?limit=${view === 'attention' ? 100 : 1}`,
-        ).catch(() => null)
+      ? backendFetch<StoppedMentorsFromApi>('/users/stopped-mentors?limit=100').catch(() => null)
       : Promise.resolve(null),
   ]);
 
   const failed = stats?.accountFailed;
-  const all = stats?.withoutAccount;
   const stopped = showMentors ? mentors?.total : 0;
   const attention =
     failed === undefined && stopped === undefined ? undefined : (failed ?? 0) + (stopped ?? 0);
-  const label = (v: View) =>
-    v === 'attention'
-      ? `Needs attention${attention === undefined ? '' : ` (${attention})`}`
-      : `All without an account${all === undefined ? '' : ` (${all})`}`;
 
   const issues: AccountIssue[] = (list?.data ?? []).map((l) => ({
     id: l.id,
@@ -159,108 +138,71 @@ export default async function AccountCreationPage({
         with that detail.
       </p>
 
-      <div className="mb-4 flex flex-wrap items-center gap-3">
-        <FilterTabs
-          items={VIEWS}
-          current={view}
-          hrefFor={(v) => (v === 'attention' ? PAGE : `${PAGE}?view=all`)}
-          labelFor={label}
-        />
-        {view === 'all' && (
-          <a href="/dashboard/leads/export?account=missing" className={`${EXPORT_LINK_CLASS} ml-auto`}>
-            Export CSV
-          </a>
-        )}
-      </div>
+      <h2 className="mb-5 text-base font-semibold text-zinc-900 dark:text-zinc-100">
+        Needs attention{attention === undefined ? '' : ` (${attention})`}
+      </h2>
 
-      {view === 'all' && (
-        <p className="mb-4 max-w-3xl text-xs text-zinc-500 dark:text-zinc-400">
-          This also lists older sign-ups with no recorded reason. Some were failures from before
-          this page existed, and others are from before the website created accounts at all.
-          People can still sign up in the app with the same number.
-        </p>
-      )}
+      <div className="flex flex-col gap-8">
+        <section>
+          <SectionHeader
+            title="Website sign-ups with no account"
+            count={failed}
+            exportHref="/dashboard/leads/export?account=failed"
+          />
+          {!list ? (
+            UNAVAILABLE
+          ) : issues.length === 0 ? (
+            <EmptyState icon="check">
+              No website sign-up needs attention. Every one has an account.
+            </EmptyState>
+          ) : (
+            <div className="flex flex-col gap-3">
+              {issues.map((issue) => (
+                <AccountIssueRow key={issue.id} issue={issue} />
+              ))}
+              {list.nextCursor && (
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  Showing the newest 100. Use search on the Leads page to find the others.
+                </p>
+              )}
+            </div>
+          )}
+        </section>
 
-      {view === 'all' ? (
-        !list ? (
-          UNAVAILABLE
-        ) : issues.length === 0 ? (
-          <EmptyState icon="check">Every website sign-up has an account.</EmptyState>
-        ) : (
-          <div className="flex flex-col gap-3">
-            {issues.map((issue) => (
-              <AccountIssueRow key={issue.id} issue={issue} />
-            ))}
-            {list.nextCursor && (
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                Showing the newest 100. Use search on the Leads page to find the others.
-              </p>
-            )}
-          </div>
-        )
-      ) : (
-        <div className="flex flex-col gap-8">
+        {showMentors && (
           <section>
             <SectionHeader
-              title="Website sign-ups with no account"
-              count={failed}
-              exportHref="/dashboard/leads/export?account=failed"
+              title="Mentors who stopped in the app"
+              count={mentors?.total}
+              exportHref="/dashboard/users/stopped-mentors/export"
             />
-            {!list ? (
+            <p className="mb-3 max-w-3xl text-xs text-zinc-500 dark:text-zinc-400">
+              Mentors with an account whose verification is still Draft: they never submitted a
+              college ID. The Users page lists them under Draft / not submitted, and labels the ones
+              who never saved a profile &quot;Profile incomplete&quot;. Erased accounts are not
+              included. Newest first. Someone may still be in the middle of signing up.
+            </p>
+            {!mentors ? (
               UNAVAILABLE
-            ) : issues.length === 0 ? (
+            ) : stoppedMentors.length === 0 ? (
               <EmptyState icon="check">
-                No website sign-up needs attention. Every one has an account.
+                Every mentor has submitted a college ID or been verified.
               </EmptyState>
             ) : (
               <div className="flex flex-col gap-3">
-                {issues.map((issue) => (
-                  <AccountIssueRow key={issue.id} issue={issue} />
+                {stoppedMentors.map((mentor) => (
+                  <StoppedMentorRow key={mentor.id} mentor={mentor} />
                 ))}
-                {list.nextCursor && (
+                {mentors.nextCursor && (
                   <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                    Showing the newest 100. Use search on the Leads page to find the others.
+                    Showing the newest 100 of {mentors.total}. Export CSV has the whole list.
                   </p>
                 )}
               </div>
             )}
           </section>
-
-          {showMentors && (
-            <section>
-              <SectionHeader
-                title="Mentors who stopped in the app"
-                count={mentors?.total}
-                exportHref="/dashboard/users/stopped-mentors/export"
-              />
-              <p className="mb-3 max-w-3xl text-xs text-zinc-500 dark:text-zinc-400">
-                Mentors with an account whose verification is still Draft: they never submitted a
-                college ID. The Users page lists them under Draft / not submitted, and labels the
-                ones who never saved a profile &quot;Profile incomplete&quot;. Erased accounts are
-                not included. Newest first. Someone may still be in the middle of signing up.
-              </p>
-              {!mentors ? (
-                UNAVAILABLE
-              ) : stoppedMentors.length === 0 ? (
-                <EmptyState icon="check">
-                  Every mentor has submitted a college ID or been verified.
-                </EmptyState>
-              ) : (
-                <div className="flex flex-col gap-3">
-                  {stoppedMentors.map((mentor) => (
-                    <StoppedMentorRow key={mentor.id} mentor={mentor} />
-                  ))}
-                  {mentors.nextCursor && (
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                      Showing the newest 100 of {mentors.total}. Export CSV has the whole list.
-                    </p>
-                  )}
-                </div>
-              )}
-            </section>
-          )}
-        </div>
-      )}
+        )}
+      </div>
     </DashboardShell>
   );
 }
