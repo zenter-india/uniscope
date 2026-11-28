@@ -65,6 +65,23 @@ class ReferralNudgeState {
       );
 }
 
+/// True from the moment someone finishes the sign-up profile steps. The Home
+/// screen then shows the invite prompt a couple of seconds later instead of
+/// waiting the usual ten, because their referral code only exists once the
+/// profile steps are saved.
+class ReferralJustOnboarded extends Notifier<bool> {
+  @override
+  bool build() => false;
+  void mark() => state = true;
+  void clear() => state = false;
+}
+
+final referralJustOnboardedProvider =
+    NotifierProvider<ReferralJustOnboarded, bool>(ReferralJustOnboarded.new);
+
+/// How long after finishing the profile steps the invite prompt may appear.
+const Duration kPromptDelayAfterOnboarding = Duration(seconds: 2);
+
 /// The invite prompt is shown just once per user, ever.
 const int kMaxInvitePrompts = 1;
 const Duration kInvitePromptGap = Duration(days: 3);
