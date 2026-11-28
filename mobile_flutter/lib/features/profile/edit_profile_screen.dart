@@ -7,6 +7,7 @@ import '../../core/theme/app_theme.dart';
 import '../../state/auth_controller.dart' show UserRole;
 import '../../widgets/app_widgets.dart';
 import '../auth/onboarding_widgets.dart';
+import '../referrals/profile_referral_code.dart';
 import 'profile_options.dart';
 
 /// Profile Details (route `/profile/edit`). Per explicit client decision
@@ -347,6 +348,8 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                             color: AppColors.textSecondary,
                           ),
                         ),
+                        // UNI-43: add a referral code once, like the UPI ID.
+                        const ProfileReferralCode(),
                         const SizedBox(height: AppSpacing.xl),
                         SizedBox(
                           width: double.infinity,

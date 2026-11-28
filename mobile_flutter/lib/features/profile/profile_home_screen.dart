@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/network/college_wishlist_api.dart';
+import '../../core/referrals/referral_nudges.dart';
 import '../../core/network/university_reviews_api.dart'
     show hasReviewedUniversityProvider;
 import '../../core/network/users_api.dart';
@@ -171,6 +172,14 @@ class ProfileHomeScreen extends ConsumerWidget {
                                 fontWeight: AppFont.medium,
                               ),
                             ),
+                            // UNI-43: the unique ID is the referral code.
+                            const Text(
+                              'This is your referral code',
+                              style: TextStyle(
+                                fontSize: AppFont.xs,
+                                color: AppColors.textMuted,
+                              ),
+                            ),
                           ],
                           if (isMentor &&
                               (myProfileAsync.asData?.value.gender ?? '')
@@ -326,6 +335,17 @@ class ProfileHomeScreen extends ConsumerWidget {
                               label: 'Wallet',
                               onTap: () => context.go('/wallet'),
                             ),
+                          // UNI-43 Refer & Earn — both roles, on the main
+                          // Profile menu (not inside Settings).
+                          _MenuRow(
+                            icon: Icons.card_giftcard_rounded,
+                            label: 'Refer and earn',
+                            subtitle: isMentor
+                                ? 'Earn ₹50 for every PG mentor you invite'
+                                : 'Earn 5 Uniminutes for every PG mentor you invite',
+                            tag: ref.watch(referralIsNewProvider) ? 'NEW' : null,
+                            onTap: () => context.push('/profile/referrals'),
+                          ),
                           _MenuRow(
                             icon: Icons.settings_rounded,
                             label: 'Settings',
@@ -642,12 +662,16 @@ class _MenuRow extends StatelessWidget {
     this.isLast = false,
     this.subtitle,
     this.locked = false,
+    this.tag,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
   final bool isLast;
+
+  /// A small highlighted tag before the chevron, e.g. "NEW".
+  final String? tag;
 
   /// Shown under the label — e.g. "Verify your account first" while [locked].
   final String? subtitle;
@@ -716,6 +740,25 @@ class _MenuRow extends StatelessWidget {
                 ],
               ),
             ),
+            if (tag != null) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: AppColors.accent,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  tag!,
+                  style: const TextStyle(
+                    fontSize: 10,
+                    fontWeight: AppFont.bold,
+                    letterSpacing: 0.8,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+            ],
             Icon(
               locked ? Icons.lock_outline_rounded : Icons.chevron_right_rounded,
               size: locked ? 18 : 22,

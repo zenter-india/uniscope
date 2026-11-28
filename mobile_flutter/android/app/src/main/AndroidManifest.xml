@@ -69,6 +69,21 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- UNI-43: referral links https://uniscope.in/r/CODE open the app
+                 when it's installed (Android App Links). Verified against
+                 https://uniscope.in/.well-known/assetlinks.json; until that
+                 file lists this app's signing fingerprint, links simply open
+                 the website instead. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https" android:host="uniscope.in" android:pathPrefix="/r/"/>
+                <data android:scheme="https" android:host="www.uniscope.in" android:pathPrefix="/r/"/>
+            </intent-filter>
+            <!-- Links are handled by app_links (core/referrals/pending_referral.dart),
+                 not by go_router, which has no /r/ route. -->
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
         </activity>
         <service
             android:name=".CallForegroundService"

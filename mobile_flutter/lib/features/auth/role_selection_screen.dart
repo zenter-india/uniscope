@@ -81,7 +81,10 @@ class _RoleSelectionScreenState extends ConsumerState<RoleSelectionScreen> {
       // before their role-specific wizard — same screen, same anonymity
       // messaging, for both. ProfileSetupScreen._finish() routes onward to
       // '/aspirant-onboarding' or '/mentor-onboarding' based on the saved role.
-      context.go('/profile-setup');
+      // UNI-43: invites are for mentors only, so only a mentor gets the
+      // optional invite-code step first; it continues to '/profile-setup'
+      // (Continue or Skip). Aspirants go straight on.
+      context.go(selected == UserRole.mentor ? '/invite-code' : '/profile-setup');
     } catch (_) {
       setState(() => _error = 'Failed to save your role. Please try again.');
     } finally {

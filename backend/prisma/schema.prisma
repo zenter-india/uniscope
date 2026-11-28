@@ -129,6 +129,7 @@ enum LedgerEntryType {
   HOLD_RELEASE // unused hold amount returned to spendable balance
   ADJUSTMENT // manual admin correction — always paired with an audit note
   PAYOUT // mentor earnings debited on a COMPLETED PayoutRequest (bank transfer sent)
+  REFERRAL_REWARD // UNI-43: referrer paid when someone they invited qualifies
 }
 
 enum HoldStatus {
@@ -220,6 +221,8 @@ model User {
   mentorReviewsReceived MentorReview[]        @relation("MentorReviewsReceived")
   mentorReviewsAuthored MentorReview[]        @relation("MentorReviewsAuthored")
   wallet                Wallet?
+  referralsMade         Referral[]            @relation("ReferralReferrer")
+  referredBy            Referral?             @relation("ReferralInvitee")
   aspirantSessions      Session[]             @relation("AspirantSessions")
   mentorSessions        Session[]             @relation("MentorSessions")
   payoutRequests        PayoutRequest[]       @relation("MentorPayouts")
@@ -376,13 +379,13 @@ model University {
   createdAt       DateTime                 @default(now()) @map("created_at") @db.Timestamptz
   updatedAt       DateTime                 @updatedAt @map("updated_at") @db.Timestamptz
 
-  profiles             UserProfile[]
-  programs             Program[]
+  profiles                  UserProfile[]
+  programs                  Program[]
   specializationSuggestions SpecializationSuggestion[]
-  verificationRequests VerificationRequest[]
-  reviews              Review[]
-  savedByAspirants     SavedUniversity[]
-  enrollmentLeads      EnrollmentLead[]
+  verificationRequests      VerificationRequest[]
+  reviews                   Review[]
+  savedByAspirants          SavedUniversity[]
+  enrollmentLeads           EnrollmentLead[]
 
   @@index([state])
   @@index([stream])
@@ -958,23 +961,23 @@ enum CustomDegreeStatus {
 /// stream's degree picker for everyone next time. REJECTED rows are kept so
 /// the same typo isn't re-queued (a re-submission only bumps the count).
 model CustomDegree {
-  id              String             @id @default(uuid())
-  stream          String             @db.VarChar(60)
+  id               String             @id @default(uuid())
+  stream           String             @db.VarChar(60)
   /// As shown to users (admin can fix casing/typos when approving).
-  name            String             @db.VarChar(50)
+  name             String             @db.VarChar(50)
   /// lower-cased, whitespace-collapsed `name` — the dedupe key.
-  nameKey         String             @map("name_key") @db.VarChar(50)
-  status          CustomDegreeStatus @default(PENDING)
+  nameKey          String             @map("name_key") @db.VarChar(50)
+  status           CustomDegreeStatus @default(PENDING)
   /// How many times people have typed this exact degree — lets an admin see
   /// which pending ones matter first.
-  submissionCount Int                @default(1) @map("submission_count")
+  submissionCount  Int                @default(1) @map("submission_count")
   /// User id of the first person who typed it. Plain column (no relation) so
   /// a deleted/anonymised user never blocks or cascades into this list.
-  firstSubmittedBy String?           @map("first_submitted_by")
-  reviewedBy      String?            @map("reviewed_by")
-  reviewedAt      DateTime?          @map("reviewed_at") @db.Timestamptz
-  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt       DateTime           @updatedAt @map("updated_at") @db.Timestamptz
+  firstSubmittedBy String?            @map("first_submitted_by")
+  reviewedBy       String?            @map("reviewed_by")
+  reviewedAt       DateTime?          @map("reviewed_at") @db.Timestamptz
+  createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime           @updatedAt @map("updated_at") @db.Timestamptz
 
   @@unique([stream, nameKey])
   @@index([status, createdAt(sort: Desc)])
@@ -1326,4 +1329,63 @@ model IdSequenceCounter {
   nextValue Int    @default(1) @map("next_value")
 
   @@map("id_sequence_counters")
+}
+
+/// UNI-43 Refer & Earn — one row per invited account (an account can only be
+/// invited once, hence the unique inviteeId). `code` is the referrer's
+/// uniqueId as entered. Only the referrer is ever rewarded.
+model Referral {
+  id               String         @id @default(uuid())
+  referrerId       String         @map("referrer_id")
+  inviteeId        String         @unique @map("invitee_id")
+  code             String         @db.VarChar(12)
+  status           ReferralStatus @default(PENDING)
+  /// Minor units credited to the referrer's wallet (5000 = ₹50 for a mentor,
+  /// = 5 Uniminutes for an aspirant). Null until rewarded.
+  rewardMinor      Int?           @map("reward_minor")
+  rewardedAt       DateTime?      @map("rewarded_at") @db.Timestamptz
+  /// Set once the referrer has been told the friend sent their college ID.
+  idSentNotifiedAt DateTime?      @map("id_sent_notified_at") @db.Timestamptz
+  /// Set once the invited mentor got the "finish your verification" reminder.
+  nudgedAt         DateTime?      @map("nudged_at") @db.Timestamptz
+  /// Admin cancellation (fraud etc.): who, when and why. A paid reward is
+  /// reversed with an ADJUSTMENT ledger entry.
+  cancelledAt      DateTime?      @map("cancelled_at") @db.Timestamptz
+  cancelledBy      String?        @map("cancelled_by")
+  cancelNote       String?        @map("cancel_note") @db.VarChar(500)
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz
+
+  referrer User @relation("ReferralReferrer", fields: [referrerId], references: [id], onDelete: Cascade)
+  invitee  User @relation("ReferralInvitee", fields: [inviteeId], references: [id], onDelete: Cascade)
+
+  @@index([referrerId, createdAt])
+  @@map("referrals")
+}
+
+enum ReferralStatus {
+  PENDING // invited mentor not verified yet
+  ON_HOLD // invited aspirant — payout rule not decided yet
+  REWARDED // referrer has been paid
+  LIMIT_REACHED // qualified, but the referrer hit the monthly reward limit
+  CANCELLED // cancelled by an admin (a paid reward is reversed)
+  NOT_ELIGIBLE // invited mentor was verified but is not a PG mentor — no reward
+}
+
+/// UNI-43 funnel: visits to uniscope.in/r/CODE and taps on a store button
+/// there, counted per code (no personal data — just code, kind, platform).
+model ReferralLinkEvent {
+  id        String                @id @default(uuid())
+  code      String                @db.VarChar(12)
+  kind      ReferralLinkEventKind
+  platform  String?               @db.VarChar(16)
+  createdAt DateTime              @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([code, kind])
+  @@index([createdAt])
+  @@map("referral_link_events")
+}
+
+enum ReferralLinkEventKind {
+  VIEW
+  STORE_CLICK
 }
