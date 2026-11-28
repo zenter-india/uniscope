@@ -145,4 +145,6 @@ configurations.all {
 dependencies {
     implementation(files("libs/iris-rtc-patched.aar"))
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+    // UNI-43: reads the invite code Google Play passes along after install.
+    implementation("com.android.installreferrer:installreferrer:2.2")
 }

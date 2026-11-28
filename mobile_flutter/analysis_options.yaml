@@ -18,6 +18,10 @@ analyzer:
   # errors on any machine that had already run a local build.
   exclude:
     - build/**
+    - android/**
+    - ios/**
+    - web/**
+    - macos/**
 
 linter:
   # The lint rules applied to this project can be customized in the
