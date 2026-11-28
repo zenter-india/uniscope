@@ -10,6 +10,7 @@ import { NotificationType, Prisma, VerificationStatus } from '@prisma/client';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { PrismaService } from '../../database/prisma/prisma.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { ReferralsService } from '../referrals/referrals.service.js';
 import { SUPABASE_BUCKETS, SUPABASE_CLIENT } from '../../supabase/index.js';
 import { ListVerificationHistoryDto } from './dto/list-verification-history.dto.js';
 import { ReviewVerificationDto } from './dto/review-verification.dto.js';
@@ -32,6 +33,7 @@ export class VerificationService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notificationsService: NotificationsService,
+    private readonly referralsService: ReferralsService,
     @Inject(SUPABASE_CLIENT) private readonly supabase: SupabaseClient,
   ) {}
 
@@ -105,6 +107,10 @@ export class VerificationService {
       .catch(() => {
         /* best-effort — the request is saved regardless */
       });
+
+    // UNI-43: if someone invited this mentor, tell them the reward is close
+    // (once; never throws).
+    await this.referralsService.notifyIdSent(userId);
 
     return toVerificationRequestResponse(request);
   }
@@ -300,6 +306,12 @@ export class VerificationService {
         : (dto.note ??
           'Your submission could not be verified — you can resubmit.'),
     });
+
+    // UNI-43: an approved mentor who signed up with someone's invite code
+    // earns that person their reward (once; never throws).
+    if (dto.approve) {
+      await this.referralsService.rewardForVerifiedMentor(request.userId);
+    }
 
     return toVerificationRequestResponse(updated);
   }

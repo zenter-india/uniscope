@@ -39,7 +39,7 @@ export class SettingsService {
     });
     const byKey = new Map(rows.map((r) => [r.key, r.value]));
 
-    return SETTINGS_REGISTRY.map((def) => {
+    return SETTINGS_REGISTRY.filter((def) => !def.hidden).map((def) => {
       const raw = byKey.get(def.key);
       const parsed = raw !== undefined ? Number(raw) : undefined;
       const isDefault = parsed === undefined || !Number.isFinite(parsed);

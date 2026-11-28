@@ -6,6 +6,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import {
@@ -23,6 +24,7 @@ import { SlackNotifierService } from '../../common/slack/slack-notifier.service.
 import { PrismaService } from '../../database/prisma/prisma.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { SUPABASE_BUCKETS, SUPABASE_CLIENT } from '../../supabase/index.js';
+import { ReferralsService } from '../referrals/referrals.service.js';
 import { UniversitiesService } from '../universities/universities.service.js';
 import { UsersService } from '../users/users.service.js';
 import {
@@ -68,6 +70,8 @@ export class EnrollmentsService {
     private readonly usersService: UsersService,
     private readonly notifications: NotificationsService,
     private readonly universitiesService: UniversitiesService,
+    // UNI-43: applies the referral code typed on the website mentor form.
+    @Optional() private readonly referrals?: ReferralsService,
   ) {}
 
   /** Same phoneHash derivation as AuthService.verifyOtp's production
@@ -163,6 +167,24 @@ export class EnrollmentsService {
         realName: dto.fullName,
         profile,
       });
+
+    // UNI-43: a referral code typed on the mentor sign-up form. Only for a
+    // brand-new mentor account; a bad or unusable code never blocks sign-up.
+    const referralCode = (dto as { referralCode?: string }).referralCode;
+    if (
+      isNewUser &&
+      user.role === UserRole.MENTOR &&
+      referralCode &&
+      this.referrals
+    ) {
+      await this.referrals
+        .apply(user.id, referralCode)
+        .catch((err) =>
+          this.logger.warn(
+            `Referral code from the website form was not applied for ${user.id}: ${err}`,
+          ),
+        );
+    }
 
     // The alias they typed was already used, so they got the next free one
     // ("John" -> "John1"). Tell them, so a changed name is never a surprise.

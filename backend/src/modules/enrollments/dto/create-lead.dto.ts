@@ -10,6 +10,7 @@ import {
   IsOptional,
   IsPhoneNumber,
   IsString,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -215,4 +216,13 @@ export class CreateMentorLeadDto extends BaseLeadDto {
   @MinLength(100)
   @MaxLength(14_000_000)
   documentBase64?: string;
+
+  /** UNI-43: the inviter's code (their Uniscope ID), typed on the sign-up
+   * form. Optional. Mentors only — an aspirant can't be invited. It is
+   * applied when the account is created; a code that doesn't work never
+   * blocks the sign-up. */
+  @IsOptional()
+  @IsString()
+  @Matches(/^[AaMm]\d{11}$/, { message: 'Enter a valid referral code.' })
+  referralCode?: string;
 }
