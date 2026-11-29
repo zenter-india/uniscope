@@ -21,6 +21,7 @@ import {
   DOCUMENT_TYPES,
   recentYears,
 } from "../lib/options";
+import { fetchInvite, REFERRAL_CODE_PATTERN } from "../lib/referral";
 import { useMultiStep } from "../lib/useMultiStep";
 import { ALIAS_TAKEN_MESSAGE, useAliasCheck } from "../lib/useAliasCheck";
 import { PHONE_TAKEN_MESSAGE, usePhoneCheck } from "../lib/usePhoneCheck";
@@ -29,6 +30,7 @@ import { Field, TextInput, Select, ChipGroup, Toggle, toggleInArray, ProgressBar
 type FormState = {
   fullName: string;
   alias: string;
+  referralCode: string;
   phone: string;
   gender: string;
   state: string;
@@ -57,6 +59,7 @@ type FormState = {
 const EMPTY: FormState = {
   fullName: "",
   alias: "",
+  referralCode: "",
   phone: "",
   gender: "",
   state: "",
@@ -257,6 +260,37 @@ export function MentorForm({ onExit }: { onExit: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const aliasStatus = useAliasCheck(form.alias);
+
+  // UNI-43: optional referral code. Checked live so the person sees who
+  // invited them; a code that doesn't exist is caught before they go on.
+  // Only the server's answer is kept in state; everything else is worked out
+  // from what was typed. (No `decodeURIComponent` here: a typed "%" would throw.)
+  const referralCode = form.referralCode.replace(/\s/g, "").toUpperCase();
+  const referralShapeOk = REFERRAL_CODE_PATTERN.test(referralCode);
+  const [codeLookup, setCodeLookup] = useState<{ code: string; name: string | null } | null>(null);
+  useEffect(() => {
+    if (!referralShapeOk) return;
+    let cancelled = false;
+    fetchInvite(referralCode)
+      .then((info) => {
+        if (!cancelled) setCodeLookup({ code: referralCode, name: info.referrerName });
+      })
+      .catch(() => {
+        if (!cancelled) setCodeLookup({ code: referralCode, name: null });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [referralCode, referralShapeOk]);
+  const codeStatus: { state: "idle" | "checking" | "ok" | "bad"; name?: string } = !referralCode
+    ? { state: "idle" }
+    : !referralShapeOk
+      ? { state: referralCode.length >= 12 ? "bad" : "idle" }
+      : codeLookup?.code !== referralCode
+        ? { state: "checking" }
+        : codeLookup.name
+          ? { state: "ok", name: codeLookup.name }
+          : { state: "bad" };
   const phoneStatus = usePhoneCheck(form.phone, "MENTOR");
   const [done, setDone] = useState(false);
 
@@ -439,6 +473,9 @@ export function MentorForm({ onExit }: { onExit: () => void }) {
       if (form.phone.trim().length !== 10) return "Enter a valid 10-digit phone number.";
       if (phoneStatus === "taken") return PHONE_TAKEN_MESSAGE;
       if (!form.gender) return "Select a gender.";
+      if (form.referralCode.trim() && codeStatus.state === "bad") {
+        return "That referral code wasn't found. Check it, or leave it empty.";
+      }
     }
     if (wizard.step === 2) {
       if (!form.state) return "Select your state.";
@@ -500,6 +537,7 @@ export function MentorForm({ onExit }: { onExit: () => void }) {
       await submitMentorLead({
         fullName: form.fullName.trim(),
         alias: form.alias.trim() || undefined,
+        referralCode: referralShapeOk ? referralCode : undefined,
         phone: form.phone.trim(),
         gender: form.gender || undefined,
         state: (form.state === "Other" ? form.stateOther.trim() : form.state) || undefined,
@@ -644,6 +682,24 @@ export function MentorForm({ onExit }: { onExit: () => void }) {
               selected={form.gender ? [form.gender] : []}
               onToggle={(v) => set("gender", toggleInArray(form.gender ? [form.gender] : [], v, false)[0] ?? "")}
             />
+          </Field>
+          <Field label="Referral code (optional)" hint="Were you invited by someone? Enter their code so they get their reward.">
+            <TextInput
+              gold
+              placeholder="M11260000001"
+              value={form.referralCode}
+              onChange={(e) => set("referralCode", e.target.value.replace(/\s/g, "").toUpperCase().slice(0, 12))}
+            />
+            {codeStatus.state === "ok" && (
+              <span className="block mt-1.5 text-[12.5px] font-semibold text-emerald-700">
+                Invited by {codeStatus.name}
+              </span>
+            )}
+            {codeStatus.state === "bad" && (
+              <span role="alert" className="block mt-1.5 text-[12.5px] font-semibold text-red-600">
+                That referral code wasn&apos;t found. Check it, or leave it empty.
+              </span>
+            )}
           </Field>
         </div>
       )}
