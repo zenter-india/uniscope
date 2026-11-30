@@ -71,7 +71,7 @@ Map<String, dynamic> _json({
   bool rupees = true,
 }) => {
   'code': code,
-  'link': code == null ? null : 'https://uniscope.in/r/$code',
+  'link': code == null ? null : 'https://www.uniscope.in/r/$code',
   'rewardMinor': 5000,
   'rewardUnit': rupees ? 'RUPEES' : 'UNIMINUTES',
   'invitedCount': 4,
