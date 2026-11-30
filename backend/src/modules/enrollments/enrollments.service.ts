@@ -40,6 +40,7 @@ import {
   accountExportColumns,
   accountStepOf,
   describeAccountFailure,
+  describeAccountStep,
   lastLine,
   type AccountStep,
 } from './lead-account-failure.js';
@@ -541,6 +542,36 @@ export class EnrollmentsService {
     }
   }
 
+  /**
+   * Tells the team in Slack that a website sign-up did not finish becoming an
+   * account, with where it stopped and why. Slack otherwise only says that a new
+   * lead arrived, which is true whether or not the account was created, so
+   * without this a failure is visible only on the admin Account creation page.
+   * It runs inside the catch that keeps the public form working, so it must
+   * never throw, and it is not sent for an admin's retry (the admin is already
+   * looking).
+   */
+  private async alertAccountNotCreated(
+    role: 'aspirant' | 'mentor',
+    dto: BaseLeadDto,
+    err: unknown,
+  ): Promise<void> {
+    try {
+      let phone = dto.phone;
+      try {
+        phone = this.normalizePhone(dto.phone);
+      } catch {
+        // Shown as typed: the number itself may be why the account failed.
+      }
+      const step = describeAccountStep(accountStepOf(err));
+      await this.slack.send(
+        `:warning: A website sign-up did not finish becoming an account: ${role} ${dto.fullName.trim()} (${phone}).${step ? ` Stopped at: ${step}.` : ''} ${describeAccountFailure(err)} Details are under Account creation in the admin panel.`,
+      );
+    } catch (alertErr) {
+      this.logger.warn(`Slack alert for a failed account failed: ${alertErr}`);
+    }
+  }
+
   async createAspirantLead(
     dto: CreateAspirantLeadDto,
   ): Promise<EnrollmentLeadAcknowledgement> {
@@ -594,6 +625,7 @@ export class EnrollmentsService {
       );
       if (!accountCreated) {
         await this.recordAccountFailure(ack.id, err);
+        await this.alertAccountNotCreated('aspirant', dto, err);
       }
     }
 
@@ -819,6 +851,7 @@ export class EnrollmentsService {
       );
       if (!accountCreated) {
         await this.recordAccountFailure(ack.id, err);
+        await this.alertAccountNotCreated('mentor', dto, err);
       }
     }
 
