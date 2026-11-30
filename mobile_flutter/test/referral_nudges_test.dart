@@ -36,7 +36,7 @@ Map<String, dynamic> _summary({
 }) => {
   'enabled': enabled,
   'code': code,
-  'link': code == null ? null : 'https://uniscope.in/r/$code',
+  'link': code == null ? null : 'https://www.uniscope.in/r/$code',
   'rewardMinor': 5000,
   'rewardUnit': 'RUPEES',
   'invitedCount': invited,

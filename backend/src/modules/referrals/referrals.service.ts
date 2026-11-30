@@ -49,7 +49,10 @@ type AdminParty = {
   verificationStatus: VerificationStatus;
 };
 
-const REFERRAL_LINK_BASE = 'https://uniscope.in/r/';
+// The "www" address on purpose. uniscope.in redirects to www.uniscope.in, and
+// Android and iPhone do not follow a redirect when they check that the website
+// belongs to the app, so a link on the bare address would never open the app.
+const REFERRAL_LINK_BASE = 'https://www.uniscope.in/r/';
 
 export type ReferralEntryStatus =
   | 'REWARDED'
