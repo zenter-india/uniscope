@@ -11,6 +11,7 @@ import '../../core/network/profile_options_api.dart';
 import '../../core/network/universities_api.dart';
 import '../../core/network/users_api.dart';
 import '../../core/network/verification_api.dart';
+import '../../core/referrals/referral_nudges.dart';
 import '../../core/theme/app_theme.dart';
 import '../../state/auth_controller.dart';
 import '../../widgets/app_widgets.dart';
@@ -367,6 +368,7 @@ class _MentorOnboardingScreenState extends ConsumerState<MentorOnboardingScreen>
   void _skip() {
     if (!mounted) return;
     ref.read(authControllerProvider.notifier).clearNeedsOnboarding();
+    ref.read(referralJustOnboardedProvider.notifier).mark();
     context.go('/home');
   }
 
@@ -575,6 +577,7 @@ class _MentorOnboardingScreenState extends ConsumerState<MentorOnboardingScreen>
     if (_verificationSubmitted) {
       return _SubmittedScreen(onContinue: () {
         ref.read(authControllerProvider.notifier).clearNeedsOnboarding();
+        ref.read(referralJustOnboardedProvider.notifier).mark();
         context.go('/home');
       });
     }

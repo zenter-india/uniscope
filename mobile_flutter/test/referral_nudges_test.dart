@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -51,11 +52,18 @@ Map<String, dynamic> _summary({
 void _remember(Map<String, dynamic> nudges) => FlutterSecureStorage
     .setMockInitialValues({'referral_nudges_u1': jsonEncode(nudges)});
 
+/// Pretends the person has just finished the sign-up profile steps.
+class _JustOnboarded extends ReferralJustOnboarded {
+  @override
+  bool build() => true;
+}
+
 Future<void> _pump(
   WidgetTester t,
   Widget body,
-  Map<String, dynamic> summary,
-) async {
+  Map<String, dynamic> summary, {
+  List<Override> overrides = const [],
+}) async {
   t.view.physicalSize = const Size(390, 844);
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
@@ -76,6 +84,7 @@ Future<void> _pump(
       overrides: [
         authControllerProvider.overrideWith(_FakeAuth.new),
         referralsApiProvider.overrideWithValue(_FakeApi(summary)),
+        ...overrides,
       ],
       child: MaterialApp.router(routerConfig: router),
     ),
@@ -211,6 +220,34 @@ void main() {
       final saved = jsonDecode(raw!) as Map<String, dynamic>;
       expect(saved['prompts'], 1);
       expect(saved['lastPrompt'], isNotNull);
+    });
+
+    testWidgets(
+      'right after the profile steps, the prompt shows within a few seconds',
+      (t) async {
+        await _pump(
+          t,
+          const ReferralPromptHost(),
+          _summary(),
+          overrides: [
+            referralJustOnboardedProvider.overrideWith(_JustOnboarded.new),
+          ],
+        );
+        expect(find.text('Maybe later'), findsNothing);
+        await t.pump(const Duration(seconds: 3));
+        await t.pumpAndSettle();
+        expect(find.text('Maybe later'), findsOneWidget);
+      },
+    );
+
+    testWidgets('otherwise it still waits the usual ten seconds', (t) async {
+      await _pump(t, const ReferralPromptHost(), _summary());
+      await t.pump(const Duration(seconds: 3));
+      await t.pumpAndSettle();
+      expect(find.text('Maybe later'), findsNothing);
+      await t.pump(const Duration(seconds: 8));
+      await t.pumpAndSettle();
+      expect(find.text('Maybe later'), findsOneWidget);
     });
 
     testWidgets('"Invite now" goes to Refer and earn', (t) async {

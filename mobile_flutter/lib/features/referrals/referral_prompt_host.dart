@@ -37,21 +37,42 @@ class ReferralPromptHost extends ConsumerStatefulWidget {
 
 class _ReferralPromptHostState extends ConsumerState<ReferralPromptHost> {
   Timer? _timer;
+  Timer? _recheck;
   bool _ready = false;
   bool _showing = false;
 
   @override
   void initState() {
     super.initState();
-    _timer = Timer(widget.delay, () {
+    // Someone who has just finished the profile steps sees the prompt after a
+    // couple of seconds; everyone else after the normal delay.
+    var delay = widget.delay;
+    if (ref.read(referralJustOnboardedProvider)) {
+      if (kPromptDelayAfterOnboarding < delay) delay = kPromptDelayAfterOnboarding;
+      Future.microtask(() {
+        if (!mounted) return;
+        // Fresh numbers: the summary must include the code they were just given.
+        ref.invalidate(referralsProvider);
+        ref.read(referralJustOnboardedProvider.notifier).clear();
+      });
+    }
+    _timer = Timer(delay, () {
       if (!mounted) return;
       setState(() => _ready = true);
+      // If a page or a call was in the way at that moment, try again every few
+      // seconds. It still shows at most once, and only on the plain tab screen.
+      _recheck = Timer.periodic(const Duration(seconds: 3), (_) {
+        if (!mounted) return;
+        final s = ref.read(referralsProvider).asData?.value;
+        if (s != null) _maybeShow(ref.read(referralNudgesProvider), s);
+      });
     });
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    _recheck?.cancel();
     super.dispose();
   }
 
