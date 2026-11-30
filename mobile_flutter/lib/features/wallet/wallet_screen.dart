@@ -17,6 +17,7 @@ import '../../core/theme/app_theme.dart';
 import '../../state/auth_controller.dart';
 import '../../widgets/app_widgets.dart';
 import '../common/legal_links.dart';
+import '../sharing/impact/share_impact_screen.dart';
 import '../sessions/call_time_windows.dart' show clockLabel;
 import 'recharge_on_website_dialog.dart';
 
@@ -485,8 +486,9 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
     if (confirmed != true) return;
 
     setState(() => _withdrawing = true);
+    PayoutRequest? requested;
     try {
-      await ref.read(payoutsApiProvider).requestPayout();
+      requested = await ref.read(payoutsApiProvider).requestPayout();
       ref.invalidate(walletBalanceProvider);
       ref.invalidate(walletLedgerProvider);
       ref.invalidate(mentorPayoutsProvider);
@@ -503,6 +505,14 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
       showAppSnackBar(context, message);
     } finally {
       if (mounted) setState(() => _withdrawing = false);
+    }
+
+    // UNI-42: right after the request goes through, offer "Share your
+    // impact" (the mentor's lifetime numbers on a shareable card).
+    if (requested != null && mounted) {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(builder: (_) => const ShareImpactScreen()),
+      );
     }
   }
 

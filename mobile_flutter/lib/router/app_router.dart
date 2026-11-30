@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -10,6 +11,7 @@ import '../features/auth/otp_screen.dart';
 import '../features/auth/profile_setup_screen.dart';
 import '../features/auth/role_selection_screen.dart';
 import '../features/auth/splash_screen.dart';
+import '../features/sharing/share_test_screen.dart';
 import '../features/auth/welcome_screen.dart';
 import '../features/calls/call_overlay.dart';
 import '../features/common/legal_page_screen.dart';
@@ -329,6 +331,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       final auth = ref.read(authControllerProvider);
       final loc = state.matchedLocation;
 
+      // Local-only test bench for the sharing features (debug builds only).
+      if (kDebugMode && loc == '/dev/share-test') return null;
+
       if (!auth.isHydrated) {
         return loc == '/' ? null : '/';
       }
@@ -361,6 +366,11 @@ final routerProvider = Provider<GoRouter>((ref) {
     },
     routes: [
       GoRoute(path: '/', builder: (_, __) => const UniscopeSplashScreen()),
+      if (kDebugMode)
+        GoRoute(
+          path: '/dev/share-test',
+          builder: (_, __) => const ShareTestScreen(),
+        ),
 
       // Help & Support landing — reached from every "Need Help?" entry
       // point. Both are top-level (not shell-nested) so they can be pushed

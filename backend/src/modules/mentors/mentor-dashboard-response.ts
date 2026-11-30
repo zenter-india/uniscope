@@ -23,6 +23,12 @@ export interface MentorDashboardStatsResponse {
   monthlyEarningsMinor: number;
   totalSessionsCount: number;
   totalMinutesConsulted: number;
+  /** Lifetime SESSION_CREDIT total (for the "Share your impact" card). */
+  totalEarningsMinor: number;
+  /** Distinct students with at least one completed session. */
+  studentsHelpedCount: number;
+  /** Chat conversations this mentor has had (accepted or later). */
+  chatsCount: number;
   rating: number | null;
   reviewCount: number;
   recentSessions: MentorDashboardRecentSession[];
@@ -36,6 +42,9 @@ export function toMentorDashboardStatsResponse(input: {
   monthlyEarningsMinor: number;
   totalSessionsCount: number;
   totalMinutesConsulted: number;
+  totalEarningsMinor: number;
+  studentsHelpedCount: number;
+  chatsCount: number;
   rating: { average: number | null; count: number } | undefined;
   recentSessions: MentorDashboardRecentSession[];
 }): MentorDashboardStatsResponse {
@@ -47,6 +56,9 @@ export function toMentorDashboardStatsResponse(input: {
     monthlyEarningsMinor: input.monthlyEarningsMinor,
     totalSessionsCount: input.totalSessionsCount,
     totalMinutesConsulted: input.totalMinutesConsulted,
+    totalEarningsMinor: input.totalEarningsMinor,
+    studentsHelpedCount: input.studentsHelpedCount,
+    chatsCount: input.chatsCount,
     rating: input.rating?.average ?? null,
     reviewCount: input.rating?.count ?? 0,
     recentSessions: input.recentSessions,

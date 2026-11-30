@@ -3,6 +3,7 @@ import {
   LedgerEntryType,
   Prisma,
   SessionStatus,
+  SessionType,
   UserRole,
 } from '@prisma/client';
 import { PrismaService } from '../../database/prisma/prisma.service.js';
@@ -207,6 +208,9 @@ export class MentorsService {
       weeklyEarnings,
       monthlyEarnings,
       totalStats,
+      totalEarnings,
+      studentGroups,
+      chatsCount,
       rating,
       recentSessionRows,
     ] = await Promise.all([
@@ -247,6 +251,30 @@ export class MentorsService {
         _count: true,
         _sum: { billedMinutes: true },
       }),
+      this.prisma.ledgerEntry.aggregate({
+        where: {
+          type: LedgerEntryType.SESSION_CREDIT,
+          wallet: { userId: mentorId },
+        },
+        _sum: { amountMinor: true },
+      }),
+      this.prisma.session.groupBy({
+        by: ['aspirantId'],
+        where: { mentorId, status: SessionStatus.COMPLETED },
+      }),
+      this.prisma.session.count({
+        where: {
+          mentorId,
+          type: SessionType.CHAT,
+          status: {
+            in: [
+              SessionStatus.ACCEPTED,
+              SessionStatus.IN_PROGRESS,
+              SessionStatus.COMPLETED,
+            ],
+          },
+        },
+      }),
       this.reviewsService.ratingSummary(mentorId),
       this.prisma.session.findMany({
         where: { mentorId, status: SessionStatus.COMPLETED },
@@ -268,6 +296,9 @@ export class MentorsService {
       monthlyEarningsMinor: monthlyEarnings._sum.amountMinor ?? 0,
       totalSessionsCount: totalStats._count,
       totalMinutesConsulted: totalStats._sum.billedMinutes ?? 0,
+      totalEarningsMinor: totalEarnings._sum.amountMinor ?? 0,
+      studentsHelpedCount: studentGroups.length,
+      chatsCount,
       minutesConsultedToday: todaysSessions.reduce(
         (sum, s) => sum + s.billedMinutes,
         0,

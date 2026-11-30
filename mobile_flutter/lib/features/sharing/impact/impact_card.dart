@@ -1,0 +1,611 @@
+import 'package:flutter/material.dart';
+
+/// The looks of the "Share your impact" card.
+///
+/// - [signature] — Light Mint, the default.
+/// - [minimal] — Pure White.
+/// - [dark] — Dark Navy.
+/// - [photo] — the mentor's own photo behind the same layout.
+enum ImpactStyle {
+  signature('Signature'),
+  minimal('Minimal'),
+  dark('Dark'),
+  photo('Photo');
+
+  const ImpactStyle(this.label);
+  final String label;
+}
+
+/// One "small label over a big number" cell.
+class ImpactStat {
+  const ImpactStat(this.label, this.value);
+  final String label;
+  final String value;
+}
+
+/// What the card says: four numbers and the referral code.
+class ImpactCardData {
+  const ImpactCardData({required this.stats, required this.referralCode});
+
+  /// Exactly four, in the order top-left, top-right, bottom-left, bottom-right.
+  final List<ImpactStat> stats;
+  final String referralCode;
+}
+
+/// How the background photo sits behind the card: zoom (1 = fills the card)
+/// and a shift measured in card widths/heights, so it looks the same at any
+/// size.
+class PhotoAdjust {
+  const PhotoAdjust({this.scale = 1, this.offset = Offset.zero});
+  final double scale;
+  final Offset offset;
+
+  PhotoAdjust copyWith({double? scale, Offset? offset}) =>
+      PhotoAdjust(scale: scale ?? this.scale, offset: offset ?? this.offset);
+}
+
+/// "₹12,500" — Indian digit grouping (₹1,25,000).
+String formatRupeesIndian(num rupees) {
+  final digits = rupees.round().abs().toString();
+  String grouped;
+  if (digits.length <= 3) {
+    grouped = digits;
+  } else {
+    final last3 = digits.substring(digits.length - 3);
+    var rest = digits.substring(0, digits.length - 3);
+    final parts = <String>[];
+    while (rest.length > 2) {
+      parts.insert(0, rest.substring(rest.length - 2));
+      rest = rest.substring(0, rest.length - 2);
+    }
+    if (rest.isNotEmpty) parts.insert(0, rest);
+    grouped = '${parts.join(',')},$last3';
+  }
+  return '${rupees < 0 ? '-' : ''}₹$grouped';
+}
+
+const double _kW = 1080;
+const double _kH = 1920;
+const _kNavy = Color(0xFF001A46);
+const _kTeal = Color(0xFF4C9E97);
+
+/// Colours and per-design measurements. Everything is on the 1080×1920
+/// canvas of the reference cards.
+class _Look {
+  const _Look({
+    required this.bgColors,
+    required this.topFill,
+    required this.topInner,
+    required this.ring,
+    required this.bottomOuter,
+    required this.bottomInner,
+    required this.headline,
+    required this.label,
+    required this.value,
+    required this.referText,
+    required this.pillFill,
+    required this.pillBorder,
+    required this.pillDivider,
+    required this.chip,
+    required this.chipText,
+    required this.slash,
+    required this.rule,
+    required this.bar,
+    required this.chipLogo,
+    required this.headlineY,
+    required this.labelY,
+    required this.valueY,
+    required this.barY,
+  });
+
+  final List<Color> bgColors;
+  final Color topFill, topInner, ring, bottomOuter, bottomInner;
+  final Color headline, label, value, referText;
+  final Color pillFill, pillBorder, pillDivider, chip, chipText;
+  final Color slash, rule, bar;
+
+  /// True: the logo sits on a white rounded tile (dark cards).
+  final bool chipLogo;
+
+  /// Vertical centres of the two headline lines, of the two label rows and of
+  /// the two value rows.
+  final List<double> headlineY, labelY, valueY;
+  final double barY;
+}
+
+const _mint = _Look(
+  bgColors: [Color(0xFFF9FCFB), Color(0xFFEFF8F6), Color(0xFFE6F3F1)],
+  topFill: Color(0xFFE9F3F2),
+  topInner: Color(0xFFE3F0EF),
+  ring: Color(0xFFCDE5E2),
+  bottomOuter: Color(0xFFDEEFED),
+  bottomInner: Color(0xFFD5E9E7),
+  headline: _kNavy,
+  label: Color(0xFF5E6D66),
+  value: Color(0xFF0A2438),
+  referText: _kNavy,
+  pillFill: Color(0xFFF0F7F6),
+  pillBorder: _kTeal,
+  pillDivider: Color(0xFF9DB0B2),
+  chip: Color(0xFFD3EBE7),
+  chipText: Color(0xFF1F5A54),
+  slash: _kTeal,
+  rule: Color(0xFFCDD9DD),
+  bar: _kTeal,
+  chipLogo: false,
+  headlineY: [578, 664],
+  labelY: [815, 1152],
+  valueY: [897, 1233],
+  barY: 379,
+);
+
+const _white = _Look(
+  bgColors: [Color(0xFFFFFFFF), Color(0xFFFFFFFF), Color(0xFFFFFFFF)],
+  topFill: Color(0xFFF9FCFB),
+  topInner: Color(0xFFF5FAF9),
+  ring: Color(0xFFEAF1F0),
+  bottomOuter: Color(0xFFF9FCFB),
+  bottomInner: Color(0xFFF5FAF9),
+  headline: _kNavy,
+  label: Color(0xFF5E6D66),
+  value: Color(0xFF0A2438),
+  referText: _kNavy,
+  pillFill: Color(0xFFF9FCFB),
+  pillBorder: _kTeal,
+  pillDivider: Color(0xFFB8C6C6),
+  chip: Color(0xFFE6F3F1),
+  chipText: Color(0xFF1F5A54),
+  slash: _kTeal,
+  rule: Color(0xFFE0E3E9),
+  bar: _kTeal,
+  chipLogo: false,
+  headlineY: [578, 664],
+  labelY: [815, 1152],
+  valueY: [897, 1233],
+  barY: 379,
+);
+
+const _navy = _Look(
+  bgColors: [Color(0xFF001A48), Color(0xFF00153B), Color(0xFF000F2C)],
+  topFill: Color(0xFF092549),
+  topInner: Color(0xFF112D51),
+  ring: Color(0xFF1E3D63),
+  bottomOuter: Color(0xFF08213F),
+  bottomInner: Color(0xFF102741),
+  headline: Colors.white,
+  label: Color(0xFFB8CBE5),
+  value: Colors.white,
+  referText: Colors.white,
+  pillFill: Color(0xFF112842),
+  pillBorder: Color(0xFF8FBAC9),
+  pillDivider: Color(0xFF6F86A3),
+  chip: Color(0xFFE7F2F1),
+  chipText: Color(0xFF18544B),
+  slash: Color(0xFF7CC4BC),
+  rule: Color(0xFF2A3D60),
+  bar: Color(0xFF7CC4BC),
+  chipLogo: true,
+  headlineY: [620, 706],
+  labelY: [848, 1163],
+  valueY: [930, 1245],
+  barY: 423,
+);
+
+/// Photo cards: the navy card's layout over the photo, text white or navy.
+_Look _photoLook({required bool whiteText}) => _Look(
+  bgColors: const [Color(0xFFF9FCFB), Color(0xFFEFF8F6), Color(0xFFE6F3F1)],
+  topFill: Colors.transparent,
+  topInner: Colors.transparent,
+  ring: Colors.transparent,
+  bottomOuter: Colors.transparent,
+  bottomInner: Colors.transparent,
+  headline: whiteText ? Colors.white : _kNavy,
+  label: whiteText ? const Color(0xFFE3ECF6) : const Color(0xFF3F4E57),
+  value: whiteText ? Colors.white : const Color(0xFF0A2438),
+  referText: whiteText ? Colors.white : _kNavy,
+  pillFill: whiteText ? const Color(0x59000000) : const Color(0x8CFFFFFF),
+  pillBorder: whiteText ? const Color(0xB3FFFFFF) : _kTeal,
+  pillDivider: whiteText ? const Color(0x80FFFFFF) : const Color(0xFF8FA0A2),
+  chip: const Color(0xFFE7F2F1),
+  chipText: const Color(0xFF18544B),
+  slash: whiteText ? const Color(0xFFBFE6E1) : _kTeal,
+  rule: whiteText ? const Color(0x4DFFFFFF) : const Color(0x4D001A46),
+  bar: whiteText ? const Color(0xFFBFE6E1) : _kTeal,
+  chipLogo: true,
+  headlineY: const [620, 706],
+  labelY: const [848, 1163],
+  valueY: const [930, 1245],
+  barY: 423,
+);
+
+/// The 9:16 "Share your impact" card. It lays everything out on a 1080×1920
+/// canvas and scales to the width it is given, so the on-screen preview and
+/// the saved/shared image are the same picture.
+class ImpactCard extends StatelessWidget {
+  const ImpactCard({
+    super.key,
+    required this.data,
+    this.style = ImpactStyle.signature,
+    this.photo,
+    this.photoAdjust = const PhotoAdjust(),
+    this.whiteText = true,
+  });
+
+  final ImpactCardData data;
+  final ImpactStyle style;
+
+  /// The background for [ImpactStyle.photo].
+  final ImageProvider? photo;
+  final PhotoAdjust photoAdjust;
+
+  /// Photo style only: white text for dark photos, navy for light ones.
+  final bool whiteText;
+
+  _Look get _look => switch (style) {
+    ImpactStyle.signature => _mint,
+    ImpactStyle.minimal => _white,
+    ImpactStyle.dark => _navy,
+    ImpactStyle.photo => _photoLook(whiteText: whiteText),
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    return AspectRatio(
+      aspectRatio: _kW / _kH,
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final u = box.maxWidth / _kW;
+          return ClipRect(
+            child: SizedBox(
+              width: box.maxWidth,
+              height: box.maxWidth * _kH / _kW,
+              child: _content(u),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _content(double u) {
+    final look = _look;
+    final isPhoto = style == ImpactStyle.photo;
+    final w = _kW * u;
+    final h = _kH * u;
+
+    Widget text(
+      String s, {
+      required double x,
+      required double yCenter,
+      required double fontSize,
+      required Color color,
+      FontWeight weight = FontWeight.w400,
+      double width = 920,
+      double boxHeight = 110,
+      double letterSpacing = 0,
+      Alignment align = Alignment.centerLeft,
+    }) {
+      return Positioned(
+        left: x * u,
+        top: (yCenter - boxHeight / 2) * u,
+        width: width * u,
+        height: boxHeight * u,
+        child: Align(
+          alignment: align,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: align,
+            child: Text(
+              s,
+              maxLines: 1,
+              style: TextStyle(
+                fontSize: fontSize * u,
+                color: color,
+                fontWeight: weight,
+                height: 1.1,
+                letterSpacing: letterSpacing * u,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final logoW = look.chipLogo ? 290.0 : 300.0;
+    final logoH = logoW / 1.351;
+
+    return Stack(
+      children: [
+        // Background.
+        Positioned.fill(
+          child: isPhoto
+              ? _photoBackground(w, h)
+              : DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: look.bgColors,
+                    ),
+                  ),
+                ),
+        ),
+        if (!isPhoto)
+          Positioned.fill(
+            child: CustomPaint(painter: _CirclesPainter(look, u)),
+          ),
+
+        // Logo (+ short bar under it).
+        if (look.chipLogo)
+          Positioned(
+            left: 80 * u,
+            top: 104 * u,
+            width: 344 * u,
+            height: 299 * u,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(28 * u),
+              ),
+              child: Center(
+                child: Image.asset(
+                  'assets/logo/uniscope_logo_tight.png',
+                  width: logoW * u,
+                  height: logoH * u,
+                ),
+              ),
+            ),
+          )
+        else
+          Positioned(
+            left: 80 * u,
+            top: 128 * u,
+            width: logoW * u,
+            height: logoH * u,
+            child: Image.asset('assets/logo/uniscope_logo_tight.png'),
+          ),
+        Positioned(
+          left: 80 * u,
+          top: look.barY * u,
+          width: 72 * u,
+          height: 8 * u,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: look.bar,
+              borderRadius: BorderRadius.circular(4 * u),
+            ),
+          ),
+        ),
+
+        // Headline.
+        text(
+          'Your experience.',
+          x: 80,
+          yCenter: look.headlineY[0],
+          fontSize: 78,
+          color: look.headline,
+          weight: FontWeight.w800,
+        ),
+        text(
+          'Someone’s Future.',
+          x: 80,
+          yCenter: look.headlineY[1],
+          fontSize: 78,
+          color: look.headline,
+          weight: FontWeight.w800,
+        ),
+
+        // 2×2 numbers.
+        for (var i = 0; i < 4; i++) ...[
+          text(
+            data.stats[i].label,
+            x: i.isEven ? 80 : 602,
+            yCenter: look.labelY[i ~/ 2],
+            fontSize: 44,
+            color: look.label,
+            width: i.isEven ? 480 : 398,
+            boxHeight: 60,
+          ),
+          text(
+            data.stats[i].value,
+            x: i.isEven ? 80 : 602,
+            yCenter: look.valueY[i ~/ 2],
+            fontSize: 104,
+            color: look.value,
+            weight: FontWeight.w800,
+            width: i.isEven ? 480 : 398,
+            boxHeight: 130,
+          ),
+        ],
+
+        // Rule above the referral block.
+        Positioned(
+          left: 80 * u,
+          top: 1414 * u,
+          width: 920 * u,
+          height: (2 * u).clamp(1, 4),
+          child: ColoredBox(color: look.rule),
+        ),
+
+        // "Refer now & Unlock exclusive rewards" + slashes.
+        text(
+          'Refer now &',
+          x: 80,
+          yCenter: 1490,
+          fontSize: 48,
+          color: look.referText,
+          weight: FontWeight.w700,
+          width: 700,
+          boxHeight: 64,
+        ),
+        text(
+          'Unlock exclusive rewards',
+          x: 80,
+          yCenter: 1548,
+          fontSize: 48,
+          color: look.referText,
+          weight: FontWeight.w700,
+          width: 800,
+          boxHeight: 64,
+        ),
+        Positioned(
+          left: 925 * u,
+          top: 1465 * u,
+          width: 90 * u,
+          height: 52 * u,
+          child: CustomPaint(painter: _SlashPainter(look.slash, u)),
+        ),
+
+        // Referral pill.
+        Positioned(
+          left: 80 * u,
+          top: 1613 * u,
+          width: 920 * u,
+          height: 115 * u,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: look.pillFill,
+              border: Border.all(color: look.pillBorder, width: 2.5 * u),
+              borderRadius: BorderRadius.circular(57.5 * u),
+            ),
+          ),
+        ),
+        text(
+          'My referral code',
+          x: 118,
+          yCenter: 1670,
+          fontSize: 34,
+          color: look.referText,
+          weight: FontWeight.w500,
+          width: 580,
+          boxHeight: 50,
+        ),
+        Positioned(
+          left: 720 * u,
+          top: 1636 * u,
+          width: (2 * u).clamp(1, 3),
+          height: 70 * u,
+          child: ColoredBox(color: look.pillDivider),
+        ),
+        Positioned(
+          left: 734 * u,
+          top: 1625 * u,
+          width: 254 * u,
+          height: 93 * u,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: look.chip,
+              borderRadius: BorderRadius.circular(46.5 * u),
+            ),
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 18 * u),
+              child: Center(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    data.referralCode,
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontSize: 46 * u,
+                      color: look.chipText,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 3 * u,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// The photo (cover-fitted, then zoomed/shifted) under a soft scrim that
+  /// keeps the text readable, or the mint look when no photo is chosen yet.
+  Widget _photoBackground(double w, double h) {
+    final scrim = whiteText ? const Color(0x59000000) : const Color(0x59FFFFFF);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (photo == null)
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFFF9FCFB), Color(0xFFD4E9E7)],
+              ),
+            ),
+          )
+        else
+          Transform(
+            alignment: Alignment.center,
+            transform: Matrix4.identity()
+              ..translateByDouble(
+                photoAdjust.offset.dx * w,
+                photoAdjust.offset.dy * h,
+                0,
+                1,
+              )
+              ..scaleByDouble(photoAdjust.scale, photoAdjust.scale, 1, 1),
+            child: Image(image: photo!, fit: BoxFit.cover, width: w, height: h),
+          ),
+        if (photo != null) ColoredBox(color: scrim),
+      ],
+    );
+  }
+}
+
+/// The soft circles from the reference: a big one with a thin ring and a
+/// smaller one in the top-right, and a pair in the bottom-left.
+class _CirclesPainter extends CustomPainter {
+  _CirclesPainter(this.look, this.u);
+  final _Look look;
+  final double u;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    Paint fill(Color c) => Paint()..color = c;
+    final ring = Paint()
+      ..color = look.ring
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = (2.5 * u).clamp(0.8, 4);
+
+    final top = Offset(940 * u, 100 * u);
+    canvas.drawCircle(top, 520 * u, fill(look.topFill));
+    canvas.drawCircle(top, 350 * u, ring);
+    canvas.drawCircle(top, 250 * u, fill(look.topInner));
+
+    final bottom = Offset(0, 1960 * u);
+    canvas.drawCircle(bottom, 560 * u, fill(look.bottomOuter));
+    canvas.drawCircle(bottom, 440 * u, ring);
+    canvas.drawCircle(bottom, 330 * u, fill(look.bottomInner));
+  }
+
+  @override
+  bool shouldRepaint(_CirclesPainter old) => old.look != look || old.u != u;
+}
+
+/// The "///" mark beside "Refer now": three leaning strokes that fade.
+class _SlashPainter extends CustomPainter {
+  _SlashPainter(this.color, this.u);
+  final Color color;
+  final double u;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const alphas = [1.0, 0.7, 0.4];
+    for (var i = 0; i < 3; i++) {
+      final p = Paint()
+        ..color = color.withValues(alpha: color.a * alphas[i])
+        ..strokeWidth = 8 * u
+        ..strokeCap = StrokeCap.round;
+      final x = (8 + i * 25) * u;
+      canvas.drawLine(Offset(x, 47 * u), Offset(x + 18 * u, 5 * u), p);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_SlashPainter old) => old.color != color || old.u != u;
+}
