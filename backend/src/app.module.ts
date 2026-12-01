@@ -63,6 +63,7 @@ import { ProfileOptionsModule } from './modules/profile-options/profile-options.
 import { SettingsModule } from './modules/settings/settings.module.js';
 import { AdminAccountsModule } from './modules/admin-accounts/admin-accounts.module.js';
 import { IntegrationsModule } from './modules/integrations/integrations.module.js';
+import { RemindersModule } from './modules/reminders/reminders.module.js';
 
 @Module({
   imports: [
@@ -148,6 +149,7 @@ import { IntegrationsModule } from './modules/integrations/integrations.module.j
     SettingsModule,
     AdminAccountsModule,
     IntegrationsModule,
+    RemindersModule,
   ],
   controllers: [AppController],
   providers: [
