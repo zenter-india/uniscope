@@ -80,14 +80,13 @@ export const SETTINGS_REGISTRY: SettingDef[] = [
     hidden: true,
   },
   // ---- Reminders (see RemindersService) ----
-  // Never sent between 9 PM and 8 AM India time; anything due then goes out
-  // the next morning. Things unread/unanswered for over 7 days are treated
-  // as stale and never reminded about.
+  // Things unread/unanswered for over 7 days are treated as stale and never
+  // reminded about.
   {
     key: 'messageReminderAfterHours',
     label: 'Unread message reminder: send after',
     description:
-      'Someone who has had an unread chat message for this many hours gets one notification saying how many messages are waiting. 0 turns this reminder off. Not sent between 9 PM and 8 AM India time.',
+      'Someone who has had an unread chat message for this many hours gets one notification saying how many messages are waiting. 0 turns this reminder off.',
     unit: 'hours',
     default: 24,
     min: 0,
@@ -107,7 +106,7 @@ export const SETTINGS_REGISTRY: SettingDef[] = [
     key: 'callReminderAfterHours',
     label: 'Waiting call request reminder: send after',
     description:
-      'A mentor who has had a call request waiting for a reply for this many hours gets one notification saying how many are waiting. 0 turns this reminder off. Not sent between 9 PM and 8 AM India time.',
+      'A mentor who has had a call request waiting for a reply for this many hours gets one notification saying how many are waiting. 0 turns this reminder off.',
     unit: 'hours',
     default: 24,
     min: 0,

@@ -6,12 +6,11 @@ import type { SettingsService } from '../settings/settings.service.js';
 import {
   MAX_REMINDERS_PER_SWEEP,
   RemindersService,
-  isQuietTimeIst,
   isReminderDue,
 } from './reminders.service.js';
 
 const HOUR = 3_600_000;
-/** 12:00 noon India time — well outside quiet hours. */
+/** A fixed "now" for the tests. */
 const NOON_IST = new Date('2026-12-02T06:30:00Z');
 const ago = (hours: number) => new Date(NOON_IST.getTime() - hours * HOUR);
 
@@ -54,19 +53,6 @@ function build(settings: Record<string, number> = {}) {
   };
 }
 
-describe('isQuietTimeIst', () => {
-  it.each([
-    ['2026-12-02T15:29:00Z', false], // 20:59 IST
-    ['2026-12-02T15:30:00Z', true], // 21:00 IST
-    ['2026-12-02T21:00:00Z', true], // 02:30 IST
-    ['2026-12-03T02:29:00Z', true], // 07:59 IST
-    ['2026-12-03T02:30:00Z', false], // 08:00 IST
-    ['2026-12-02T06:30:00Z', false], // noon IST
-  ])('%s -> quiet=%s', (iso, quiet) => {
-    expect(isQuietTimeIst(new Date(iso))).toBe(quiet);
-  });
-});
-
 describe('isReminderDue', () => {
   const base = { now: NOON_IST, afterHours: 24, repeatHours: 0 };
 
@@ -104,13 +90,14 @@ describe('isReminderDue', () => {
 });
 
 describe('RemindersService.runSweep', () => {
-  it('does no database work in quiet hours', async () => {
+  it('sends a due reminder at any hour, including at night', async () => {
     const t = build();
-    const out = await t.service.runSweep(new Date('2026-12-02T18:00:00Z')); // 23:30 IST
-    expect(out).toEqual({ messages: 0, calls: 0 });
-    expect(t.getNumbers).not.toHaveBeenCalled();
-    expect(t.queryRaw).not.toHaveBeenCalled();
-    expect(t.sessionGroupBy).not.toHaveBeenCalled();
+    t.queryRaw.mockResolvedValue([
+      { userId: 'u1', unread: 1, senders: 1, oldest: ago(30) },
+    ]);
+    const night = new Date('2026-12-02T21:00:00Z'); // 02:30 India time
+    const out = await t.service.runSweep(night);
+    expect(out.messages).toBe(1);
   });
 
   it('runs no queries for a reminder that is switched off', async () => {

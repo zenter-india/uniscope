@@ -15,8 +15,7 @@ const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
 
 /** How often the sweep runs. Reminders are measured in hours, so a coarse
- * tick is plenty — and every tick that is not in quiet hours costs a
- * database round trip. */
+ * tick is plenty — and every tick costs a database round trip. */
 export const REMINDER_SWEEP_INTERVAL_MS = 30 * 60_000;
 
 /** Anything unread / unanswered for longer than this is stale: not counted
@@ -32,12 +31,6 @@ export const MAX_REMINDERS_PER_SWEEP = 200;
 /** Most people one sweep looks at per reminder kind. */
 const MAX_CANDIDATES = 500;
 
-/** No reminders overnight in India: 9 PM up to (not including) 8 AM IST.
- * Whatever came due is sent by the first sweep after 8 AM. */
-export const QUIET_START_HOUR_IST = 21;
-export const QUIET_END_HOUR_IST = 8;
-const IST_OFFSET_MINUTES = 330;
-
 export const MESSAGE_REMINDER_TITLE = 'You have unread messages';
 export const CALL_REMINDER_TITLE = 'Call requests are waiting for you';
 
@@ -47,14 +40,6 @@ const SETTING_KEYS = [
   'callReminderAfterHours',
   'callReminderRepeatHours',
 ];
-
-/** True during the overnight no-reminder window (India time). */
-export function isQuietTimeIst(now: Date): boolean {
-  const istMinutes =
-    (now.getUTCHours() * 60 + now.getUTCMinutes() + IST_OFFSET_MINUTES) % 1440;
-  const hour = Math.floor(istMinutes / 60);
-  return hour >= QUIET_START_HOUR_IST || hour < QUIET_END_HOUR_IST;
-}
 
 /**
  * Whether a reminder should go out now for a person whose oldest waiting
@@ -103,9 +88,9 @@ interface UnreadRow {
  *
  * Built to be cheap to run: one aggregate query per kind for ALL people
  * (never one per person), one batched lookup of earlier reminders, no
- * database work at all in quiet hours or when switched off, a cap on sends
- * per sweep, and no new tables or columns — "already reminded" is read from
- * the notification history, the same way PayoutsService does it.
+ * only one small settings read when both reminders are switched off, a cap
+ * on sends per sweep, and no new tables or columns — "already reminded" is
+ * read from the notification history, the same way PayoutsService does it.
  */
 @Injectable()
 export class RemindersService {
@@ -138,9 +123,6 @@ export class RemindersService {
   }
 
   async runSweep(now: Date): Promise<{ messages: number; calls: number }> {
-    // Quiet hours: no database work at all.
-    if (isQuietTimeIst(now)) return { messages: 0, calls: 0 };
-
     const s = await this.settings.getNumbers(SETTING_KEYS);
     const messageAfter = s['messageReminderAfterHours'] ?? 0;
     const callAfter = s['callReminderAfterHours'] ?? 0;
