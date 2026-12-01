@@ -99,12 +99,15 @@ const _filters = ['For you', 'Mentors', 'Colleges', 'Questions'];
 class HomeFeed extends StatefulWidget {
   const HomeFeed({
     super.key,
+    this.anchorKey,
     required this.displayName,
     required this.avatarUrl,
     required this.colleges,
     required this.mentors,
   });
 
+  /// Lets a shortcut scroll the Home screen to the feed.
+  final GlobalKey? anchorKey;
   final String? displayName;
   final String? avatarUrl;
   final List<University> colleges;
@@ -326,6 +329,7 @@ class _HomeFeedState extends State<HomeFeed> {
   Widget build(BuildContext context) {
     final posts = _build();
     return Column(
+      key: widget.anchorKey,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _StoriesRow(
