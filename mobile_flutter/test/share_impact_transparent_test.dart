@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -43,14 +42,16 @@ final Uint8List _photo = base64Decode(
 
 /// A solid, fully opaque picture, like a real photo (the 1×1 stand-in above is
 /// slightly see-through).
-Future<Uint8List> _opaquePhoto(WidgetTester tester) async {
+Future<Uint8List> _opaquePhoto(
+  WidgetTester tester, {
+  Color color = const Color(0xFF3366AA),
+}) async {
   late Uint8List bytes;
   await tester.runAsync(() async {
     final recorder = ui.PictureRecorder();
-    Canvas(recorder).drawRect(
-      const Rect.fromLTWH(0, 0, 8, 8),
-      Paint()..color = const Color(0xFF3366AA),
-    );
+    Canvas(
+      recorder,
+    ).drawRect(const Rect.fromLTWH(0, 0, 8, 8), Paint()..color = color);
     final image = await recorder.endRecording().toImage(8, 8);
     bytes = (await image.toByteData(
       format: ui.ImageByteFormat.png,
@@ -103,11 +104,13 @@ class _Picture {
 
   int alphaAt(int x, int y) => rgba[(y * width + x) * 4 + 3];
 
-  /// Box around every pixel that is not see-through, or null if none.
+  /// Box around the pixels that are not see-through, or null if none. Looks at
+  /// every 4th pixel each way (accurate to a few pixels, and light on the CPU,
+  /// which matters when many test files run at once).
   ({int top, int bottom, int left, int right})? get visible {
     var top = height, bottom = -1, left = width, right = -1;
-    for (var y = 0; y < height; y++) {
-      for (var x = 0; x < width; x++) {
+    for (var y = 0; y < height; y += 4) {
+      for (var x = 0; x < width; x += 4) {
         if (alphaAt(x, y) > 20) {
           if (y < top) top = y;
           if (y > bottom) bottom = y;
@@ -153,12 +156,15 @@ Future<Uint8List> _save(
 Future<void> _pickTransparent(WidgetTester tester) async {
   await tester.tap(find.text('Transparent'));
   await tester.pumpAndSettle();
-  // Give the picked photo a moment to be decoded, as it has on a real phone
-  // by the time anyone taps Save.
-  await tester.runAsync(
-    () => Future<void>.delayed(const Duration(milliseconds: 300)),
-  );
-  await tester.pumpAndSettle();
+  // Choosing the text colour from the photo, and then decoding the photo to
+  // draw it, each take a moment of real time, as they do on a phone before
+  // anyone taps Save.
+  for (var i = 0; i < 2; i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 300)),
+    );
+    await tester.pumpAndSettle();
+  }
 }
 
 Future<void> _openMoveDetails(WidgetTester tester) async {
@@ -232,6 +238,88 @@ void main() {
     });
   });
 
+  group('snapping the details to the middle', () {
+    const start = DetailsPlacement();
+
+    test('the vertical middle shift really centres the details', () {
+      for (final s in [0.4, 0.72, 1.0]) {
+        final shift = detailsMiddleShiftY(s) * 1920;
+        // The details cover y 104-1728; resized around 960, then shifted.
+        final top = 960 + (104 - 960) * s + shift;
+        final bottom = 960 + (1728 - 960) * s + shift;
+        expect((top + bottom) / 2, closeTo(960, 0.01));
+      }
+    });
+
+    test('moving sideways close to the middle snaps to it', () {
+      final r = snapDetailsPlacement(
+        const DetailsPlacement(offset: Offset(0.012, 0)),
+        from: start,
+      );
+      expect(r.centredX, isTrue);
+      expect(r.placement.offset.dx, 0);
+    });
+
+    test('far from the middle it moves freely, with no guide', () {
+      final r = snapDetailsPlacement(
+        const DetailsPlacement(offset: Offset(0.06, 0.1)),
+        from: start,
+      );
+      expect(r.centredX, isFalse);
+      expect(r.centredY, isFalse);
+      expect(r.placement.offset.dx, closeTo(0.06, 1e-9));
+    });
+
+    test('moving up and down close to the middle snaps to the middle', () {
+      const s = kDetailsDefaultScale;
+      final middle = detailsMiddleShiftY(s);
+      final r = snapDetailsPlacement(
+        DetailsPlacement(offset: Offset(0, middle + 0.01)),
+        from: const DetailsPlacement(offset: Offset(0, 0.2)),
+      );
+      expect(r.centredY, isTrue);
+      expect(r.placement.offset.dy, closeTo(middle, 1e-9));
+    });
+
+    test('an axis that is not being moved never snaps', () {
+      // Only sideways movement: the up-down position is left alone even
+      // though it is close to the middle.
+      final r = snapDetailsPlacement(
+        const DetailsPlacement(offset: Offset(0.2, 0)),
+        from: start,
+      );
+      expect(r.centredY, isFalse);
+      expect(r.placement.offset.dy, 0);
+    });
+  });
+
+  group('choosing white or navy text from the photo', () {
+    testWidgets('a dark photo gets white text, a light one navy', (
+      tester,
+    ) async {
+      final dark = await _opaquePhoto(tester, color: const Color(0xFF101820));
+      final light = await _opaquePhoto(tester, color: const Color(0xFFF2EBDD));
+      late bool darkWhite;
+      late bool lightWhite;
+      await tester.runAsync(() async {
+        darkWhite = await photoPrefersWhiteText(dark);
+        lightWhite = await photoPrefersWhiteText(light);
+      });
+      expect(darkWhite, isTrue);
+      expect(lightWhite, isFalse);
+    });
+
+    testWidgets('something that is not a picture falls back to white', (
+      tester,
+    ) async {
+      late bool white;
+      await tester.runAsync(() async {
+        white = await photoPrefersWhiteText(Uint8List.fromList([1, 2, 3]));
+      });
+      expect(white, isTrue);
+    });
+  });
+
   group('Transparent look on the Share your impact screen', () {
     testWidgets('asks for a photo, then shows only the details on it', (
       tester,
@@ -276,6 +364,64 @@ void main() {
       await tester.tap(find.text('Minimal'));
       await tester.pumpAndSettle();
       expect(find.textContaining('drag and resize'), findsNothing);
+    });
+
+    testWidgets(
+      'a dark photo switches the text to white, a light one to navy',
+      (tester) async {
+        await _phone(tester);
+        final dark = await _opaquePhoto(tester, color: const Color(0xFF101820));
+        await tester.pumpWidget(_screen(photo: dark));
+        await tester.pumpAndSettle();
+        await _pickTransparent(tester);
+        expect(_card(tester).whiteText, isTrue);
+
+        // A light photo, picked the same way on a fresh screen.
+        final light = await _opaquePhoto(
+          tester,
+          color: const Color(0xFFF2EBDD),
+        );
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpWidget(_screen(photo: light));
+        await tester.pumpAndSettle();
+        await _pickTransparent(tester);
+        expect(_card(tester).whiteText, isFalse);
+      },
+    );
+
+    testWidgets('a hint says the preview can be tapped, and a tap opens it', (
+      tester,
+    ) async {
+      await _phone(tester);
+      await tester.pumpWidget(_screen());
+      await tester.pumpAndSettle();
+      expect(find.text('Tap to move & resize'), findsNothing);
+
+      await _pickTransparent(tester);
+      expect(find.text('Tap to move & resize'), findsOneWidget);
+
+      await tester.tap(find.byType(ImpactCard));
+      await tester.pumpAndSettle();
+      expect(find.text('Move details'), findsOneWidget);
+    });
+
+    testWidgets('the hint is not part of the saved picture', (tester) async {
+      await _phone(tester);
+      Uint8List? saved;
+      final photo = await _opaquePhoto(tester);
+      await tester.pumpWidget(
+        _screen(save: (png) async => saved = png, photo: photo),
+      );
+      await tester.pumpAndSettle();
+      await _pickTransparent(tester);
+      await tester.ensureVisible(find.text('Details only (PNG)'));
+      await tester.tap(find.text('Details only (PNG)'));
+      await tester.pumpAndSettle();
+      // Nothing is drawn where the hint sits (bottom middle of the card) in a
+      // details-only picture, only the details themselves.
+      final picture = await _decode(tester, await _save(tester, () => saved));
+      final box = picture.visible!;
+      expect(box.bottom, lessThan(1920 - 20));
     });
 
     testWidgets('Move details opens a page that explains the gestures', (
@@ -370,7 +516,7 @@ void main() {
         await _save(tester, () => saved),
       )).visible!;
       expect(moved.top, lessThan(start.top));
-      expect(moved.right - moved.left, closeTo(start.right - start.left, 2));
+      expect(moved.right - moved.left, closeTo(start.right - start.left, 8));
 
       // Pinch out: the details get bigger.
       await _openMoveDetails(tester);

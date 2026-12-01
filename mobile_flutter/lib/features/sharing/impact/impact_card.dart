@@ -102,6 +102,42 @@ DetailsPlacement clampDetailsPlacement(DetailsPlacement p) {
   return DetailsPlacement(scale: s, offset: Offset(dx, dy));
 }
 
+/// How close to the middle of the card (as a fraction of its width or height)
+/// the details must come before they snap to it.
+const double kDetailsSnap = 0.025;
+
+/// The vertical shift that puts the details in the middle of the card, from
+/// top to bottom, for a given size.
+double detailsMiddleShiftY(double scale) {
+  final centre = _kH / 2 + ((_kBlockTop + _kBlockBottom) / 2 - _kH / 2) * scale;
+  return (_kH / 2 - centre) / _kH;
+}
+
+/// Keeps the details on the card and, like a guide line, pulls them to the
+/// middle when they come close to it. It only snaps along a direction the
+/// person is actually moving them in, [from] being where they were when the
+/// gesture began. [centredX] / [centredY] say which guide to show.
+({DetailsPlacement placement, bool centredX, bool centredY})
+snapDetailsPlacement(DetailsPlacement raw, {required DetailsPlacement from}) {
+  final p = clampDetailsPlacement(raw);
+  var dx = p.offset.dx;
+  var dy = p.offset.dy;
+  final middleY = detailsMiddleShiftY(p.scale);
+  final movedX = (dx - from.offset.dx).abs() > 0.004;
+  final movedY = (dy - from.offset.dy).abs() > 0.004;
+  final centredX = movedX && dx.abs() < kDetailsSnap;
+  final centredY = movedY && (dy - middleY).abs() < kDetailsSnap;
+  if (centredX) dx = 0;
+  if (centredY) dy = middleY;
+  return (
+    placement: clampDetailsPlacement(
+      DetailsPlacement(scale: p.scale, offset: Offset(dx, dy)),
+    ),
+    centredX: centredX,
+    centredY: centredY,
+  );
+}
+
 /// "₹12,500" — Indian digit grouping (₹1,25,000).
 String formatRupeesIndian(num rupees) {
   final digits = rupees.round().abs().toString();

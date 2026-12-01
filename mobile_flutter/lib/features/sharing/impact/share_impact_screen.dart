@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -54,6 +56,29 @@ Future<void> _saveToGallery(Uint8List png) => Gal.putImageBytes(
   name: 'uniscope-impact-${DateTime.now().millisecondsSinceEpoch}',
 );
 
+/// True when a photo is mostly dark, so white text reads best on it (navy
+/// otherwise). Looks at a tiny copy of the photo; if it cannot be read,
+/// white is assumed.
+Future<bool> photoPrefersWhiteText(Uint8List bytes) async {
+  try {
+    final codec = await ui.instantiateImageCodec(bytes, targetWidth: 24);
+    final image = (await codec.getNextFrame()).image;
+    final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+    if (data == null) return true;
+    final px = data.buffer.asUint8List();
+    var sum = 0.0;
+    var count = 0;
+    for (var i = 0; i + 3 < px.length; i += 4) {
+      if (px[i + 3] == 0) continue; // fully see-through: no colour to judge
+      sum += (0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]) / 255;
+      count++;
+    }
+    return count == 0 || sum / count < 0.55;
+  } catch (_) {
+    return true;
+  }
+}
+
 /// "Share your impact": a mentor's lifetime numbers on a shareable card, in
 /// five looks (Signature, Minimal, Dark, Photo, Transparent), with Save image
 /// and Share. On the Transparent look the details sit straight on the mentor's
@@ -101,18 +126,26 @@ class _ShareImpactScreenState extends ConsumerState<ShareImpactScreen> {
   }
 
   /// Picks a photo, then shows [then] (or, if not given, keeps Transparent
-  /// when that is the current look and switches to Photo otherwise).
+  /// when that is the current look and switches to Photo otherwise). On the
+  /// Transparent look the text colour is chosen to suit the photo (white on a
+  /// dark one, navy on a light one); the switch can still be changed by hand.
   Future<void> _choosePhoto({ImpactStyle? then}) async {
     final bytes = await _pick();
     if (bytes == null || !mounted) return;
+    final style =
+        then ??
+        (_style == ImpactStyle.transparent
+            ? ImpactStyle.transparent
+            : ImpactStyle.photo);
+    final white = style == ImpactStyle.transparent
+        ? await photoPrefersWhiteText(bytes)
+        : _whiteText;
+    if (!mounted) return;
     setState(() {
       _photoBytes = bytes;
       _adjust = const PhotoAdjust();
-      _style =
-          then ??
-          (_style == ImpactStyle.transparent
-              ? ImpactStyle.transparent
-              : ImpactStyle.photo);
+      _whiteText = white;
+      _style = style;
     });
   }
 
@@ -316,34 +349,38 @@ class _ShareImpactScreenState extends ConsumerState<ShareImpactScreen> {
                             maxWidth: (MediaQuery.of(context).size.width * 0.55)
                                 .clamp(170, 216),
                           ),
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(20),
-                              boxShadow: const [
-                                BoxShadow(
-                                  color: Color(0x1F0A2438),
-                                  blurRadius: 18,
-                                  offset: Offset(0, 6),
-                                ),
-                              ],
-                            ),
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(20),
-                              // The boundary is inside the clip, so the saved
-                              // image has square corners.
-                              child: RepaintBoundary(
-                                key: _boundaryKey,
-                                child: ImpactCard(
-                                  data: data,
-                                  style: _style,
-                                  photo: _photoBytes == null
-                                      ? null
-                                      : MemoryImage(_photoBytes!),
-                                  photoAdjust: _adjust,
-                                  whiteText: _whiteText,
-                                  detailsPlacement: _placement,
-                                  detailsBoundaryKey: _detailsKey,
-                                  showCheckerboard: _detailsOnly,
+                          child: _EditablePreview(
+                            enabled: _style == ImpactStyle.transparent,
+                            onTap: () => _placeDetails(data),
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(20),
+                                boxShadow: const [
+                                  BoxShadow(
+                                    color: Color(0x1F0A2438),
+                                    blurRadius: 18,
+                                    offset: Offset(0, 6),
+                                  ),
+                                ],
+                              ),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(20),
+                                // The boundary is inside the clip, so the saved
+                                // image has square corners.
+                                child: RepaintBoundary(
+                                  key: _boundaryKey,
+                                  child: ImpactCard(
+                                    data: data,
+                                    style: _style,
+                                    photo: _photoBytes == null
+                                        ? null
+                                        : MemoryImage(_photoBytes!),
+                                    photoAdjust: _adjust,
+                                    whiteText: _whiteText,
+                                    detailsPlacement: _placement,
+                                    detailsBoundaryKey: _detailsKey,
+                                    showCheckerboard: _detailsOnly,
+                                  ),
                                 ),
                               ),
                             ),
@@ -813,6 +850,10 @@ class _DetailsPlacePageState extends State<DetailsPlacePage> {
   late DetailsPlacement _start = _placement;
   Offset _startFocal = Offset.zero;
 
+  // Guide lines shown while the details are snapped to the middle.
+  bool _guideX = false;
+  bool _guideY = false;
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -850,28 +891,57 @@ class _DetailsPlacePageState extends State<DetailsPlacePage> {
                         _start = _placement;
                         _startFocal = d.focalPoint;
                       },
-                      onScaleUpdate: (d) => setState(() {
+                      onScaleUpdate: (d) {
                         final delta = d.focalPoint - _startFocal;
-                        _placement = clampDetailsPlacement(
+                        final snapped = snapDetailsPlacement(
                           DetailsPlacement(
                             scale: _start.scale * d.scale,
                             offset:
                                 _start.offset +
                                 Offset(delta.dx / width, delta.dy / height),
                           ),
+                          from: _start,
                         );
+                        // A light tick each time the details lock on to a guide.
+                        if ((snapped.centredX && !_guideX) ||
+                            (snapped.centredY && !_guideY)) {
+                          HapticFeedback.selectionClick();
+                        }
+                        setState(() {
+                          _placement = snapped.placement;
+                          _guideX = snapped.centredX;
+                          _guideY = snapped.centredY;
+                        });
+                      },
+                      onScaleEnd: (_) => setState(() {
+                        _guideX = false;
+                        _guideY = false;
                       }),
                       child: SizedBox(
                         width: width,
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(16),
-                          child: ImpactCard(
-                            data: widget.data,
-                            style: ImpactStyle.transparent,
-                            photo: widget.photo,
-                            photoAdjust: widget.photoAdjust,
-                            whiteText: widget.whiteText,
-                            detailsPlacement: _placement,
+                          child: Stack(
+                            children: [
+                              ImpactCard(
+                                data: widget.data,
+                                style: ImpactStyle.transparent,
+                                photo: widget.photo,
+                                photoAdjust: widget.photoAdjust,
+                                whiteText: widget.whiteText,
+                                detailsPlacement: _placement,
+                              ),
+                              Positioned.fill(
+                                child: IgnorePointer(
+                                  child: CustomPaint(
+                                    painter: _GuidePainter(
+                                      vertical: _guideX,
+                                      horizontal: _guideY,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
@@ -885,6 +955,104 @@ class _DetailsPlacePageState extends State<DetailsPlacePage> {
               child: Text(
                 'Drag to move · pinch to resize',
                 style: TextStyle(color: AppColors.textSecondary),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The thin guide lines drawn through the middle of the card while the
+/// details are snapped to it.
+class _GuidePainter extends CustomPainter {
+  const _GuidePainter({required this.vertical, required this.horizontal});
+  final bool vertical;
+  final bool horizontal;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final halo = Paint()
+      ..color = const Color(0x66000000)
+      ..strokeWidth = 4;
+    final line = Paint()
+      ..color = const Color(0xFF7CC4BC)
+      ..strokeWidth = 1.6;
+    if (vertical) {
+      final x = size.width / 2;
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), halo);
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), line);
+    }
+    if (horizontal) {
+      final y = size.height / 2;
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), halo);
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), line);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_GuidePainter old) =>
+      old.vertical != vertical || old.horizontal != horizontal;
+}
+
+/// Wraps the card preview. On the Transparent look a tap opens Move details,
+/// and a small pill says so. The pill sits outside the card's own boundary, so
+/// it is never part of a saved or shared picture.
+class _EditablePreview extends StatelessWidget {
+  const _EditablePreview({
+    required this.enabled,
+    required this.onTap,
+    required this.child,
+  });
+
+  final bool enabled;
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!enabled) return child;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Stack(
+        alignment: Alignment.bottomCenter,
+        children: [
+          child,
+          const Positioned(
+            bottom: 10,
+            child: IgnorePointer(child: _EditHint()),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EditHint extends StatelessWidget {
+  const _EditHint();
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: const Color(0xB3000000),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: const Padding(
+        padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.open_with_rounded, size: 14, color: Colors.white),
+            SizedBox(width: 6),
+            Text(
+              'Tap to move & resize',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 11,
+                fontWeight: AppFont.semibold,
               ),
             ),
           ],
