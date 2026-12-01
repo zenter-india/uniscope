@@ -18,6 +18,7 @@ import '../universities/university_review_screen.dart'
 import '../sessions/session_status.dart';
 import 'mentor_home_screen.dart' show mentorDashboardStatsProvider;
 import '../referrals/refer_home_card.dart';
+import 'feed/home_feed.dart';
 
 /// Mentor's Home tab — kept as the original rich overview (greeting,
 /// Today's Overview stats, Recent Sessions, Reviews, support banner), per
@@ -56,7 +57,13 @@ class MentorLandingScreen extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                decoration: const BoxDecoration(gradient: AppGradients.hero),
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0xFFEDE7FF), AppColors.background],
+                  ),
+                ),
                 child: SafeArea(
                   bottom: false,
                   child: Column(
@@ -169,6 +176,16 @@ class MentorLandingScreen extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const CollegeReviewPromptBanner(),
+                    // Community feed: stories, create post, filters, posts.
+                    HomeFeed(
+                      displayName: displayName,
+                      avatarUrl: myAvatarUrl,
+                      colleges:
+                          ref.watch(topCollegesForMentorProvider).asData?.value ??
+                          const <University>[],
+                      mentors: const [],
+                    ),
+                    const SizedBox(height: AppSpacing.lg),
                     // UNI-43 Refer & Earn — near the top, so it is seen the
                     // moment Home opens.
                     const ReferHomeCard(

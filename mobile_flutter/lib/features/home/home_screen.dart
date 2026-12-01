@@ -17,6 +17,7 @@ import '../sessions/call_time_windows.dart' show isScheduledCallJoinableNow;
 import '../sessions/session_list_screen.dart' show sessionsListProvider;
 import '../universities/stream_visuals.dart';
 import '../referrals/refer_home_card.dart';
+import 'feed/home_feed.dart';
 import '../universities/university_list_screen.dart'
     show collegeStateFilterProvider;
 
@@ -161,7 +162,7 @@ class HomeScreen extends ConsumerWidget {
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    colors: [AppColors.primaryLight, AppColors.background],
+                    colors: [Color(0xFFEDE7FF), AppColors.background],
                   ),
                 ),
                 padding: EdgeInsets.only(
@@ -275,7 +276,7 @@ class HomeScreen extends ConsumerWidget {
                                               TextSpan(
                                                 text: firstName,
                                                 style: const TextStyle(
-                                                  color: AppColors.primary,
+                                                  color: kFeedPurple,
                                                 ),
                                               ),
                                             ],
@@ -322,7 +323,7 @@ class HomeScreen extends ConsumerWidget {
                               const Icon(
                                 Icons.search_rounded,
                                 size: 20,
-                                color: authBrandTeal,
+                                color: kFeedPurple,
                               ),
                               const SizedBox(width: AppSpacing.sm),
                               const Expanded(
@@ -373,6 +374,14 @@ class HomeScreen extends ConsumerWidget {
                     child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    // Community feed: stories, create post, filters, posts.
+                    HomeFeed(
+                      displayName: displayName,
+                      avatarUrl: myAvatarUrl,
+                      colleges: collegesForYou,
+                      mentors: topMentors,
+                    ),
+                    const SizedBox(height: AppSpacing.lg),
                     // UNI-43 Refer & Earn — first thing under the header, so
                     // it is seen the moment Home opens.
                     const ReferHomeCard(
