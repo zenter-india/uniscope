@@ -138,7 +138,7 @@ class _InviteCodeScreenState extends ConsumerState<InviteCodeScreen> {
               ),
               const SizedBox(height: AppSpacing.xs),
               const Text(
-                'Enter their code so they get their reward. A code can only be added now, while you sign up.',
+                'Enter their code and you both get ₹50 once you are verified as a PG mentor. A code can only be added now, while you sign up.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: AppFont.sm,
