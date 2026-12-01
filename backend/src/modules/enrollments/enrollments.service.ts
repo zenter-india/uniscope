@@ -221,7 +221,7 @@ export class EnrollmentsService {
       this.referrals
     ) {
       await this.referrals
-        .apply(user.id, referralCode)
+        .applyForNewAccount(user.id, referralCode)
         .catch((err) =>
           this.logger.warn(
             `Referral code from the website form was not applied for ${user.id}: ${err}`,

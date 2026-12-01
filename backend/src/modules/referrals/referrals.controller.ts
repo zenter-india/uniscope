@@ -33,7 +33,8 @@ export class ReferralsController {
     return this.referrals.check(user.sub, code);
   }
 
-  /** Record the code this user was invited with (sign-up or within 7 days). */
+  /** Record the code this user was invited with. Sign-up only: an account
+   * that has gone past the profile steps is refused. */
   @UseGuards(JwtAuthGuard)
   @Post('apply')
   @HttpCode(200)

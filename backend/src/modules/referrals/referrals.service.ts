@@ -147,10 +147,15 @@ export class ReferralsService {
             referrerName: user.referredBy.referrer.displayName,
           }
         : null,
-      // A mentor who has no code yet can add one (at sign-up or later, from
-      // Profile). Never for aspirants (invites are for mentors), never once
-      // a code is applied, never while paused.
-      canAddCode: enabled && user.role === UserRole.MENTOR && !user.referredBy,
+      // A code can only be added while signing up: a mentor who has not
+      // started the profile steps (no unique ID yet) and has no code. Never
+      // for aspirants (invites are for mentors), never for an existing
+      // account, never once a code is applied, never while paused.
+      canAddCode:
+        enabled &&
+        user.role === UserRole.MENTOR &&
+        !user.referredBy &&
+        !user.uniqueId,
     };
   }
 
@@ -570,7 +575,31 @@ export class ReferralsService {
     }
   }
 
+  /**
+   * The code a new mentor types at sign-up (the "Invite code" step). Only for
+   * an account that has not started its profile steps: once a stream is
+   * picked the account gets its own unique ID, and from then on a code can no
+   * longer be added. Existing accounts never can.
+   */
   async apply(userId: string, rawCode: string) {
+    return this.applyCode(userId, rawCode, { requireNewAccount: true });
+  }
+
+  /**
+   * The code typed on the website mentor form. The account was created a
+   * moment ago in the same request, with its profile (and so its ID) already
+   * filled in, so the "has not started its profile" check does not apply. The
+   * caller only uses this for a brand-new account.
+   */
+  async applyForNewAccount(userId: string, rawCode: string) {
+    return this.applyCode(userId, rawCode, { requireNewAccount: false });
+  }
+
+  private async applyCode(
+    userId: string,
+    rawCode: string,
+    opts: { requireNewAccount: boolean },
+  ) {
     if (!(await this.enabled())) {
       throw new BadRequestException(
         'Invite codes are paused right now. Please try again later.',
@@ -581,6 +610,7 @@ export class ReferralsService {
       select: {
         id: true,
         role: true,
+        uniqueId: true,
         createdAt: true,
         verificationStatus: true,
         referredBy: { select: { id: true } },
@@ -590,6 +620,13 @@ export class ReferralsService {
     this.assertMentor(invitee.role);
     if (invitee.referredBy) {
       throw new ConflictException('You already added an invite code.');
+    }
+    // Only a new sign-up can use a code: an account that already has its own
+    // unique ID has gone past the sign-up steps.
+    if (opts.requireNewAccount && invitee.uniqueId) {
+      throw new BadRequestException(
+        'Invite codes can only be added when you sign up.',
+      );
     }
 
     const referrer = await this.resolveReferrer(userId, rawCode);
