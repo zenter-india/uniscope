@@ -79,6 +79,50 @@ export const SETTINGS_REGISTRY: SettingDef[] = [
     max: 30,
     hidden: true,
   },
+  // ---- Reminders (see RemindersService) ----
+  // Never sent between 9 PM and 8 AM India time; anything due then goes out
+  // the next morning. Things unread/unanswered for over 7 days are treated
+  // as stale and never reminded about.
+  {
+    key: 'messageReminderAfterHours',
+    label: 'Unread message reminder: send after',
+    description:
+      'Someone who has had an unread chat message for this many hours gets one notification saying how many messages are waiting. 0 turns this reminder off. Not sent between 9 PM and 8 AM India time.',
+    unit: 'hours',
+    default: 24,
+    min: 0,
+    max: 168,
+  },
+  {
+    key: 'messageReminderRepeatHours',
+    label: 'Unread message reminder: repeat every',
+    description:
+      'While the messages are still unread, send the reminder again this often. 0 = send it only once. Messages unread for more than 7 days are not reminded about.',
+    unit: 'hours',
+    default: 0,
+    min: 0,
+    max: 168,
+  },
+  {
+    key: 'callReminderAfterHours',
+    label: 'Waiting call request reminder: send after',
+    description:
+      'A mentor who has had a call request waiting for a reply for this many hours gets one notification saying how many are waiting. 0 turns this reminder off. Not sent between 9 PM and 8 AM India time.',
+    unit: 'hours',
+    default: 24,
+    min: 0,
+    max: 168,
+  },
+  {
+    key: 'callReminderRepeatHours',
+    label: 'Waiting call request reminder: repeat every',
+    description:
+      'While the request is still waiting, send the reminder again this often. 0 = send it only once. Requests waiting for more than 7 days are not reminded about.',
+    unit: 'hours',
+    default: 0,
+    min: 0,
+    max: 168,
+  },
 ];
 
 export const SETTINGS_BY_KEY = new Map(
