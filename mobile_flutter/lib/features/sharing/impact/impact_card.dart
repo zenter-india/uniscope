@@ -81,6 +81,10 @@ class DetailsPlacement {
   int get hashCode => Object.hash(scale, offset);
 }
 
+// A small gap the details keep from the card's edges (on the 1080×1920 canvas),
+// so a border is never flush against, or cut by, the edge of the picture.
+const double _kEdgeGap = 24;
+
 // The details block covers x 80-1000 and y 104-1728 of the 1080×1920 canvas.
 const double _kBlockLeft = 80;
 const double _kBlockRight = 1000;
@@ -98,8 +102,10 @@ DetailsPlacement clampDetailsPlacement(DetailsPlacement p) {
   final bottom = _kH / 2 + (_kBlockBottom - _kH / 2) * s;
   double fit(double shift, double lowest, double highest) =>
       lowest > highest ? 0 : shift.clamp(lowest, highest).toDouble();
-  final dx = fit(p.offset.dx * _kW, -left, _kW - right) / _kW;
-  final dy = fit(p.offset.dy * _kH, -top, _kH - bottom) / _kH;
+  final dx =
+      fit(p.offset.dx * _kW, _kEdgeGap - left, _kW - _kEdgeGap - right) / _kW;
+  final dy =
+      fit(p.offset.dy * _kH, _kEdgeGap - top, _kH - _kEdgeGap - bottom) / _kH;
   return DetailsPlacement(scale: s, offset: Offset(dx, dy));
 }
 
