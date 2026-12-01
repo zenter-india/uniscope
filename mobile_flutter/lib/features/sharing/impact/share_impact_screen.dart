@@ -81,9 +81,10 @@ Future<bool> photoPrefersWhiteText(Uint8List bytes) async {
 
 /// "Share your impact": a mentor's lifetime numbers on a shareable card, in
 /// five looks (Signature, Minimal, Dark, Photo, Transparent), with Save image
-/// and Share. On the Transparent look the details sit straight on the mentor's
-/// photo and can be moved and resized; the picture can be saved or shared with
-/// the photo, or as a see-through PNG of just the details.
+/// and Share. On the Photo look the details sit straight on the mentor's photo
+/// and can be moved and resized. The Transparent look is a see-through card of
+/// just the details, saved or shared as a PNG with nothing behind it, to add
+/// over any photo in Instagram and the like.
 class ShareImpactScreen extends ConsumerStatefulWidget {
   const ShareImpactScreen({super.key, this.share, this.save, this.pickPhoto});
 
@@ -107,13 +108,7 @@ class _ShareImpactScreenState extends ConsumerState<ShareImpactScreen> {
   Uint8List? _photoBytes;
   PhotoAdjust _adjust = const PhotoAdjust();
   DetailsPlacement _placement = const DetailsPlacement();
-  // Transparent look: save and share only the details, see-through.
-  bool _detailsOnly = false;
   bool _busy = false;
-
-  /// Photo and Transparent both sit on the mentor's own photo.
-  bool get _onPhoto =>
-      _style == ImpactStyle.photo || _style == ImpactStyle.transparent;
 
   Future<Uint8List?> _pick() async {
     if (widget.pickPhoto != null) return widget.pickPhoto!();
@@ -125,37 +120,38 @@ class _ShareImpactScreenState extends ConsumerState<ShareImpactScreen> {
     return file?.readAsBytes();
   }
 
-  /// Picks a photo, then shows [then] (or, if not given, keeps Transparent
-  /// when that is the current look and switches to Photo otherwise). On the
-  /// Transparent look the text colour is chosen to suit the photo (white on a
-  /// dark one, navy on a light one); the switch can still be changed by hand.
-  Future<void> _choosePhoto({ImpactStyle? then}) async {
+  /// Picks a photo and shows the Photo look on it. The text colour is chosen to
+  /// suit the photo (white on a dark one, navy on a light one); the switch can
+  /// still be changed by hand.
+  Future<void> _choosePhoto() async {
     final bytes = await _pick();
     if (bytes == null || !mounted) return;
-    final style =
-        then ??
-        (_style == ImpactStyle.transparent
-            ? ImpactStyle.transparent
-            : ImpactStyle.photo);
-    final white = style == ImpactStyle.transparent
-        ? await photoPrefersWhiteText(bytes)
-        : _whiteText;
-    if (!mounted) return;
     setState(() {
       _photoBytes = bytes;
       _adjust = const PhotoAdjust();
-      _whiteText = white;
-      _style = style;
+      _style = ImpactStyle.photo;
     });
+    // The photo shows at once; the text colour follows a moment later, unless
+    // the photo has been changed or removed in the meantime.
+    final white = await photoPrefersWhiteText(bytes);
+    if (mounted && identical(_photoBytes, bytes)) {
+      setState(() => _whiteText = white);
+    }
   }
 
   Future<void> _onStyle(ImpactStyle s) async {
-    final needsPhoto = s == ImpactStyle.photo || s == ImpactStyle.transparent;
-    if (needsPhoto && _photoBytes == null) {
-      await _choosePhoto(then: s); // switches once a photo is picked
+    if (s == ImpactStyle.photo && _photoBytes == null) {
+      await _choosePhoto(); // switches to Photo once one is picked
       return;
     }
-    setState(() => _style = s);
+    setState(() {
+      // The see-through card is white text by default, so it shows on a dark
+      // photo (and on the black some gallery apps put behind a PNG).
+      if (s == ImpactStyle.transparent && _style != ImpactStyle.transparent) {
+        _whiteText = true;
+      }
+      _style = s;
+    });
   }
 
   Future<void> _placeDetails(ImpactCardData data) async {
@@ -217,9 +213,6 @@ class _ShareImpactScreenState extends ConsumerState<ShareImpactScreen> {
               photo: MemoryImage(_photoBytes!),
               initial: _adjust,
               whiteText: _whiteText,
-              style: _style == ImpactStyle.transparent
-                  ? ImpactStyle.transparent
-                  : ImpactStyle.photo,
               placement: _placement,
             ),
           ),
@@ -227,15 +220,14 @@ class _ShareImpactScreenState extends ConsumerState<ShareImpactScreen> {
         if (result != null && mounted) {
           setState(() {
             _adjust = result;
-            if (!_onPhoto) _style = ImpactStyle.photo;
+            _style = ImpactStyle.photo;
           });
         }
       case 'remove':
         setState(() {
           _photoBytes = null;
           _adjust = const PhotoAdjust();
-          _detailsOnly = false;
-          if (_onPhoto) {
+          if (_style == ImpactStyle.photo) {
             _style = ImpactStyle.signature;
           }
         });
@@ -243,11 +235,12 @@ class _ShareImpactScreenState extends ConsumerState<ShareImpactScreen> {
   }
 
   Future<Uint8List> _capture() async {
-    // "Details only" draws just the details (see-through everywhere else);
-    // otherwise the whole card, photo included.
-    final detailsOnly = _style == ImpactStyle.transparent && _detailsOnly;
+    // The Transparent look saves just the details, see-through everywhere else
+    // (the chequerboard behind it is only in the preview). Every other look
+    // saves the whole card.
+    final seeThrough = _style == ImpactStyle.transparent;
     final png = await captureShareCardPng(
-      detailsOnly ? _detailsKey : _boundaryKey,
+      seeThrough ? _detailsKey : _boundaryKey,
     );
     if (png == null) throw StateError('Could not draw the card');
     return png;
@@ -350,7 +343,7 @@ class _ShareImpactScreenState extends ConsumerState<ShareImpactScreen> {
                                 .clamp(170, 216),
                           ),
                           child: _EditablePreview(
-                            enabled: _style == ImpactStyle.transparent,
+                            enabled: _style == ImpactStyle.photo,
                             onTap: () => _placeDetails(data),
                             child: DecoratedBox(
                               decoration: BoxDecoration(
@@ -379,7 +372,6 @@ class _ShareImpactScreenState extends ConsumerState<ShareImpactScreen> {
                                     whiteText: _whiteText,
                                     detailsPlacement: _placement,
                                     detailsBoundaryKey: _detailsKey,
-                                    showCheckerboard: _detailsOnly,
                                   ),
                                 ),
                               ),
@@ -444,31 +436,34 @@ class _ShareImpactScreenState extends ConsumerState<ShareImpactScreen> {
                             activeTrackColor: _kBrandGreen,
                             onChanged: (v) => setState(() => _whiteText = v),
                           ),
-                          const Divider(height: 1),
-                          ListTile(
-                            dense: true,
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                            ),
-                            title: const Text.rich(
-                              style: _rowStyle,
-                              TextSpan(
-                                text: 'Background photo',
-                                children: [
-                                  TextSpan(
-                                    text: ' · add or reposition',
-                                    style: TextStyle(
-                                      color: AppColors.textSecondary,
-                                      fontWeight: AppFont.regular,
-                                    ),
-                                  ),
-                                ],
+                          if (_style != ImpactStyle.transparent) ...[
+                            const Divider(height: 1),
+                            ListTile(
+                              dense: true,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 14,
                               ),
+                              title: const Text.rich(
+                                style: _rowStyle,
+                                TextSpan(
+                                  text: 'Background photo',
+                                  children: [
+                                    TextSpan(
+                                      text: ' · add or reposition',
+                                      style: TextStyle(
+                                        color: AppColors.textSecondary,
+                                        fontWeight: AppFont.regular,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              trailing: const Icon(Icons.chevron_right_rounded),
+                              onTap: () => _photoOptions(data),
                             ),
-                            trailing: const Icon(Icons.chevron_right_rounded),
-                            onTap: () => _photoOptions(data),
-                          ),
-                          if (_style == ImpactStyle.transparent) ...[
+                          ],
+                          // Photo look: move and resize the details on it.
+                          if (_style == ImpactStyle.photo) ...[
                             const Divider(height: 1),
                             ListTile(
                               dense: true,
@@ -493,64 +488,21 @@ class _ShareImpactScreenState extends ConsumerState<ShareImpactScreen> {
                               trailing: const Icon(Icons.chevron_right_rounded),
                               onTap: () => _placeDetails(data),
                             ),
+                          ],
+                          // Transparent look: what it is and how to use it.
+                          if (_style == ImpactStyle.transparent) ...[
                             const Divider(height: 1),
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(
-                                14,
-                                10,
-                                14,
-                                12,
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Text(
-                                    'Save and share as',
-                                    style: _rowStyle,
-                                  ),
-                                  const SizedBox(height: 8),
-                                  SizedBox(
-                                    width: double.infinity,
-                                    child: SegmentedButton<bool>(
-                                      showSelectedIcon: false,
-                                      segments: const [
-                                        ButtonSegment(
-                                          value: false,
-                                          label: Text('Photo with details'),
-                                        ),
-                                        ButtonSegment(
-                                          value: true,
-                                          label: Text('Details only (PNG)'),
-                                        ),
-                                      ],
-                                      selected: {_detailsOnly},
-                                      onSelectionChanged: (s) => setState(
-                                        () => _detailsOnly = s.first,
-                                      ),
-                                      style: SegmentedButton.styleFrom(
-                                        selectedBackgroundColor: _kBrandGreen,
-                                        selectedForegroundColor: Colors.white,
-                                        foregroundColor: AppColors.textPrimary,
-                                        textStyle: const TextStyle(
-                                          fontSize: 12.5,
-                                          fontWeight: AppFont.semibold,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  if (_detailsOnly) ...[
-                                    const SizedBox(height: 8),
-                                    const Text(
-                                      'A see-through picture of just the '
-                                      'details. Place it over any photo in '
-                                      'Instagram, WhatsApp status and more.',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: AppColors.textSecondary,
-                                      ),
-                                    ),
-                                  ],
-                                ],
+                            const Padding(
+                              padding: EdgeInsets.fromLTRB(14, 10, 14, 12),
+                              child: Text(
+                                'Saves a see-through picture of just the '
+                                'details. Add it over any photo in Instagram, '
+                                'WhatsApp status and more. Some gallery apps '
+                                'show it on black.',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.textSecondary,
+                                ),
                               ),
                             ),
                           ],
@@ -742,7 +694,6 @@ class _PhotoAdjustPage extends StatefulWidget {
     required this.photo,
     required this.initial,
     required this.whiteText,
-    this.style = ImpactStyle.photo,
     this.placement = const DetailsPlacement(),
   });
 
@@ -751,9 +702,7 @@ class _PhotoAdjustPage extends StatefulWidget {
   final PhotoAdjust initial;
   final bool whiteText;
 
-  /// Photo or Transparent: the look the photo is positioned under, and (for
-  /// Transparent) where the details sit.
-  final ImpactStyle style;
+  /// Where the details sit on the photo, so the preview matches.
   final DetailsPlacement placement;
 
   @override
@@ -806,7 +755,7 @@ class _PhotoAdjustPageState extends State<_PhotoAdjustPage> {
                     borderRadius: BorderRadius.circular(16),
                     child: ImpactCard(
                       data: widget.data,
-                      style: widget.style,
+                      style: ImpactStyle.photo,
                       photo: widget.photo,
                       photoAdjust: _adjust,
                       whiteText: widget.whiteText,
@@ -925,7 +874,7 @@ class _DetailsPlacePageState extends State<DetailsPlacePage> {
                             children: [
                               ImpactCard(
                                 data: widget.data,
-                                style: ImpactStyle.transparent,
+                                style: ImpactStyle.photo,
                                 photo: widget.photo,
                                 photoAdjust: widget.photoAdjust,
                                 whiteText: widget.whiteText,

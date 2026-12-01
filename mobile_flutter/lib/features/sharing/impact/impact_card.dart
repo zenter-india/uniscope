@@ -5,9 +5,10 @@ import 'package:flutter/material.dart';
 /// - [signature] — Light Mint, the default.
 /// - [minimal] — Pure White.
 /// - [dark] — Dark Navy.
-/// - [photo] — the mentor's own photo behind the same layout.
-/// - [transparent] — the mentor's photo with only the details on top, no
-///   panel and no tint; the details can be moved and resized.
+/// - [photo] — the mentor's own photo with only the details on top (no panel,
+///   no tint); the details can be moved and resized.
+/// - [transparent] — a see-through card of just the details, to save and add
+///   over any photo in Instagram and the like. No photo.
 enum ImpactStyle {
   signature('Signature'),
   minimal('Minimal'),
@@ -53,7 +54,7 @@ const double kDetailsMinScale = 0.35;
 const double kDetailsMaxScale = 1.1;
 const double kDetailsDefaultScale = 0.72;
 
-/// Where the details sit on the [ImpactStyle.transparent] card: their size
+/// Where the details sit on the [ImpactStyle.photo] card: their size
 /// and a shift measured in card widths/heights, so it looks the same at any
 /// size.
 class DetailsPlacement {
@@ -160,6 +161,12 @@ String formatRupeesIndian(num rupees) {
 
 const double _kW = 1080;
 const double _kH = 1920;
+
+// The Transparent card is a compact one of its own: 1080×1200, with the label
+// and value rows of its 2×2 numbers at these heights.
+const double _kTH = 1200;
+const List<double> _kTLabelY = [120, 380];
+const List<double> _kTValueY = [205, 465];
 const _kNavy = Color(0xFF001A46);
 const _kTeal = Color(0xFF4C9E97);
 
@@ -333,51 +340,50 @@ class ImpactCard extends StatelessWidget {
     this.whiteText = true,
     this.detailsPlacement = const DetailsPlacement(),
     this.detailsBoundaryKey,
-    this.showCheckerboard = false,
   });
 
   final ImpactCardData data;
   final ImpactStyle style;
 
-  /// The background for [ImpactStyle.photo] and [ImpactStyle.transparent].
+  /// The background for [ImpactStyle.photo]. The Transparent look has none.
   final ImageProvider? photo;
   final PhotoAdjust photoAdjust;
 
-  /// Photo and Transparent styles: white text for dark photos, navy for light
-  /// ones.
+  /// Photo and Transparent styles: white text (for dark photos and for the
+  /// see-through card) or navy (for light ones).
   final bool whiteText;
 
-  /// Transparent style only: where the details sit on the photo.
+  /// Photo style only: where the details sit on the photo.
   final DetailsPlacement detailsPlacement;
 
-  /// Transparent style only: a boundary around just the details, with nothing
-  /// behind them, so they can be drawn as a see-through picture.
+  /// Photo and Transparent styles: a boundary around just the details, with
+  /// nothing behind them, so they can be drawn as a see-through picture.
   final GlobalKey? detailsBoundaryKey;
-
-  /// Transparent style only: a chequered background instead of the photo, the
-  /// usual way to show that a picture is see-through.
-  final bool showCheckerboard;
 
   _Look get _look => switch (style) {
     ImpactStyle.signature => _mint,
     ImpactStyle.minimal => _white,
     ImpactStyle.dark => _navy,
-    ImpactStyle.photo => _photoLook(whiteText: whiteText),
+    ImpactStyle.photo => _photoLook(whiteText: whiteText, shadow: true),
     ImpactStyle.transparent => _photoLook(whiteText: whiteText, shadow: true),
   };
 
   @override
   Widget build(BuildContext context) {
+    // The Transparent card is a compact one of its own; the rest are 9:16.
+    final canvasH = style == ImpactStyle.transparent ? _kTH : _kH;
     return AspectRatio(
-      aspectRatio: _kW / _kH,
+      aspectRatio: _kW / canvasH,
       child: LayoutBuilder(
         builder: (context, box) {
           final u = box.maxWidth / _kW;
           return ClipRect(
             child: SizedBox(
               width: box.maxWidth,
-              height: box.maxWidth * _kH / _kW,
-              child: _content(u),
+              height: box.maxWidth * canvasH / _kW,
+              child: style == ImpactStyle.transparent
+                  ? _transparentContent(u)
+                  : _content(u),
             ),
           );
         },
@@ -385,10 +391,198 @@ class ImpactCard extends StatelessWidget {
     );
   }
 
+  /// The Transparent look: a card of just the details, with its own compact
+  /// layout on a 1080×1200 canvas. The preview draws it on a chequerboard; what
+  /// is saved or shared (the boundary around the details) has nothing behind it,
+  /// so it can be added over any photo in Instagram and the like.
+  Widget _transparentContent(double u) {
+    final look = _look;
+
+    Widget text(
+      String s, {
+      required double x,
+      required double yCenter,
+      required double fontSize,
+      required Color color,
+      required double width,
+      FontWeight weight = FontWeight.w400,
+      double boxHeight = 110,
+      double letterSpacing = 0,
+      Alignment align = Alignment.center,
+    }) {
+      return Positioned(
+        left: x * u,
+        top: (yCenter - boxHeight / 2) * u,
+        width: width * u,
+        height: boxHeight * u,
+        child: Align(
+          alignment: align,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: align,
+            child: Text(
+              s,
+              maxLines: 1,
+              style: TextStyle(
+                fontSize: fontSize * u,
+                color: color,
+                fontWeight: weight,
+                height: 1.1,
+                letterSpacing: letterSpacing * u,
+                shadows: look.textShadow == null
+                    ? null
+                    : [
+                        Shadow(
+                          color: look.textShadow!,
+                          blurRadius: 14 * u,
+                          offset: Offset(0, 3 * u),
+                        ),
+                      ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final details = <Widget>[
+      // 2×2 numbers, each column centred.
+      for (var i = 0; i < 4; i++) ...[
+        text(
+          data.stats[i].label,
+          x: i.isEven ? 60 : 560,
+          yCenter: _kTLabelY[i ~/ 2],
+          fontSize: 44,
+          color: look.label,
+          width: 460,
+          boxHeight: 60,
+        ),
+        text(
+          data.stats[i].value,
+          x: i.isEven ? 60 : 560,
+          yCenter: _kTValueY[i ~/ 2],
+          fontSize: 104,
+          color: look.value,
+          weight: FontWeight.w800,
+          width: 460,
+          boxHeight: 130,
+        ),
+      ],
+
+      // Rule above the referral block.
+      Positioned(
+        left: 190 * u,
+        top: 590 * u,
+        width: 700 * u,
+        height: (2 * u).clamp(1, 4),
+        child: ColoredBox(color: look.rule),
+      ),
+
+      // Referral pill: "My referral code" and the code.
+      Positioned(
+        left: 140 * u,
+        top: 650 * u,
+        width: 800 * u,
+        height: 115 * u,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: look.pillFill,
+            border: Border.all(color: look.pillBorder, width: 2.5 * u),
+            borderRadius: BorderRadius.circular(57.5 * u),
+          ),
+        ),
+      ),
+      text(
+        'My referral code',
+        x: 178,
+        yCenter: 707,
+        fontSize: 34,
+        color: look.referText,
+        weight: FontWeight.w500,
+        width: 380,
+        boxHeight: 50,
+        align: Alignment.centerLeft,
+      ),
+      Positioned(
+        left: 578 * u,
+        top: 672 * u,
+        width: (2 * u).clamp(1, 3),
+        height: 70 * u,
+        child: ColoredBox(color: look.pillDivider),
+      ),
+      Positioned(
+        left: 592 * u,
+        top: 661 * u,
+        width: 332 * u,
+        height: 93 * u,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: look.chip,
+            borderRadius: BorderRadius.circular(46.5 * u),
+          ),
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: 18 * u),
+            child: Center(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  data.referralCode,
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontSize: 46 * u,
+                    color: look.chipText,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 3 * u,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+
+      // Logo on its white tile, centred at the bottom.
+      Positioned(
+        left: 390 * u,
+        top: 850 * u,
+        width: 300 * u,
+        height: 261 * u,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(24 * u),
+          ),
+          child: Center(
+            child: Image.asset(
+              'assets/logo/uniscope_logo_tight.png',
+              width: 253 * u,
+              height: 187 * u,
+            ),
+          ),
+        ),
+      ),
+    ];
+
+    return Stack(
+      children: [
+        // Only the preview shows the chequerboard: it is outside the boundary
+        // below, so it is never part of what is saved or shared.
+        Positioned.fill(
+          child: CustomPaint(painter: _CheckerPainter(dark: whiteText)),
+        ),
+        Positioned.fill(
+          child: RepaintBoundary(
+            key: detailsBoundaryKey,
+            child: SizedBox.expand(child: Stack(children: details)),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _content(double u) {
     final look = _look;
-    final isPhoto =
-        style == ImpactStyle.photo || style == ImpactStyle.transparent;
+    final isPhoto = style == ImpactStyle.photo;
     final w = _kW * u;
     final h = _kH * u;
 
@@ -643,7 +837,7 @@ class ImpactCard extends StatelessWidget {
             ),
     );
 
-    if (style == ImpactStyle.transparent) {
+    if (style == ImpactStyle.photo) {
       final p = clampDetailsPlacement(detailsPlacement);
       return Stack(
         children: [
@@ -682,15 +876,10 @@ class ImpactCard extends StatelessWidget {
     );
   }
 
-  /// The photo (cover-fitted, then zoomed/shifted) under a soft scrim that
-  /// keeps the text readable, or the mint look when no photo is chosen yet.
-  /// The Transparent look has no scrim: the photo is left as it is.
+  /// The photo (cover-fitted, then zoomed/shifted), left as it is, or the mint
+  /// look when no photo is chosen yet. The text carries its own soft shadow,
+  /// so there is no tint over the photo.
   Widget _photoBackground(double w, double h) {
-    final clear = style == ImpactStyle.transparent;
-    if (clear && showCheckerboard) {
-      return const CustomPaint(painter: _CheckerPainter());
-    }
-    final scrim = whiteText ? const Color(0x59000000) : const Color(0x59FFFFFF);
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -717,33 +906,36 @@ class ImpactCard extends StatelessWidget {
               ..scaleByDouble(photoAdjust.scale, photoAdjust.scale, 1, 1),
             child: Image(image: photo!, fit: BoxFit.cover, width: w, height: h),
           ),
-        if (photo != null && !clear) ColoredBox(color: scrim),
       ],
     );
   }
 }
 
-/// A light grey chequerboard: what a see-through picture is usually drawn on.
+/// The chequerboard a see-through picture is drawn on. Dark when the text is
+/// white (so white text can be seen on it), light when the text is navy.
 class _CheckerPainter extends CustomPainter {
-  const _CheckerPainter();
+  const _CheckerPainter({required this.dark});
+  final bool dark;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final cell = size.width / 18;
-    final light = Paint()..color = const Color(0xFFF4F4F4);
-    final dark = Paint()..color = const Color(0xFFDADADA);
+    final cell = size.width / 24;
+    final a = Paint()
+      ..color = dark ? const Color(0xFF3B3B3B) : const Color(0xFFF4F4F4);
+    final b = Paint()
+      ..color = dark ? const Color(0xFF2A2A2A) : const Color(0xFFDADADA);
     for (var y = 0; y * cell < size.height; y++) {
       for (var x = 0; x * cell < size.width; x++) {
         canvas.drawRect(
           Rect.fromLTWH(x * cell, y * cell, cell, cell),
-          (x + y).isEven ? light : dark,
+          (x + y).isEven ? a : b,
         );
       }
     }
   }
 
   @override
-  bool shouldRepaint(_CheckerPainter old) => false;
+  bool shouldRepaint(_CheckerPainter old) => old.dark != dark;
 }
 
 /// The soft circles from the reference: a big one with a thin ring and a

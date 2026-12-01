@@ -15,9 +15,11 @@ import 'package:uniscope_mobile/features/sharing/share_image.dart'
     show ShareImageFn;
 import 'package:uniscope_mobile/state/auth_controller.dart';
 
-// The Transparent look of "Share your impact": only the details sit on the
-// mentor's photo, they can be moved and resized, and the picture can be saved
-// with the photo or as a see-through PNG of just the details.
+// Two looks of "Share your impact":
+//  * Photo: the mentor's photo with only the details on top. The details can be
+//    moved and resized, and snap to the middle.
+//  * Transparent: a see-through card of just the details (white text, no photo),
+//    saved with nothing behind it, to add over any photo in Instagram.
 
 MentorDashboardStats _stats() => MentorDashboardStats(
   todaysSessionsCount: 0,
@@ -104,6 +106,22 @@ class _Picture {
 
   int alphaAt(int x, int y) => rgba[(y * width + x) * 4 + 3];
 
+  /// Pixels in a box that are solid and white (white text), or solid and dark
+  /// (navy text). Looks at every 2nd pixel each way.
+  ({int white, int dark}) inkIn(int left, int top, int right, int bottom) {
+    var white = 0, dark = 0;
+    for (var y = top; y < bottom; y += 2) {
+      for (var x = left; x < right; x += 2) {
+        final i = (y * width + x) * 4;
+        if (rgba[i + 3] < 200) continue;
+        final r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
+        if (r > 230 && g > 230 && b > 230) white++;
+        if (r < 60 && g < 80 && b < 130) dark++;
+      }
+    }
+    return (white: white, dark: dark);
+  }
+
   /// Box around the pixels that are not see-through, or null if none. Looks at
   /// every 4th pixel each way (accurate to a few pixels, and light on the CPU,
   /// which matters when many test files run at once).
@@ -153,12 +171,12 @@ Future<Uint8List> _save(
   return saved()!;
 }
 
-Future<void> _pickTransparent(WidgetTester tester) async {
-  await tester.tap(find.text('Transparent'));
+/// Picks the Photo look (which asks for a photo). Choosing the text colour
+/// from the photo, and then decoding the photo to draw it, each take a moment
+/// of real time, as they do on a phone before anyone taps Save.
+Future<void> _pickPhotoLook(WidgetTester tester) async {
+  await tester.tap(find.text('Photo'));
   await tester.pumpAndSettle();
-  // Choosing the text colour from the photo, and then decoding the photo to
-  // draw it, each take a moment of real time, as they do on a phone before
-  // anyone taps Save.
   for (var i = 0; i < 2; i++) {
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 300)),
@@ -167,10 +185,26 @@ Future<void> _pickTransparent(WidgetTester tester) async {
   }
 }
 
+Future<void> _pickTransparent(WidgetTester tester) async {
+  await tester.tap(find.text('Transparent'));
+  await tester.pumpAndSettle();
+}
+
 Future<void> _openMoveDetails(WidgetTester tester) async {
   await tester.ensureVisible(find.textContaining('drag and resize'));
   await tester.tap(find.textContaining('drag and resize'));
   await tester.pumpAndSettle();
+}
+
+/// Where the first number sits on the preview card, and how wide it is.
+({double top, double width}) _earned(WidgetTester tester) {
+  final f = find.text('₹12,500');
+  // Measured from the top of the card, so scrolling the page does not matter.
+  final card = tester.getTopLeft(find.byType(ImpactCard));
+  return (
+    top: tester.getTopLeft(f).dy - card.dy,
+    width: tester.getBottomRight(f).dx - tester.getTopLeft(f).dx,
+  );
 }
 
 void main() {
@@ -320,21 +354,20 @@ void main() {
     });
   });
 
-  group('Transparent look on the Share your impact screen', () {
-    testWidgets('asks for a photo, then shows only the details on it', (
+  group('Photo look: the details on the photo', () {
+    testWidgets('asks for a photo, then shows the details on it', (
       tester,
     ) async {
       await _phone(tester);
       await tester.pumpWidget(_screen());
       await tester.pumpAndSettle();
 
-      await _pickTransparent(tester);
-      expect(_card(tester).style, ImpactStyle.transparent);
+      await _pickPhotoLook(tester);
+      expect(_card(tester).style, ImpactStyle.photo);
       expect(_card(tester).photo, isNotNull);
       expect(find.text('₹12,500'), findsOneWidget);
       expect(find.textContaining('drag and resize'), findsOneWidget);
-      expect(find.text('Photo with details'), findsOneWidget);
-      expect(find.text('Details only (PNG)'), findsOneWidget);
+      expect(find.text('Tap to move & resize'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -345,25 +378,25 @@ void main() {
       for (final s in ImpactStyle.values) {
         expect(find.text(s.label), findsOneWidget);
       }
+      await _pickPhotoLook(tester);
       await _pickTransparent(tester);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('the extra rows show only on the Transparent look', (
-      tester,
-    ) async {
+    testWidgets('the extra rows show only on the Photo look', (tester) async {
       await _phone(tester);
       await tester.pumpWidget(_screen());
       await tester.pumpAndSettle();
       expect(find.textContaining('drag and resize'), findsNothing);
-      expect(find.text('Details only (PNG)'), findsNothing);
+      expect(find.text('Tap to move & resize'), findsNothing);
 
-      await _pickTransparent(tester);
+      await _pickPhotoLook(tester);
       expect(find.textContaining('drag and resize'), findsOneWidget);
 
       await tester.tap(find.text('Minimal'));
       await tester.pumpAndSettle();
       expect(find.textContaining('drag and resize'), findsNothing);
+      expect(find.text('Tap to move & resize'), findsNothing);
     });
 
     testWidgets(
@@ -373,7 +406,7 @@ void main() {
         final dark = await _opaquePhoto(tester, color: const Color(0xFF101820));
         await tester.pumpWidget(_screen(photo: dark));
         await tester.pumpAndSettle();
-        await _pickTransparent(tester);
+        await _pickPhotoLook(tester);
         expect(_card(tester).whiteText, isTrue);
 
         // A light photo, picked the same way on a fresh screen.
@@ -384,62 +417,26 @@ void main() {
         await tester.pumpWidget(const SizedBox());
         await tester.pumpWidget(_screen(photo: light));
         await tester.pumpAndSettle();
-        await _pickTransparent(tester);
+        await _pickPhotoLook(tester);
         expect(_card(tester).whiteText, isFalse);
       },
     );
 
-    testWidgets('a hint says the preview can be tapped, and a tap opens it', (
-      tester,
-    ) async {
+    testWidgets('a tap on the preview opens Move details', (tester) async {
       await _phone(tester);
       await tester.pumpWidget(_screen());
       await tester.pumpAndSettle();
-      expect(find.text('Tap to move & resize'), findsNothing);
-
-      await _pickTransparent(tester);
-      expect(find.text('Tap to move & resize'), findsOneWidget);
+      await _pickPhotoLook(tester);
 
       await tester.tap(find.byType(ImpactCard));
       await tester.pumpAndSettle();
-      expect(find.text('Move details'), findsOneWidget);
-    });
-
-    testWidgets('the hint is not part of the saved picture', (tester) async {
-      await _phone(tester);
-      Uint8List? saved;
-      final photo = await _opaquePhoto(tester);
-      await tester.pumpWidget(
-        _screen(save: (png) async => saved = png, photo: photo),
-      );
-      await tester.pumpAndSettle();
-      await _pickTransparent(tester);
-      await tester.ensureVisible(find.text('Details only (PNG)'));
-      await tester.tap(find.text('Details only (PNG)'));
-      await tester.pumpAndSettle();
-      // Nothing is drawn where the hint sits (bottom middle of the card) in a
-      // details-only picture, only the details themselves.
-      final picture = await _decode(tester, await _save(tester, () => saved));
-      final box = picture.visible!;
-      expect(box.bottom, lessThan(1920 - 20));
-    });
-
-    testWidgets('Move details opens a page that explains the gestures', (
-      tester,
-    ) async {
-      await _phone(tester);
-      await tester.pumpWidget(_screen());
-      await tester.pumpAndSettle();
-      await _pickTransparent(tester);
-
-      await _openMoveDetails(tester);
       expect(find.text('Move details'), findsOneWidget);
       expect(find.text('Drag to move · pinch to resize'), findsOneWidget);
       expect(find.text('Reset'), findsOneWidget);
       expect(find.text('Done'), findsOneWidget);
     });
 
-    testWidgets('Photo with details saves a full picture, photo included', (
+    testWidgets('saves the finished 1080x1920 picture, photo included', (
       tester,
     ) async {
       await _phone(tester);
@@ -449,7 +446,7 @@ void main() {
         _screen(save: (png) async => saved = png, photo: photo),
       );
       await tester.pumpAndSettle();
-      await _pickTransparent(tester);
+      await _pickPhotoLook(tester);
 
       final picture = await _decode(tester, await _save(tester, () => saved));
       expect(picture.width, 1080);
@@ -459,51 +456,14 @@ void main() {
       expect(picture.alphaAt(1077, 1917), 255);
     });
 
-    testWidgets(
-      'Details only saves a see-through picture of just the details',
-      (tester) async {
-        await _phone(tester);
-        Uint8List? saved;
-        await tester.pumpWidget(_screen(save: (png) async => saved = png));
-        await tester.pumpAndSettle();
-        await _pickTransparent(tester);
-        await tester.ensureVisible(find.text('Details only (PNG)'));
-        await tester.tap(find.text('Details only (PNG)'));
-        await tester.pumpAndSettle();
-
-        final png = await _save(tester, () => saved);
-        expect(png.sublist(0, 4), [0x89, 0x50, 0x4E, 0x47]);
-        final picture = await _decode(tester, png);
-        expect(picture.width, 1080);
-        expect(picture.height, 1920);
-        // Nothing behind the details: the corners are see-through...
-        expect(picture.alphaAt(2, 2), 0);
-        expect(picture.alphaAt(1077, 1917), 0);
-        // ...and the details are there, inside the picture, not filling it.
-        final box = picture.visible!;
-        expect(box.top, greaterThan(0));
-        expect(box.bottom, lessThan(1919));
-        expect(box.left, greaterThan(0));
-        expect(box.right, lessThan(1079));
-      },
-    );
-
     testWidgets('dragging moves the details and pinching resizes them', (
       tester,
     ) async {
       await _phone(tester);
-      Uint8List? saved;
-      await tester.pumpWidget(_screen(save: (png) async => saved = png));
+      await tester.pumpWidget(_screen());
       await tester.pumpAndSettle();
-      await _pickTransparent(tester);
-      await tester.ensureVisible(find.text('Details only (PNG)'));
-      await tester.tap(find.text('Details only (PNG)'));
-      await tester.pumpAndSettle();
-
-      final start = (await _decode(
-        tester,
-        await _save(tester, () => saved),
-      )).visible!;
+      await _pickPhotoLook(tester);
+      final start = _earned(tester);
 
       // Drag up: the details move up.
       await _openMoveDetails(tester);
@@ -511,12 +471,9 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Done'));
       await tester.pumpAndSettle();
-      final moved = (await _decode(
-        tester,
-        await _save(tester, () => saved),
-      )).visible!;
-      expect(moved.top, lessThan(start.top));
-      expect(moved.right - moved.left, closeTo(start.right - start.left, 8));
+      final moved = _earned(tester);
+      expect(moved.top, lessThan(start.top - 4));
+      expect(moved.width, closeTo(start.width, 1));
 
       // Pinch out: the details get bigger.
       await _openMoveDetails(tester);
@@ -536,28 +493,17 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Done'));
       await tester.pumpAndSettle();
-      final bigger = (await _decode(
-        tester,
-        await _save(tester, () => saved),
-      )).visible!;
-      expect(bigger.right - bigger.left, greaterThan(moved.right - moved.left));
+      expect(_earned(tester).width, greaterThan(moved.width + 2));
     });
 
     testWidgets('Reset in Move details brings the details back', (
       tester,
     ) async {
       await _phone(tester);
-      Uint8List? saved;
-      await tester.pumpWidget(_screen(save: (png) async => saved = png));
+      await tester.pumpWidget(_screen());
       await tester.pumpAndSettle();
-      await _pickTransparent(tester);
-      await tester.ensureVisible(find.text('Details only (PNG)'));
-      await tester.tap(find.text('Details only (PNG)'));
-      await tester.pumpAndSettle();
-      final start = (await _decode(
-        tester,
-        await _save(tester, () => saved),
-      )).visible!;
+      await _pickPhotoLook(tester);
+      final start = _earned(tester);
 
       await _openMoveDetails(tester);
       await tester.drag(find.byType(ImpactCard), const Offset(0, -150));
@@ -566,12 +512,110 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Done'));
       await tester.pumpAndSettle();
-      final after = (await _decode(
-        tester,
-        await _save(tester, () => saved),
-      )).visible!;
-      expect(after.top, start.top);
-      expect(after.left, start.left);
+      final after = _earned(tester);
+      expect(after.top, closeTo(start.top, 1));
+      expect(after.width, closeTo(start.width, 1));
+    });
+  });
+
+  group('Transparent look: a see-through card of just the details', () {
+    testWidgets('needs no photo and offers none', (tester) async {
+      await _phone(tester);
+      await tester.pumpWidget(_screen());
+      await tester.pumpAndSettle();
+
+      await _pickTransparent(tester);
+      expect(_card(tester).style, ImpactStyle.transparent);
+      expect(_card(tester).photo, isNull);
+      expect(_card(tester).whiteText, isTrue);
+      expect(find.text('₹12,500'), findsOneWidget);
+      // No photo and no moving: those belong to the Photo look.
+      expect(find.textContaining('Background photo'), findsNothing);
+      expect(find.textContaining('drag and resize'), findsNothing);
+      expect(find.text('Tap to move & resize'), findsNothing);
+      expect(
+        find.textContaining('Saves a see-through picture'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+      'saves a 1080x1200 PNG that is see-through around the details',
+      (tester) async {
+        await _phone(tester);
+        Uint8List? saved;
+        await tester.pumpWidget(_screen(save: (png) async => saved = png));
+        await tester.pumpAndSettle();
+        await _pickTransparent(tester);
+
+        final png = await _save(tester, () => saved);
+        expect(png.sublist(0, 4), [0x89, 0x50, 0x4E, 0x47]);
+        final picture = await _decode(tester, png);
+        expect(picture.width, 1080);
+        expect(picture.height, 1200);
+        // Nothing behind the details: the corners and the middle gaps are
+        // see-through (the chequerboard is only in the preview).
+        expect(picture.alphaAt(2, 2), 0);
+        expect(picture.alphaAt(1077, 1197), 0);
+        expect(picture.alphaAt(540, 540), 0);
+        // The details are there, inside the picture and centred.
+        final box = picture.visible!;
+        expect(box.top, greaterThan(0));
+        expect(box.bottom, lessThan(1199));
+        expect((box.left + box.right) / 2, closeTo(540, 40));
+      },
+    );
+
+    testWidgets('has white text by default, so it shows on black', (
+      tester,
+    ) async {
+      await _phone(tester);
+      Uint8List? saved;
+      await tester.pumpWidget(_screen(save: (png) async => saved = png));
+      await tester.pumpAndSettle();
+      await _pickTransparent(tester);
+
+      final picture = await _decode(tester, await _save(tester, () => saved));
+      // The first number ("₹12,500") sits in this box.
+      final ink = picture.inkIn(60, 150, 520, 260);
+      expect(ink.white, greaterThan(100));
+      expect(ink.dark, 0);
+    });
+
+    testWidgets('turning White typography off gives navy text', (tester) async {
+      await _phone(tester);
+      Uint8List? saved;
+      await tester.pumpWidget(_screen(save: (png) async => saved = png));
+      await tester.pumpAndSettle();
+      await _pickTransparent(tester);
+      await tester.ensureVisible(find.textContaining('White typography'));
+      await tester.tap(find.textContaining('White typography'));
+      await tester.pumpAndSettle();
+      expect(_card(tester).whiteText, isFalse);
+
+      final picture = await _decode(tester, await _save(tester, () => saved));
+      final ink = picture.inkIn(60, 150, 520, 260);
+      expect(ink.dark, greaterThan(100));
+      expect(ink.white, 0);
+    });
+
+    testWidgets('the other looks still save the full 9:16 card', (
+      tester,
+    ) async {
+      await _phone(tester);
+      Uint8List? saved;
+      await tester.pumpWidget(_screen(save: (png) async => saved = png));
+      await tester.pumpAndSettle();
+      await _pickTransparent(tester);
+      await tester.tap(find.text('Minimal'));
+      await tester.pumpAndSettle();
+      expect(_card(tester).style, ImpactStyle.minimal);
+
+      final picture = await _decode(tester, await _save(tester, () => saved));
+      expect(picture.width, 1080);
+      expect(picture.height, 1920);
+      expect(picture.alphaAt(2, 2), 255);
     });
   });
 }

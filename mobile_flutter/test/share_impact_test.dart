@@ -165,9 +165,11 @@ void main() {
             ),
           ),
         );
+        // The see-through card is just the numbers and the code (no headline,
+        // no "Refer now" lines), so it can sit over any photo.
+        final full = style != ImpactStyle.transparent;
         for (final t in [
-          'Your experience.',
-          'Someone’s Future.',
+          if (full) ...['Your experience.', 'Someone’s Future.'],
           'Earned',
           '₹12,500',
           'Lives impacted',
@@ -176,8 +178,7 @@ void main() {
           '480',
           'Chats',
           '256',
-          'Refer now &',
-          'Unlock exclusive rewards',
+          if (full) ...['Refer now &', 'Unlock exclusive rewards'],
           'My referral code',
           'UNS123',
         ]) {
