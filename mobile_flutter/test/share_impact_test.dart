@@ -229,7 +229,8 @@ void main() {
       }
       expect(find.text('Show earnings'), findsOneWidget);
       expect(find.textContaining('White typography'), findsOneWidget);
-      expect(find.textContaining('Background photo'), findsOneWidget);
+      // The photo belongs to the Photo look only.
+      expect(find.textContaining('Background photo'), findsNothing);
       expect(find.text('Your referral code'), findsOneWidget);
       expect(find.text('Copy'), findsOneWidget);
       expect(find.text('Save image'), findsOneWidget);

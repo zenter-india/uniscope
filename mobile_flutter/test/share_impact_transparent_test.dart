@@ -377,6 +377,17 @@ void main() {
       await tester.pumpAndSettle();
       for (final s in ImpactStyle.values) {
         expect(find.text(s.label), findsOneWidget);
+        // Every name keeps the same full-size font (nothing is shrunk) and
+        // fits inside its tile.
+        expect(tester.widget<Text>(find.text(s.label)).style!.fontSize, 12.5);
+        final tile = find.ancestor(
+          of: find.text(s.label),
+          matching: find.byType(InkWell),
+        );
+        expect(
+          tester.getSize(find.text(s.label)).width,
+          lessThan(tester.getSize(tile).width),
+        );
       }
       await _pickPhotoLook(tester);
       await _pickTransparent(tester);
@@ -389,9 +400,24 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('drag and resize'), findsNothing);
       expect(find.text('Tap to move & resize'), findsNothing);
+      expect(find.textContaining('Background photo'), findsNothing);
 
       await _pickPhotoLook(tester);
       expect(find.textContaining('drag and resize'), findsOneWidget);
+      expect(find.textContaining('Background photo'), findsOneWidget);
+
+      for (final other in ['Signature', 'Minimal', 'Dark', 'Transparent']) {
+        await tester.tap(find.text(other));
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('Background photo'),
+          findsNothing,
+          reason: other,
+        );
+      }
+      await tester.tap(find.text('Photo'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Background photo'), findsOneWidget);
 
       await tester.tap(find.text('Minimal'));
       await tester.pumpAndSettle();

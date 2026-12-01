@@ -380,20 +380,29 @@ class _ShareImpactScreenState extends ConsumerState<ShareImpactScreen> {
                         ),
                       ),
                       const SizedBox(height: 16),
-                      Row(
-                        children: [
-                          for (final s in ImpactStyle.values) ...[
-                            if (s != ImpactStyle.values.first)
-                              const SizedBox(width: 8),
-                            Expanded(
-                              child: _StyleChip(
-                                label: s.label,
-                                selected: _style == s,
-                                onTap: _busy ? null : () => _onStyle(s),
-                              ),
-                            ),
-                          ],
-                        ],
+                      // Three to a row, each an icon over its name, so every label
+                      // keeps a full-size, readable font.
+                      LayoutBuilder(
+                        builder: (context, box) {
+                          final w = (box.maxWidth - 16) / 3;
+                          return Wrap(
+                            alignment: WrapAlignment.center,
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final s in ImpactStyle.values)
+                                SizedBox(
+                                  width: w,
+                                  child: _StyleChip(
+                                    label: s.label,
+                                    icon: _styleIcon(s),
+                                    selected: _style == s,
+                                    onTap: _busy ? null : () => _onStyle(s),
+                                  ),
+                                ),
+                            ],
+                          );
+                        },
                       ),
                       const SizedBox(height: 16),
                       _Panel(
@@ -436,7 +445,8 @@ class _ShareImpactScreenState extends ConsumerState<ShareImpactScreen> {
                             activeTrackColor: _kBrandGreen,
                             onChanged: (v) => setState(() => _whiteText = v),
                           ),
-                          if (_style != ImpactStyle.transparent) ...[
+                          // The photo belongs to the Photo look only.
+                          if (_style == ImpactStyle.photo) ...[
                             const Divider(height: 1),
                             ListTile(
                               dense: true,
@@ -627,40 +637,60 @@ class _ShareImpactScreenState extends ConsumerState<ShareImpactScreen> {
   }
 }
 
+IconData _styleIcon(ImpactStyle s) => switch (s) {
+  ImpactStyle.signature => Icons.auto_awesome_rounded,
+  ImpactStyle.minimal => Icons.crop_square_rounded,
+  ImpactStyle.dark => Icons.dark_mode_rounded,
+  ImpactStyle.photo => Icons.image_rounded,
+  ImpactStyle.transparent => Icons.layers_rounded,
+};
+
+/// One look: an icon over its name, in a rounded tile.
 class _StyleChip extends StatelessWidget {
   const _StyleChip({
     required this.label,
+    required this.icon,
     required this.selected,
     required this.onTap,
   });
 
   final String label;
+  final IconData icon;
   final bool selected;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
+    final fg = selected ? Colors.white : AppColors.textPrimary;
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(14),
+      side: BorderSide(color: selected ? _kBrandGreen : AppColors.border),
+    );
     return Material(
       color: selected ? _kBrandGreen : AppColors.surface,
-      shape: StadiumBorder(
-        side: BorderSide(color: selected ? _kBrandGreen : AppColors.border),
-      ),
+      shape: shape,
       child: InkWell(
-        customBorder: const StadiumBorder(),
+        customBorder: shape,
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 11),
-          child: Center(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 22, color: fg),
+              const SizedBox(height: 4),
+              Text(
                 label,
+                maxLines: 1,
+                softWrap: false,
+                textAlign: TextAlign.center,
                 style: TextStyle(
+                  fontSize: 12.5,
                   fontWeight: AppFont.semibold,
-                  color: selected ? Colors.white : AppColors.textPrimary,
+                  color: fg,
                 ),
               ),
-            ),
+            ],
           ),
         ),
       ),
