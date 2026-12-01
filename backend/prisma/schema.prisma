@@ -233,6 +233,12 @@ model User {
   blockedByUsers        BlockedUser[]         @relation("BlockedRelation")
   savedUniversities     SavedUniversity[]
   chatChannelReads      ChatChannelRead[]
+  communityPosts        CommunityPost[]         @relation("CommunityPostAuthor")
+  communityComments     CommunityComment[]      @relation("CommunityCommentAuthor")
+  communityReactions    CommunityPostReaction[]
+  communitySavedPosts   CommunitySavedPost[]
+  communityReports      CommunityReport[]       @relation("CommunityReportReporter")
+  communityBan          CommunityBan?
 
   @@index([role])
   @@index([verificationStatus])
@@ -947,6 +953,161 @@ model TechnicalReport {
   @@index([status, createdAt(sort: Desc)])
   @@index([userId])
   @@map("technical_reports")
+}
+
+// ─── Community feed (UNI-41) ────────────────────────────────────────────────
+// Text-only posts on the Home feed, written by aspirants and mentors. No
+// images (planned later). Abusive words are blocked by a word list before a
+// post or comment is saved (community/moderation/blocked-words.ts); anything
+// that gets through can be reported and hidden from the admin panel.
+
+enum CommunityPostType {
+  INSIGHT
+  ASK
+  TIP
+  STORY
+}
+
+/// VISIBLE shows in the feed; HIDDEN was taken down by an admin; DELETED was
+/// removed by its author. Rows are never hard-deleted so reports keep context.
+enum CommunityContentStatus {
+  VISIBLE
+  HIDDEN
+  DELETED
+}
+
+enum CommunityReaction {
+  HELPFUL
+  SAME_HERE
+  INSPIRING
+}
+
+enum CommunityReportStatus {
+  OPEN
+  RESOLVED
+  DISMISSED
+}
+
+model CommunityPost {
+  id       String            @id @default(uuid())
+  authorId String            @map("author_id")
+  type     CommunityPostType
+  /// Post text. Words wrapped in *stars* are shown highlighted. The 280
+  /// character limit counts visible characters, so the column allows room
+  /// for the stars.
+  text     String            @db.VarChar(400)
+  /// Card styling chosen in the composer: theme index, "left" | "center",
+  /// "S" | "M" | "L", bold.
+  theme    Int               @default(0) @db.SmallInt
+  align    String            @default("left") @db.VarChar(10)
+  size     String            @default("M") @db.VarChar(2)
+  bold     Boolean           @default(true)
+  status   CommunityContentStatus @default(VISIBLE)
+  editedAt DateTime?         @map("edited_at") @db.Timestamptz
+  /// Admin who hid the post, and when (no FK: admins are users too, kept loose).
+  hiddenBy  String?          @map("hidden_by")
+  hiddenAt  DateTime?        @map("hidden_at") @db.Timestamptz
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime         @updatedAt @map("updated_at") @db.Timestamptz
+
+  author    User                    @relation("CommunityPostAuthor", fields: [authorId], references: [id])
+  comments  CommunityComment[]
+  reactions CommunityPostReaction[]
+  saves     CommunitySavedPost[]
+  reports   CommunityReport[]
+
+  @@index([status, createdAt(sort: Desc)])
+  @@index([authorId, createdAt(sort: Desc)])
+  @@map("community_posts")
+}
+
+model CommunityComment {
+  id        String                 @id @default(uuid())
+  postId    String                 @map("post_id")
+  authorId  String                 @map("author_id")
+  text      String                 @db.VarChar(500)
+  status    CommunityContentStatus @default(VISIBLE)
+  hiddenBy  String?                @map("hidden_by")
+  hiddenAt  DateTime?              @map("hidden_at") @db.Timestamptz
+  createdAt DateTime               @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime               @updatedAt @map("updated_at") @db.Timestamptz
+
+  post    CommunityPost     @relation(fields: [postId], references: [id])
+  author  User              @relation("CommunityCommentAuthor", fields: [authorId], references: [id])
+  reports CommunityReport[]
+
+  @@index([postId, createdAt])
+  @@index([authorId, createdAt(sort: Desc)])
+  @@map("community_comments")
+}
+
+/// One reaction per user per post; changing it replaces the row.
+model CommunityPostReaction {
+  postId    String            @map("post_id")
+  userId    String            @map("user_id")
+  reaction  CommunityReaction
+  createdAt DateTime          @default(now()) @map("created_at") @db.Timestamptz
+
+  post CommunityPost @relation(fields: [postId], references: [id])
+  user User          @relation(fields: [userId], references: [id])
+
+  @@id([postId, userId])
+  @@index([userId])
+  @@map("community_post_reactions")
+}
+
+model CommunitySavedPost {
+  userId    String   @map("user_id")
+  postId    String   @map("post_id")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  user User          @relation(fields: [userId], references: [id])
+  post CommunityPost @relation(fields: [postId], references: [id])
+
+  @@id([userId, postId])
+  @@index([postId])
+  @@map("community_saved_posts")
+}
+
+/// A report on a post or on one of its comments. postId is always set;
+/// commentId is set too when it is the comment being reported. Reviewed on
+/// the admin panel's Community page.
+model CommunityReport {
+  id         String                @id @default(uuid())
+  reporterId String                @map("reporter_id")
+  postId     String?               @map("post_id")
+  commentId  String?               @map("comment_id")
+  reason     ReportReason
+  details    String?               @db.VarChar(500)
+  status     CommunityReportStatus @default(OPEN)
+  adminNote  String?               @map("admin_note") @db.VarChar(1000)
+  resolvedBy String?               @map("resolved_by")
+  resolvedAt DateTime?             @map("resolved_at") @db.Timestamptz
+  createdAt  DateTime              @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt  DateTime              @updatedAt @map("updated_at") @db.Timestamptz
+
+  reporter User              @relation("CommunityReportReporter", fields: [reporterId], references: [id])
+  post     CommunityPost?    @relation(fields: [postId], references: [id])
+  comment  CommunityComment? @relation(fields: [commentId], references: [id])
+
+  @@index([status, createdAt(sort: Desc)])
+  @@index([postId])
+  @@index([commentId])
+  @@index([reporterId])
+  @@map("community_reports")
+}
+
+/// A user blocked from posting and commenting by an admin. They can still
+/// read the feed and use the rest of the app.
+model CommunityBan {
+  userId    String   @id @map("user_id")
+  reason    String?  @db.VarChar(300)
+  bannedBy  String   @map("banned_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("community_bans")
 }
 
 enum CustomDegreeStatus {

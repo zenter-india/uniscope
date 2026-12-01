@@ -1,0 +1,475 @@
+import 'package:flutter/material.dart';
+
+import '../../../core/theme/app_theme.dart';
+import '../../../widgets/app_widgets.dart';
+import 'scope_post.dart';
+
+/// The Uniscope signature: a magnifying "scope" lens, echoing the logo. It is
+/// drawn faintly behind every post and is what makes an exported post
+/// recognisably ours.
+class LensPainter extends CustomPainter {
+  const LensPainter(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = size.shortestSide * 0.30;
+    final c = Offset(size.width - r * 0.45, size.height - r * 0.40);
+    final ring = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = r * 0.22
+      ..strokeCap = StrokeCap.round;
+    canvas.drawCircle(c, r, ring);
+    const dir = Offset(0.7071, 0.7071);
+    canvas.drawLine(c + dir * (r + r * 0.12), c + dir * (r * 1.9), ring);
+    // A small glint inside the lens.
+    canvas.drawArc(
+      Rect.fromCircle(center: c, radius: r * 0.62),
+      3.45,
+      0.95,
+      false,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = r * 0.09
+        ..strokeCap = StrokeCap.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(LensPainter old) => old.color != color;
+}
+
+/// A tiny lens used as the Uniscope mark next to the wordmark.
+class MiniLens extends StatelessWidget {
+  const MiniLens({super.key, required this.color, this.size = 14});
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) =>
+      CustomPaint(size: Size.square(size), painter: _MiniLensPainter(color));
+}
+
+class _MiniLensPainter extends CustomPainter {
+  const _MiniLensPainter(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = size.width * 0.14
+      ..strokeCap = StrokeCap.round;
+    final r = size.width * 0.32;
+    final c = Offset(size.width * 0.40, size.height * 0.40);
+    canvas.drawCircle(c, r, p);
+    canvas.drawLine(
+      c + const Offset(0.7071, 0.7071) * (r + 1),
+      Offset(size.width * 0.92, size.height * 0.92),
+      p,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_MiniLensPainter old) => old.color != color;
+}
+
+/// The themed canvas of a post. The composer reuses it with a text field as
+/// [body], so what you type is what the post will look like.
+class ScopeCanvas extends StatelessWidget {
+  const ScopeCanvas({
+    super.key,
+    required this.theme,
+    required this.type,
+    required this.author,
+    required this.body,
+    this.minHeight = 200,
+    this.trailing,
+  });
+
+  final ScopeTheme theme;
+  final PostType type;
+  final String author;
+  final Widget body;
+  final double minHeight;
+
+  /// Shown at the right of the footer (the composer puts the counter here).
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = theme.ink;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(26),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: theme.colors,
+          ),
+        ),
+        child: CustomPaint(
+          painter: LensPainter(ink.withValues(alpha: theme.dark ? 0.12 : 0.08)),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: minHeight),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(22, 18, 22, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: ink.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(type.icon, size: 14, color: ink),
+                          const SizedBox(width: 5),
+                          Text(
+                            type.label.toUpperCase(),
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1.3,
+                              color: ink,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  body,
+                  const SizedBox(height: 20),
+                  Row(
+                    children: [
+                      MiniLens(color: ink.withValues(alpha: 0.75)),
+                      const SizedBox(width: 6),
+                      Text(
+                        'uniscope',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.4,
+                          color: ink.withValues(alpha: 0.75),
+                        ),
+                      ),
+                      Expanded(
+                        child: Text(
+                          '  ·  $author',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: ink.withValues(alpha: 0.6),
+                          ),
+                        ),
+                      ),
+                      ?trailing,
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+TextStyle scopeTextStyle(ScopeTheme theme, PostSize size, bool bold) => TextStyle(
+      fontSize: size.fontSize,
+      height: 1.3,
+      fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
+      color: theme.ink,
+    );
+
+/// A post as the feed shows it: who wrote it, the styled card, then reactions,
+/// comments, save and share.
+class ScopePostCard extends StatelessWidget {
+  const ScopePostCard({
+    super.key,
+    required this.post,
+    required this.onReact,
+    required this.onSave,
+    required this.onShare,
+    required this.onComments,
+    this.onEdit,
+    this.onDelete,
+    this.onReport,
+  });
+
+  final ScopePost post;
+  final ValueChanged<Reaction> onReact;
+  final VoidCallback onSave;
+  final VoidCallback onShare;
+  final VoidCallback onComments;
+  final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
+  final VoidCallback? onReport;
+
+  (Color, Color) get _roleColors => switch (post.author.role) {
+        'MENTOR' => (AppColors.primaryLight, AppColors.primaryDark),
+        'ASPIRANT' => (const Color(0xFFEDE7FF), const Color(0xFF4A3F9A)),
+        _ => (AppColors.logoNavy, Colors.white),
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = post.scopeTheme;
+    final a = post.author;
+    final (roleBg, roleFg) = _roleColors;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 8),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(28),
+        border: Border.all(color: AppColors.border),
+        boxShadow: const [
+          BoxShadow(color: Color(0x14102A43), blurRadius: 22, offset: Offset(0, 8)),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              AppAvatar(name: a.displayName, size: 42, solid: true, avatarUrl: a.avatarUrl),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            a.displayName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                        if (a.isMentor && a.isVerified) ...[
+                          const SizedBox(width: 3),
+                          const Icon(Icons.verified_rounded, size: 15, color: AppColors.primary),
+                        ],
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: roleBg,
+                            borderRadius: BorderRadius.circular(99),
+                          ),
+                          child: Text(
+                            a.roleLabel,
+                            style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: roleFg),
+                          ),
+                        ),
+                      ],
+                    ),
+                    Text(
+                      [
+                        if (a.detail.isNotEmpty) a.detail,
+                        timeAgo(post.createdAt),
+                        if (post.editedAt != null) 'edited',
+                      ].join('  ·  '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                    ),
+                  ],
+                ),
+              ),
+              PopupMenuButton<String>(
+                tooltip: 'More',
+                icon: const Icon(Icons.more_horiz_rounded, color: AppColors.textSecondary),
+                onSelected: (v) => switch (v) {
+                  'edit' => onEdit?.call(),
+                  'delete' => onDelete?.call(),
+                  _ => onReport?.call(),
+                },
+                itemBuilder: (_) => post.mine
+                    ? const [
+                        PopupMenuItem(value: 'edit', child: Text('Edit post')),
+                        PopupMenuItem(value: 'delete', child: Text('Delete post')),
+                      ]
+                    : const [PopupMenuItem(value: 'report', child: Text('Report post'))],
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ScopeCanvas(
+            theme: theme,
+            type: post.type,
+            author: a.displayName,
+            body: Text.rich(
+              TextSpan(
+                children: scopeSpans(post.text, scopeTextStyle(theme, post.size, post.bold), theme),
+              ),
+              textAlign: post.align,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final r in Reaction.values)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: _ReactionChip(
+                            reaction: r,
+                            count: post.count(r),
+                            on: post.myReaction == r,
+                            onTap: () => onReact(r),
+                          ),
+                        ),
+                      _CountChip(
+                        icon: Icons.chat_bubble_outline_rounded,
+                        count: post.commentCount,
+                        tooltip: 'Comments',
+                        onTap: onComments,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: post.saved ? 'Remove from saved' : 'Save post',
+                visualDensity: VisualDensity.compact,
+                onPressed: onSave,
+                icon: Icon(
+                  post.saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+                  color: post.saved ? AppColors.primary : AppColors.textSecondary,
+                ),
+              ),
+              IconButton(
+                tooltip: 'Share',
+                visualDensity: VisualDensity.compact,
+                onPressed: onShare,
+                icon: const Icon(Icons.ios_share_rounded, color: AppColors.textSecondary),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CountChip extends StatelessWidget {
+  const _CountChip({
+    required this.icon,
+    required this.count,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final int count;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(99),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(99),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 17, color: AppColors.textSecondary),
+              const SizedBox(width: 5),
+              Text(
+                '$count',
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ReactionChip extends StatelessWidget {
+  const _ReactionChip({
+    required this.reaction,
+    required this.count,
+    required this.on,
+    required this.onTap,
+  });
+
+  final Reaction reaction;
+  final int count;
+  final bool on;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = on ? AppColors.primaryDark : AppColors.textSecondary;
+    return Tooltip(
+      message: reaction.label,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(99),
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          decoration: BoxDecoration(
+            color: on ? AppColors.primaryLight : Colors.transparent,
+            borderRadius: BorderRadius.circular(99),
+            border: Border.all(color: on ? AppColors.primary : AppColors.border),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AnimatedScale(
+                scale: on ? 1.2 : 1,
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOutBack,
+                child: Icon(on ? reaction.iconOn : reaction.icon, size: 17, color: fg),
+              ),
+              const SizedBox(width: 5),
+              Text(
+                '$count',
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: fg),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

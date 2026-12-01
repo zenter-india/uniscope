@@ -11,6 +11,8 @@ import '../../widgets/app_widgets.dart';
 import '../mentors/mentor_reviews_screen.dart' show myMentorReviewsProvider;
 import '../referrals/refer_home_card.dart';
 import '../sessions/session_list_screen.dart' show sessionsListProvider;
+import '../../core/network/community_api.dart' show communityBannedProvider;
+import 'feed/community_feed_controller.dart';
 import 'feed/home_feed.dart';
 import 'feed/home_sections.dart';
 import 'mentor_home_screen.dart' show mentorDashboardStatsProvider;
@@ -68,6 +70,8 @@ class _MentorLandingScreenState extends ConsumerState<MentorLandingScreen> {
           ref.invalidate(myMentorReviewsProvider);
           ref.invalidate(topCollegesForMentorProvider);
           ref.invalidate(sessionsListProvider);
+          ref.invalidate(communityBannedProvider);
+          await ref.read(communityFeedProvider.notifier).refresh();
         },
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),

@@ -15,6 +15,8 @@ import '../profile/profile_options.dart' show kStreamOptions;
 import '../referrals/refer_home_card.dart';
 import '../sessions/session_list_screen.dart' show sessionsListProvider;
 import '../wallet/wallet_screen.dart' show walletBalanceProvider;
+import '../../core/network/community_api.dart' show communityBannedProvider;
+import 'feed/community_feed_controller.dart';
 import 'feed/home_feed.dart';
 import 'feed/home_sections.dart';
 
@@ -134,6 +136,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ref.invalidate(topCollegesForMentorProvider);
           ref.invalidate(sessionsListProvider);
           ref.invalidate(walletBalanceProvider);
+          ref.invalidate(communityBannedProvider);
+          await ref.read(communityFeedProvider.notifier).refresh();
           if (personalizedMentorFilters != null) {
             ref.invalidate(mentorsListProvider(personalizedMentorFilters));
           }

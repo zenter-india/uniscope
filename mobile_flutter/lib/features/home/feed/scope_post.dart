@@ -1,0 +1,344 @@
+import 'package:flutter/material.dart';
+
+/// "Scope posts" (UNI-41): short, text-only posts on the Home feed, shown as
+/// styled cards. Written by aspirants and mentors, stored by the backend
+/// (/community), checked for abusive words before they are saved.
+
+/// What kind of post it is. Shown as a small chip on the card.
+enum PostType { insight, ask, tip, story }
+
+extension PostTypeX on PostType {
+  String get label => switch (this) {
+        PostType.insight => 'Insight',
+        PostType.ask => 'Ask',
+        PostType.tip => 'Tip',
+        PostType.story => 'Story',
+      };
+
+  String get wire => name.toUpperCase();
+
+  IconData get icon => switch (this) {
+        PostType.insight => Icons.lightbulb_rounded,
+        PostType.ask => Icons.help_rounded,
+        PostType.tip => Icons.bolt_rounded,
+        PostType.story => Icons.auto_stories_rounded,
+      };
+
+  String get hint => switch (this) {
+        PostType.insight => 'Share something you learned about a college or course...',
+        PostType.ask => 'What do you want to ask the community?',
+        PostType.tip => 'Give a short tip that would have helped you earlier...',
+        PostType.story => 'Tell your journey in a few lines...',
+      };
+}
+
+PostType postTypeFromWire(String? s) => PostType.values.firstWhere(
+      (t) => t.wire == s,
+      orElse: () => PostType.insight,
+    );
+
+/// Reactions. Deliberately not a plain "like": each one says why the post mattered.
+enum Reaction { helpful, sameHere, inspiring }
+
+extension ReactionX on Reaction {
+  String get label => switch (this) {
+        Reaction.helpful => 'Helpful',
+        Reaction.sameHere => 'Same here',
+        Reaction.inspiring => 'Inspiring',
+      };
+
+  String get wire => switch (this) {
+        Reaction.helpful => 'HELPFUL',
+        Reaction.sameHere => 'SAME_HERE',
+        Reaction.inspiring => 'INSPIRING',
+      };
+
+  IconData get icon => switch (this) {
+        Reaction.helpful => Icons.lightbulb_outline_rounded,
+        Reaction.sameHere => Icons.waving_hand_outlined,
+        Reaction.inspiring => Icons.auto_awesome_outlined,
+      };
+
+  IconData get iconOn => switch (this) {
+        Reaction.helpful => Icons.lightbulb_rounded,
+        Reaction.sameHere => Icons.waving_hand_rounded,
+        Reaction.inspiring => Icons.auto_awesome_rounded,
+      };
+}
+
+Reaction? reactionFromWire(String? s) {
+  for (final r in Reaction.values) {
+    if (r.wire == s) return r;
+  }
+  return null;
+}
+
+Map<Reaction, int> reactionCountsFromJson(Object? json) {
+  final m = json is Map ? json : const {};
+  return {
+    for (final r in Reaction.values) r: (m[r.wire] as num?)?.toInt() ?? 0,
+  };
+}
+
+enum PostSize { small, medium, large }
+
+extension PostSizeX on PostSize {
+  double get fontSize => switch (this) {
+        PostSize.small => 18,
+        PostSize.medium => 23,
+        PostSize.large => 30,
+      };
+
+  String get label => switch (this) {
+        PostSize.small => 'S',
+        PostSize.medium => 'M',
+        PostSize.large => 'L',
+      };
+}
+
+PostSize postSizeFromWire(String? s) => PostSize.values.firstWhere(
+      (z) => z.label == s,
+      orElse: () => PostSize.medium,
+    );
+
+/// A card theme: the background colours of the post plus its text colours.
+class ScopeTheme {
+  const ScopeTheme(
+    this.name,
+    this.colors,
+    this.ink,
+    this.mark,
+    this.markInk, {
+    this.dark = false,
+  });
+
+  final String name;
+  final List<Color> colors;
+
+  /// Text colour.
+  final Color ink;
+
+  /// Highlighter colour and the text colour used on top of it.
+  final Color mark;
+  final Color markInk;
+  final bool dark;
+}
+
+/// The first theme is the Uniscope signature one (brand teal) and the default.
+/// The backend accepts theme indexes 0..6, so keep this list at 7 entries.
+const kScopeThemes = <ScopeTheme>[
+  ScopeTheme('Scope', [Color(0xFF4C9E97), Color(0xFF2E6B78)], Colors.white,
+      Color(0xFFFFE08A), Color(0xFF1A2B2A), dark: true),
+  ScopeTheme('Midnight', [Color(0xFF001A46), Color(0xFF22346B)], Colors.white,
+      Color(0xFF6FD3C4), Color(0xFF001A46), dark: true),
+  ScopeTheme('Sunrise', [Color(0xFFFFE9D6), Color(0xFFFFC9A3)],
+      Color(0xFF3B1F10), Color(0xFFFFF3A8), Color(0xFF3B1F10)),
+  ScopeTheme('Mint', [Color(0xFFE2F5EC), Color(0xFFB5E4CF)], Color(0xFF0F3D2B),
+      Color(0xFFFFE08A), Color(0xFF0F3D2B)),
+  ScopeTheme('Lilac', [Color(0xFFEEE8FF), Color(0xFFCDBEFF)], Color(0xFF2A1F5E),
+      Color(0xFFFFD1E1), Color(0xFF2A1F5E)),
+  ScopeTheme('Paper', [Color(0xFFFFFBF0), Color(0xFFF3EAD2)], Color(0xFF3A3322),
+      Color(0xFFB5E4CF), Color(0xFF0F3D2B)),
+  ScopeTheme('Rose', [Color(0xFFFFE3EE), Color(0xFFFFBFD6)], Color(0xFF5A1634),
+      Color(0xFFFFF0A8), Color(0xFF5A1634)),
+];
+
+/// Who wrote a post or comment.
+class CommunityAuthor {
+  const CommunityAuthor({
+    required this.id,
+    required this.displayName,
+    required this.role,
+    required this.detail,
+    this.avatarUrl,
+    this.isVerified = false,
+  });
+
+  final String id;
+  final String displayName;
+
+  /// "MENTOR", "ASPIRANT" or "ADMIN".
+  final String role;
+
+  /// A mentor's college or an aspirant's stream.
+  final String detail;
+  final String? avatarUrl;
+  final bool isVerified;
+
+  bool get isMentor => role == 'MENTOR';
+
+  String get roleLabel => switch (role) {
+        'MENTOR' => 'Mentor',
+        'ASPIRANT' => 'Aspirant',
+        _ => 'Uniscope',
+      };
+
+  factory CommunityAuthor.fromJson(Map<String, dynamic> j) => CommunityAuthor(
+        id: j['id'] as String,
+        displayName: j['displayName'] as String? ?? 'Member',
+        role: j['role'] as String? ?? 'ASPIRANT',
+        detail: j['detail'] as String? ?? '',
+        avatarUrl: j['avatarUrl'] as String?,
+        isVerified: j['isVerified'] as bool? ?? false,
+      );
+}
+
+class ScopePost {
+  const ScopePost({
+    required this.id,
+    required this.type,
+    required this.text,
+    required this.createdAt,
+    required this.author,
+    this.editedAt,
+    this.theme = 0,
+    this.align = TextAlign.left,
+    this.size = PostSize.medium,
+    this.bold = true,
+    this.counts = const {},
+    this.commentCount = 0,
+    this.myReaction,
+    this.saved = false,
+    this.mine = false,
+  });
+
+  final String id;
+  final PostType type;
+
+  /// The post text. Words wrapped in *stars* are highlighted.
+  final String text;
+  final DateTime createdAt;
+  final DateTime? editedAt;
+  final CommunityAuthor author;
+  final int theme;
+  final TextAlign align;
+  final PostSize size;
+  final bool bold;
+  final Map<Reaction, int> counts;
+  final int commentCount;
+  final Reaction? myReaction;
+  final bool saved;
+  final bool mine;
+
+  int count(Reaction r) => counts[r] ?? 0;
+
+  ScopeTheme get scopeTheme => kScopeThemes[theme % kScopeThemes.length];
+
+  factory ScopePost.fromJson(Map<String, dynamic> j) => ScopePost(
+        id: j['id'] as String,
+        type: postTypeFromWire(j['type'] as String?),
+        text: j['text'] as String? ?? '',
+        createdAt: DateTime.parse(j['createdAt'] as String).toLocal(),
+        editedAt: j['editedAt'] == null
+            ? null
+            : DateTime.parse(j['editedAt'] as String).toLocal(),
+        author: CommunityAuthor.fromJson(j['author'] as Map<String, dynamic>),
+        theme: (j['theme'] as num?)?.toInt() ?? 0,
+        align: j['align'] == 'center' ? TextAlign.center : TextAlign.left,
+        size: postSizeFromWire(j['size'] as String?),
+        bold: j['bold'] as bool? ?? true,
+        counts: reactionCountsFromJson(j['counts']),
+        commentCount: (j['commentCount'] as num?)?.toInt() ?? 0,
+        myReaction: reactionFromWire(j['myReaction'] as String?),
+        saved: j['saved'] as bool? ?? false,
+        mine: j['mine'] as bool? ?? false,
+      );
+
+  ScopePost copyWith({
+    Map<Reaction, int>? counts,
+    Reaction? myReaction,
+    bool clearReaction = false,
+    bool? saved,
+    int? commentCount,
+  }) =>
+      ScopePost(
+        id: id,
+        type: type,
+        text: text,
+        createdAt: createdAt,
+        editedAt: editedAt,
+        author: author,
+        theme: theme,
+        align: align,
+        size: size,
+        bold: bold,
+        counts: counts ?? this.counts,
+        commentCount: commentCount ?? this.commentCount,
+        myReaction: clearReaction ? null : (myReaction ?? this.myReaction),
+        saved: saved ?? this.saved,
+        mine: mine,
+      );
+}
+
+class ScopeComment {
+  const ScopeComment({
+    required this.id,
+    required this.postId,
+    required this.text,
+    required this.createdAt,
+    required this.author,
+    this.mine = false,
+    this.canDelete = false,
+  });
+
+  final String id;
+  final String postId;
+  final String text;
+  final DateTime createdAt;
+  final CommunityAuthor author;
+  final bool mine;
+  final bool canDelete;
+
+  factory ScopeComment.fromJson(Map<String, dynamic> j) => ScopeComment(
+        id: j['id'] as String,
+        postId: j['postId'] as String,
+        text: j['text'] as String? ?? '',
+        createdAt: DateTime.parse(j['createdAt'] as String).toLocal(),
+        author: CommunityAuthor.fromJson(j['author'] as Map<String, dynamic>),
+        mine: j['mine'] as bool? ?? false,
+        canDelete: j['canDelete'] as bool? ?? false,
+      );
+}
+
+String timeAgo(DateTime t) {
+  final d = DateTime.now().difference(t);
+  if (d.inMinutes < 1) return 'now';
+  if (d.inMinutes < 60) return '${d.inMinutes}m';
+  if (d.inHours < 24) return '${d.inHours}h';
+  if (d.inDays < 7) return '${d.inDays}d';
+  return '${(d.inDays / 7).floor()}w';
+}
+
+final _markRe = RegExp(r'\*([^*\n]+)\*');
+
+/// Turns post text into spans. `*word*` becomes highlighted. While editing
+/// ([showMarks]) the stars stay visible but faded so the cursor still lines up.
+List<InlineSpan> scopeSpans(
+  String text,
+  TextStyle base,
+  ScopeTheme theme, {
+  bool showMarks = false,
+}) {
+  final spans = <InlineSpan>[];
+  var i = 0;
+  final star = base.copyWith(color: base.color?.withValues(alpha: 0.35));
+  final hot = base.copyWith(color: theme.markInk, backgroundColor: theme.mark);
+  for (final m in _markRe.allMatches(text)) {
+    if (m.start > i) spans.add(TextSpan(text: text.substring(i, m.start), style: base));
+    if (showMarks) spans.add(TextSpan(text: '*', style: star));
+    spans.add(TextSpan(text: m.group(1), style: hot));
+    if (showMarks) spans.add(TextSpan(text: '*', style: star));
+    i = m.end;
+  }
+  if (i < text.length) spans.add(TextSpan(text: text.substring(i), style: base));
+  return spans;
+}
+
+/// Characters that count toward the limit (stars are formatting, not text).
+int visibleLength(String text) => text.replaceAll('*', '').length;
+
+/// Post text without the highlight stars (for sharing as plain text).
+String plainPostText(String text) => text.replaceAll('*', '');
+
+const kMaxPostChars = 280;
+const kMaxCommentChars = 500;

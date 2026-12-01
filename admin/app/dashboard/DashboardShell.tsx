@@ -23,6 +23,7 @@ const NAV_SECTIONS: {
       { label: 'Account creation', href: '/dashboard/leads/account-creation', icon: 'alert' },
       { label: 'Verification', href: '/dashboard/verification', icon: 'shieldCheck' },
       { label: 'Moderation', href: '/dashboard/moderation', icon: 'flag' },
+      { label: 'Community', href: '/dashboard/community', icon: 'message' },
       { label: 'Reviews', href: '/dashboard/reviews', icon: 'star' },
       { label: 'Sessions', href: '/dashboard/sessions', icon: 'message' },
       { label: 'Payouts', href: '/dashboard/payouts', icon: 'wallet' },

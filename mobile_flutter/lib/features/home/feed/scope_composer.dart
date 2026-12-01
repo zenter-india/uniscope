@@ -1,0 +1,486 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/network/community_api.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../widgets/app_widgets.dart';
+import 'blocked_words.dart';
+import 'scope_post.dart';
+import 'scope_post_card.dart';
+
+/// Opens the post composer. Saves the post (new, or [editing]) on the server
+/// and returns it; null if closed without posting.
+Future<ScopePost?> showScopeComposer(
+  BuildContext context, {
+  required String author,
+  PostType initialType = PostType.insight,
+  ScopePost? editing,
+}) {
+  return showModalBottomSheet<ScopePost>(
+    context: context,
+    isScrollControlled: true,
+    useRootNavigator: true,
+    useSafeArea: true,
+    backgroundColor: Colors.white,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+    ),
+    builder: (_) => _Composer(author: author, initialType: initialType, editing: editing),
+  );
+}
+
+/// Shows `*highlighted*` words live while typing.
+class _MarkController extends TextEditingController {
+  _MarkController({super.text, required this.theme});
+  ScopeTheme theme;
+
+  @override
+  TextSpan buildTextSpan({
+    required BuildContext context,
+    TextStyle? style,
+    required bool withComposing,
+  }) {
+    return TextSpan(
+      style: style,
+      children: scopeSpans(text, style ?? const TextStyle(), theme, showMarks: true),
+    );
+  }
+}
+
+/// Stops typing past the limit. Stars are formatting, so they do not count.
+class _LimitFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue old, TextEditingValue next) =>
+      visibleLength(next.text) > kMaxPostChars ? old : next;
+}
+
+class _Composer extends ConsumerStatefulWidget {
+  const _Composer({required this.author, required this.initialType, required this.editing});
+
+  final String author;
+  final PostType initialType;
+  final ScopePost? editing;
+
+  @override
+  ConsumerState<_Composer> createState() => _ComposerState();
+}
+
+class _ComposerState extends ConsumerState<_Composer> {
+  late PostType _type = widget.editing?.type ?? widget.initialType;
+  late int _theme = widget.editing?.theme ?? 0;
+  late TextAlign _align = widget.editing?.align ?? TextAlign.left;
+  late PostSize _size = widget.editing?.size ?? PostSize.medium;
+  late bool _bold = widget.editing?.bold ?? true;
+  late final _MarkController _c = _MarkController(
+    text: widget.editing?.text ?? '',
+    theme: kScopeThemes[_theme],
+  );
+  final _focus = FocusNode();
+  bool _saving = false;
+
+  /// Words the server rejected on the last try (cleared when the text changes).
+  List<String> _serverFlagged = const [];
+  String? _error;
+
+  ScopeTheme get _t => kScopeThemes[_theme];
+
+  @override
+  void initState() {
+    super.initState();
+    _c.addListener(() => setState(() {
+          _serverFlagged = const [];
+          _error = null;
+        }));
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  List<String> _flagged(BlockedWordsMatcher? matcher) {
+    final local = matcher?.find(_c.text) ?? const <String>[];
+    return {...local, ..._serverFlagged}.toList();
+  }
+
+  void _highlight() {
+    final sel = _c.selection;
+    if (!sel.isValid || sel.isCollapsed) {
+      showAppSnackBar(context, 'Select the words you want to highlight first.');
+      return;
+    }
+    final t = _c.text;
+    final picked = t.substring(sel.start, sel.end);
+    if (picked.contains('*') || picked.contains('\n')) {
+      showAppSnackBar(context, 'Highlight one phrase at a time.');
+      return;
+    }
+    final next = t.replaceRange(sel.start, sel.end, '*$picked*');
+    if (visibleLength(next) > kMaxPostChars) return;
+    _c.value = TextEditingValue(
+      text: next,
+      selection: TextSelection(baseOffset: sel.start + 1, extentOffset: sel.end + 1),
+    );
+    _focus.requestFocus();
+  }
+
+  Future<void> _post() async {
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    final api = ref.read(communityApiProvider);
+    final text = _c.text.trim();
+    try {
+      final e = widget.editing;
+      final post = e == null
+          ? await api.create(
+              type: _type, text: text, theme: _theme, align: _align, size: _size, bold: _bold)
+          : await api.update(e.id,
+              type: _type, text: text, theme: _theme, align: _align, size: _size, bold: _bold);
+      if (mounted) Navigator.of(context).pop(post);
+    } on CommunityException catch (err) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _serverFlagged = err.blockedWords;
+        _error = err.blockedWords.isEmpty ? err.message : null;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final inset = MediaQuery.of(context).viewInsets.bottom;
+    final left = kMaxPostChars - visibleLength(_c.text);
+    final t = _t;
+    final matcher = ref.watch(blockedWordsMatcherProvider).value;
+    final flagged = _flagged(matcher);
+    final ready = _c.text.trim().isNotEmpty && flagged.isEmpty && !_saving;
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: inset),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    widget.editing == null ? 'Create post' : 'Edit post',
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Close',
+                  onPressed: _saving ? null : () => Navigator.of(context).pop(),
+                  icon: const Icon(Icons.close_rounded),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            SizedBox(
+              height: 40,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: PostType.values.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 8),
+                itemBuilder: (_, i) {
+                  final ty = PostType.values[i];
+                  final on = ty == _type;
+                  return ChoiceChip(
+                    avatar: Icon(ty.icon, size: 16, color: on ? Colors.white : AppColors.textSecondary),
+                    label: Text(ty.label),
+                    selected: on,
+                    onSelected: (_) => setState(() => _type = ty),
+                    showCheckmark: false,
+                    selectedColor: AppColors.primary,
+                    backgroundColor: AppColors.primaryLight,
+                    side: BorderSide.none,
+                    labelStyle: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: on ? Colors.white : AppColors.textSecondary,
+                    ),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 12),
+            ScopeCanvas(
+              theme: t,
+              type: _type,
+              author: widget.author,
+              minHeight: 210,
+              trailing: Text(
+                '$left',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: t.ink.withValues(alpha: left < 20 ? 1 : 0.6),
+                ),
+              ),
+              body: TextField(
+                controller: _c..theme = t,
+                focusNode: _focus,
+                autofocus: true,
+                minLines: 4,
+                maxLines: null,
+                textAlign: _align,
+                cursorColor: t.ink,
+                inputFormatters: [_LimitFormatter()],
+                style: scopeTextStyle(t, _size, _bold),
+                decoration: InputDecoration(
+                  isCollapsed: true,
+                  filled: false,
+                  fillColor: Colors.transparent,
+                  contentPadding: EdgeInsets.zero,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  disabledBorder: InputBorder.none,
+                  hintText: _type.hint,
+                  hintStyle: TextStyle(
+                    fontSize: 18,
+                    height: 1.3,
+                    fontWeight: FontWeight.w500,
+                    color: t.ink.withValues(alpha: 0.55),
+                  ),
+                ),
+              ),
+            ),
+            if (flagged.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              BlockedWordsBanner(words: flagged),
+            ],
+            if (_error != null) ...[
+              const SizedBox(height: 10),
+              Text(_error!, style: const TextStyle(color: AppColors.error, fontSize: 13)),
+            ],
+            const SizedBox(height: 12),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  _Tool(icon: Icons.border_color_rounded, label: 'Highlight', on: false, onTap: _highlight),
+                  _Tool(
+                    icon: Icons.format_align_left_rounded,
+                    on: _align == TextAlign.left,
+                    onTap: () => setState(() => _align = TextAlign.left),
+                  ),
+                  _Tool(
+                    icon: Icons.format_align_center_rounded,
+                    on: _align == TextAlign.center,
+                    onTap: () => setState(() => _align = TextAlign.center),
+                  ),
+                  _Tool(
+                    icon: Icons.format_bold_rounded,
+                    on: _bold,
+                    onTap: () => setState(() => _bold = !_bold),
+                  ),
+                  for (final s in PostSize.values)
+                    _Tool(label: s.label, on: _size == s, onTap: () => setState(() => _size = s)),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            const Text(
+              'Theme',
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 74,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: kScopeThemes.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 12),
+                itemBuilder: (_, i) {
+                  final th = kScopeThemes[i];
+                  final on = i == _theme;
+                  return GestureDetector(
+                    onTap: () => setState(() => _theme = i),
+                    child: Column(
+                      children: [
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 160),
+                          width: 48,
+                          height: 48,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: th.colors,
+                            ),
+                            border: Border.all(
+                              color: on ? AppColors.textPrimary : AppColors.border,
+                              width: on ? 2.5 : 1,
+                            ),
+                          ),
+                          child: on ? Icon(Icons.check_rounded, color: th.ink, size: 22) : null,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          th.name,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: on ? FontWeight.w800 : FontWeight.w600,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 6),
+            const Row(
+              children: [
+                Icon(Icons.public_rounded, size: 14, color: AppColors.textMuted),
+                SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Everyone on Uniscope can see this post. Keep it kind and helpful.',
+                    style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              height: 50,
+              child: FilledButton(
+                onPressed: ready ? _post : null,
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  shape: const StadiumBorder(),
+                ),
+                child: _saving
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                      )
+                    : Text(
+                        widget.editing == null ? 'Post' : 'Save changes',
+                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                      ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// "Please keep it respectful" with the exact words to remove.
+class BlockedWordsBanner extends StatelessWidget {
+  const BlockedWordsBanner({super.key, required this.words});
+  final List<String> words;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFDECEC),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFF5C2C2)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.block_rounded, size: 16, color: Color(0xFFB42318)),
+              SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Please keep it respectful. Remove these words to post:',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color(0xFFB42318)),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final w in words)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(99),
+                    border: Border.all(color: const Color(0xFFF5C2C2)),
+                  ),
+                  child: Text(
+                    w,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFFB42318),
+                      decoration: TextDecoration.lineThrough,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Tool extends StatelessWidget {
+  const _Tool({this.icon, this.label, required this.on, required this.onTap});
+  final IconData? icon;
+  final String? label;
+  final bool on;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = on ? Colors.white : AppColors.textPrimary;
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Container(
+          height: 40,
+          constraints: const BoxConstraints(minWidth: 40),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            color: on ? AppColors.primary : AppColors.primaryLight,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) Icon(icon, size: 19, color: fg),
+              if (icon != null && label != null) const SizedBox(width: 6),
+              if (label != null)
+                Text(label!, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: fg)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
