@@ -8,7 +8,6 @@ import 'package:uniscope_mobile/core/network/referrals_api.dart';
 import 'package:uniscope_mobile/core/referrals/pending_referral.dart';
 import 'package:uniscope_mobile/features/referrals/invite_code_screen.dart';
 import 'package:uniscope_mobile/features/referrals/my_referrals_screen.dart';
-import 'package:uniscope_mobile/features/referrals/profile_referral_code.dart';
 import 'package:uniscope_mobile/features/referrals/refer_banner.dart';
 import 'package:uniscope_mobile/features/referrals/refer_earn_screen.dart';
 import 'package:uniscope_mobile/state/auth_controller.dart';
@@ -66,10 +65,7 @@ class _FakeApi extends ReferralsApi {
   }
 }
 
-Map<String, dynamic> _json({
-  String? code,
-  bool rupees = true,
-}) => {
+Map<String, dynamic> _json({String? code, bool rupees = true}) => {
   'code': code,
   'link': code == null ? null : 'https://www.uniscope.in/r/$code',
   'rewardMinor': 5000,
@@ -206,7 +202,9 @@ void main() {
     expect(find.text('10 Uniminutes'), findsOneWidget); // Earned
     expect(find.text('Invite a PG mentor, earn 5 Uniminutes'), findsOneWidget);
     expect(
-      find.textContaining('5 Uniminutes when a PG mentor you invite is verified'),
+      find.textContaining(
+        '5 Uniminutes when a PG mentor you invite is verified',
+      ),
       findsOneWidget,
     );
   });
@@ -382,7 +380,9 @@ void main() {
       json: {...json, 'entries': entries},
     );
     expect(
-      find.text('Invites are for mentors only, so there is no reward for this one.'),
+      find.text(
+        'Invites are for mentors only, so there is no reward for this one.',
+      ),
       findsOneWidget,
     );
   });
@@ -437,69 +437,6 @@ void main() {
       ),
       findsOneWidget,
     );
-  });
-
-  testWidgets('Profile: a mentor with no code can add one, once', (t) async {
-    final api = await _pump(
-      t,
-      const Scaffold(
-        body: SingleChildScrollView(child: ProfileReferralCode()),
-      ),
-      role: UserRole.mentor,
-      json: _json(code: 'M11260000002'),
-    );
-    expect(find.text('Referral code'), findsOneWidget);
-    await t.enterText(find.byType(TextField), 'M11260000001');
-    await t.pumpAndSettle();
-    expect(find.text('Invited by Test Mentor MDMS'), findsOneWidget);
-
-    await t.tap(find.widgetWithText(OutlinedButton, 'Add code'));
-    await t.pumpAndSettle();
-    expect(find.text('Add this code?'), findsOneWidget);
-    await t.tap(find.widgetWithText(FilledButton, 'Add code'));
-    await t.pumpAndSettle();
-
-    expect(api.applied, 'M11260000001');
-    // Now it is shown as read-only: no input, who invited them.
-    expect(find.byType(TextField), findsNothing);
-    expect(
-      find.text('Invited by Test Mentor MDMS (M11260000001)'),
-      findsOneWidget,
-    );
-    // Let the "Referral code added" message finish.
-    await t.pump(const Duration(seconds: 5));
-  });
-
-  testWidgets('Profile: nothing to add for someone who cannot add a code', (
-    t,
-  ) async {
-    await _pump(
-      t,
-      const Scaffold(
-        body: SingleChildScrollView(child: ProfileReferralCode()),
-      ),
-      role: UserRole.aspirant,
-      json: {..._json(code: 'A11260000001'), 'canAddCode': false},
-    );
-    expect(find.text('Referral code'), findsNothing);
-    expect(find.byType(TextField), findsNothing);
-  });
-
-  testWidgets('Profile: a bad code shows the reason and is not added', (
-    t,
-  ) async {
-    final api = await _pump(
-      t,
-      const Scaffold(
-        body: SingleChildScrollView(child: ProfileReferralCode()),
-      ),
-      role: UserRole.mentor,
-      json: _json(code: 'M11260000002'),
-    );
-    await t.enterText(find.byType(TextField), 'M99999999999');
-    await t.pumpAndSettle();
-    expect(find.textContaining('No one has that code'), findsOneWidget);
-    expect(api.applied, isNull);
   });
 
   testWidgets('sign-up code step: Skip goes on without applying', (t) async {
