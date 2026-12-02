@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/network/profile_options_api.dart';
 import '../../core/network/universities_api.dart';
 import '../../core/network/users_api.dart';
+import '../../core/referrals/referral_nudges.dart';
 import '../../core/theme/app_theme.dart';
 import '../../state/auth_controller.dart';
 import '../../widgets/app_widgets.dart';
@@ -357,6 +358,7 @@ class _AspirantOnboardingScreenState
       }
       if (!mounted) return;
       ref.read(authControllerProvider.notifier).clearNeedsOnboarding();
+      ref.read(referralJustOnboardedProvider.notifier).mark();
       context.go('/home');
     } catch (e) {
       if (!mounted) return;

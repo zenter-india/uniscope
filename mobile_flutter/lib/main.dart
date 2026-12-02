@@ -6,9 +6,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
 import 'core/build_info.dart' show kGitSha, kSentryDsn;
-import 'core/network/university_reviews_api.dart' show hasReviewedUniversityProvider;
+import 'core/network/university_reviews_api.dart'
+    show hasReviewedUniversityProvider;
 import 'core/network/users_api.dart' show myProfileProvider;
 import 'core/push/push_service.dart';
+import 'core/network/referrals_api.dart' show referralsProvider;
+import 'core/referrals/pending_referral.dart';
 import 'core/sentry_filter.dart';
 import 'core/theme/app_theme.dart';
 import 'features/calls/call_overlay.dart';
@@ -107,10 +110,25 @@ class UniscopeApp extends ConsumerStatefulWidget {
 
 class _UniscopeAppState extends ConsumerState<UniscopeApp>
     with WidgetsBindingObserver {
+  ReferralLinkListener? _referralLinks;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // UNI-43: a referral link (or Android's Play install referrer) carries an
+    // invite code. Keep it for the sign-up "Invite code" step; a signed-in
+    // user is taken to Refer & Earn, where the code fills the add-code box.
+    _referralLinks = ReferralLinkListener(
+      storage: ref.read(secureStorageProvider),
+      onCode: (code) {
+        ref.read(pendingReferralProvider.notifier).set(code);
+        final auth = ref.read(authControllerProvider);
+        if (auth.isAuthenticated && !auth.needsOnboarding) {
+          ref.read(routerProvider).push('/profile/referrals');
+        }
+      },
+    )..start();
     // Keep the device's push-token binding in lockstep with the signed-in
     // account:
     //  - becomes authenticated (fresh login, account switch, relaunch with
@@ -137,6 +155,7 @@ class _UniscopeAppState extends ConsumerState<UniscopeApp>
 
   @override
   void dispose() {
+    _referralLinks?.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -163,6 +182,7 @@ class _UniscopeAppState extends ConsumerState<UniscopeApp>
         ref.read(authControllerProvider).isAuthenticated) {
       ref.invalidate(myProfileProvider);
       ref.invalidate(hasReviewedUniversityProvider);
+      ref.invalidate(referralsProvider); // UNI-43: Home/Wallet card counts
     }
   }
 

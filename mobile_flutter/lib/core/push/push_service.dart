@@ -187,35 +187,29 @@ class PushService {
 
     final messaging = FirebaseMessaging.instance;
     await messaging.requestPermission(alert: true, badge: true, sound: true);
-    // iOS only (no-op on Android). REVERTED 2026-10-06 — this was the real
-    // cause of the "dual notification when the app is open" report on
-    // build 32, confirmed by reading firebase_messaging's own iOS plugin
-    // source (FLTFirebaseMessagingPlugin.m's `willPresentNotification`):
-    // this option doesn't gate whether WE are allowed to show our own local
-    // notification below — `willPresentNotification` fires independently
-    // for (a) the raw incoming FCM push the moment it arrives, AND (b) the
-    // local notification `_showLocalNotification` schedules via
-    // flutter_local_notifications' `.show()` a moment later (that call goes
-    // through the exact same UNUserNotificationCenter API, so it re-enters
-    // the same delegate callback). With this option ON, iOS auto-presents
-    // (a) as a banner *in addition to* us presenting (b) ourselves — two
-    // banners for one logical push, every time, only in the foreground
-    // (background/terminated delivery never goes through onMessage at all,
-    // matching the report being foreground-only). Leaving this off (the
-    // default) means iOS silently withholds (a)'s own auto-presentation —
-    // which is exactly what we want, since `_showLocalNotification` below
-    // is the one deliberate display path. If the foreground banner ever
-    // goes missing again, the fix is NOT to re-enable this — check instead
-    // that (1) notification permission was actually granted and (2)
-    // `_showLocalNotification` itself is being reached (it's gated on
-    // `message.notification` being non-null, so a data-only payload
-    // legitimately shows nothing here by design).
+    // iOS: let the system show the push itself while the app is open.
     //
-    // await messaging.setForegroundNotificationPresentationOptions(
-    //   alert: true,
-    //   badge: true,
-    //   sound: true,
-    // );
+    // The foreground banner used to come from a local notification we drew in
+    // `_showLocalNotification`, with this option left off (it was turned off
+    // on 2026-10-06 to stop a double banner). That never reliably showed on
+    // iOS: AppDelegate does not hand the notification-centre delegate to
+    // Flutter, so firebase_messaging installs itself as the delegate
+    // (FLTFirebaseMessagingPlugin.m, `shouldReplaceDelegate`) and answers
+    // Apple's "present this?" question for EVERY notification — our local one
+    // included — from these persisted options. Off meant "present nothing", so
+    // an iPhone showed no banner and no sound while the app was open.
+    //
+    // So iOS now presents the real push (one banner, no local copy — see the
+    // `onMessage` listener below, which skips the local notification on iOS).
+    // Android is unchanged: it never shows a foreground push by itself, so it
+    // keeps the local notification.
+    if (Platform.isIOS) {
+      await messaging.setForegroundNotificationPresentationOptions(
+        alert: true,
+        badge: true,
+        sound: true,
+      );
+    }
 
     messaging.onTokenRefresh.listen(_upload);
 
@@ -225,7 +219,11 @@ class PushService {
     // aspirant onto the call screen); everything else waits for the user to
     // tap the heads-up.
     FirebaseMessaging.onMessage.listen((message) {
-      _showLocalNotification(message);
+      // iOS already presents this push itself (see the presentation options
+      // above); drawing a local copy too would show it twice. Android needs
+      // the local notification, which also carries the Accept/Decline/Join
+      // buttons.
+      if (!Platform.isIOS) _showLocalNotification(message);
       _handleDeepLink(message, fromTap: false);
     });
 
@@ -372,6 +370,9 @@ class PushService {
     await _localNotifications.cancel(_callOngoingNotificationId);
   }
 
+  /// Draws a push that arrives while the app is open. Android only in practice:
+  /// iOS presents the push itself (see [_setupOnce]), so its `iOS:` details here
+  /// are only reached by a future caller, not by `onMessage`.
   void _showLocalNotification(RemoteMessage message) {
     final notification = message.notification;
     // Data-only messages carry nothing to display — they're handled purely

@@ -28,6 +28,9 @@ import '../features/profile/blocked_users_screen.dart';
 import '../features/profile/edit_profile_screen.dart';
 import '../features/profile/profile_home_screen.dart';
 import '../features/profile/settings_screen.dart';
+import '../features/referrals/invite_code_screen.dart';
+import '../features/referrals/my_referrals_screen.dart';
+import '../features/referrals/refer_earn_screen.dart';
 import '../features/sessions/session_chat_screen.dart';
 import '../features/sessions/session_list_screen.dart';
 import '../features/sessions/support_chat_screen.dart';
@@ -56,6 +59,7 @@ const _preAuthRoutes = {'/welcome', '/login', '/otp', '/legal'};
 // letting them fall through to Home mid-signup (see AuthState docs).
 const _onboardingRoutes = {
   '/role-selection',
+  '/invite-code',
   '/profile-setup',
   '/aspirant-onboarding',
   '/mentor-onboarding',
@@ -295,6 +299,14 @@ final _profileRoute = GoRoute(
     GoRoute(path: 'edit', builder: (_, __) => const EditProfileScreen()),
     GoRoute(path: 'avatar', builder: (_, __) => const AvatarCustomizerScreen()),
     GoRoute(path: 'settings', builder: (_, __) => const SettingsScreen()),
+    // UNI-43 Refer & Earn.
+    GoRoute(
+      path: 'referrals',
+      builder: (_, __) => const ReferEarnScreen(),
+      routes: [
+        GoRoute(path: 'list', builder: (_, __) => const MyReferralsScreen()),
+      ],
+    ),
     GoRoute(
       path: 'blocked-users',
       builder: (_, __) => const BlockedUsersScreen(),
@@ -409,6 +421,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/role-selection',
         builder: (_, __) => const RoleSelectionScreen(),
+      ),
+      GoRoute(
+        path: '/invite-code',
+        builder: (_, __) => const InviteCodeScreen(),
       ),
       GoRoute(
         path: '/profile-setup',

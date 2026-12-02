@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/network/referrals_api.dart' show referralsProvider;
+import '../../core/referrals/referral_nudges.dart';
 import '../../core/theme/app_theme.dart';
 import '../../widgets/app_widgets.dart';
 import '../promotions/promotion_popup.dart';
+import '../referrals/referral_prompt_host.dart';
 import '../sessions/call_request_watcher.dart';
 import '../sessions/session_list_screen.dart' show sessionsListProvider;
 
@@ -39,6 +42,11 @@ class MainShell extends ConsumerWidget {
       0,
       (sum, s) => sum + s.unreadCount,
     );
+    // UNI-43: a small dot on the Profile tab (where Refer and earn lives)
+    // until the user has opened Refer and earn once. Also keeps the summary
+    // loaded for the whole shell, so Home, Wallet and the prompt share it.
+    ref.watch(referralsProvider);
+    final referIsNew = ref.watch(referralIsNewProvider);
 
     return Scaffold(
       body: navigationShell,
@@ -61,6 +69,10 @@ class MainShell extends ConsumerWidget {
           // Shows admin "Promotions" the user hasn't seen yet as a popup when
           // the app opens (UNI-58). Renders nothing.
           const PromotionPopupHost(),
+          // UNI-43: "Earn ₹50 for every mentor you invite" prompt, and the
+          // "You earned ₹50!" celebration. Renders nothing until it has
+          // something helpful to say.
+          const ReferralPromptHost(),
           Container(
             decoration: const BoxDecoration(
               color: AppColors.surface,
@@ -90,6 +102,7 @@ class MainShell extends ConsumerWidget {
                           badgeCount: tabs[i].label == 'Sessions'
                               ? totalUnread
                               : 0,
+                          showDot: tabs[i].label == 'Profile' && referIsNew,
                         ),
                       ),
                   ],
@@ -116,11 +129,16 @@ class _TabButton extends StatelessWidget {
     required this.focused,
     required this.onTap,
     this.badgeCount = 0,
+    this.showDot = false,
   });
 
   final TabItem item;
   final bool focused;
   final VoidCallback onTap;
+
+  /// A plain "something new here" dot (no number). Profile tab only, while
+  /// Refer and earn is still unopened.
+  final bool showDot;
 
   /// Total unread count for this tab (Sessions only, today) — 0 shows no
   /// badge. See MainShell.
@@ -164,6 +182,20 @@ class _TabButton extends StatelessWidget {
                   top: -2,
                   right: 4,
                   child: UnreadBadge(count: badgeCount),
+                )
+              else if (showDot)
+                Positioned(
+                  top: 0,
+                  right: 8,
+                  child: Container(
+                    width: 10,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: AppColors.accent,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: AppColors.surface, width: 1.5),
+                    ),
+                  ),
                 ),
             ],
           ),

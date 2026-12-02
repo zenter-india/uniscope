@@ -31,6 +31,23 @@ export class SettingsService {
     return Number.isFinite(n) ? n : def.default;
   }
 
+  /** Several settings in ONE query, for a job that needs more than one value
+   * per run (getNumber costs a query each). A missing or unparseable row
+   * falls back to the registry default, like getNumber. */
+  async getNumbers(keys: string[]): Promise<Record<string, number>> {
+    const rows = await this.prisma.appSetting.findMany({
+      where: { key: { in: keys } },
+    });
+    const byKey = new Map(rows.map((r) => [r.key, Number(r.value)]));
+    return Object.fromEntries(
+      keys.map((key) => {
+        const n = byKey.get(key);
+        const fallback = SETTINGS_BY_KEY.get(key)?.default ?? 0;
+        return [key, n !== undefined && Number.isFinite(n) ? n : fallback];
+      }),
+    );
+  }
+
   /** Every setting in the registry, with its current effective value (DB
    * row if set, else the default) — what the admin Settings page renders. */
   async getAll(): Promise<SettingView[]> {
@@ -39,7 +56,7 @@ export class SettingsService {
     });
     const byKey = new Map(rows.map((r) => [r.key, r.value]));
 
-    return SETTINGS_REGISTRY.map((def) => {
+    return SETTINGS_REGISTRY.filter((def) => !def.hidden).map((def) => {
       const raw = byKey.get(def.key);
       const parsed = raw !== undefined ? Number(raw) : undefined;
       const isDefault = parsed === undefined || !Number.isFinite(parsed);

@@ -16,6 +16,7 @@ import '../profile/profile_options.dart' show kStreamOptions;
 import '../sessions/call_time_windows.dart' show isScheduledCallJoinableNow;
 import '../sessions/session_list_screen.dart' show sessionsListProvider;
 import '../universities/stream_visuals.dart';
+import '../referrals/refer_home_card.dart';
 import '../universities/university_list_screen.dart'
     show collegeStateFilterProvider;
 
@@ -372,6 +373,11 @@ class HomeScreen extends ConsumerWidget {
                     child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    // UNI-43 Refer & Earn — first thing under the header, so
+                    // it is seen the moment Home opens.
+                    const ReferHomeCard(
+                      margin: EdgeInsets.only(bottom: AppSpacing.lg),
+                    ),
                     const Text(
                       'Quick actions',
                       style: TextStyle(

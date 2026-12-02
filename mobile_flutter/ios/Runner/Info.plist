@@ -128,5 +128,8 @@
 		     declaration with no real VoIP-push usage behind it. -->
 		<string>audio</string>
 	</array>
+	<!-- UNI-43: referral links go to app_links, not go_router. -->
+	<key>FlutterDeepLinkingEnabled</key>
+	<false/>
 </dict>
 </plist>
