@@ -35,7 +35,7 @@ const _tints = [
 
 /// The Home community feed (UNI-41): mentor stories, a "share something"
 /// card, then everyone's text posts with
-/// Helpful, comments, saves and reports. Posts live on the backend
+/// Sparks, comments, saves and reports. Posts live on the backend
 /// (/community) and every post and comment is checked for abusive words.
 class HomeFeed extends ConsumerStatefulWidget {
   const HomeFeed({

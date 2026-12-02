@@ -201,7 +201,7 @@ class ScopePostCard extends StatelessWidget {
   const ScopePostCard({
     super.key,
     required this.post,
-    required this.onHelpful,
+    required this.onSpark,
     required this.onSave,
     required this.onShare,
     required this.onComments,
@@ -211,7 +211,7 @@ class ScopePostCard extends StatelessWidget {
   });
 
   final ScopePost post;
-  final VoidCallback onHelpful;
+  final VoidCallback onSpark;
   final VoidCallback onSave;
   final VoidCallback onShare;
   final VoidCallback onComments;
@@ -333,7 +333,7 @@ class ScopePostCard extends StatelessWidget {
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: [
-                      // One reaction, "Helpful". Its count includes any older
+                      // One reaction, "Spark" (stored as HELPFUL). Its count includes any older
                       // Same here / Inspiring reactions.
                       Padding(
                         padding: const EdgeInsets.only(right: 6),
@@ -341,7 +341,7 @@ class ScopePostCard extends StatelessWidget {
                           reaction: Reaction.helpful,
                           count: Reaction.values.fold(0, (sum, r) => sum + post.count(r)),
                           on: post.myReaction != null,
-                          onTap: onHelpful,
+                          onTap: onSpark,
                         ),
                       ),
                       _CountChip(
@@ -439,7 +439,9 @@ class _ReactionChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fg = on ? AppColors.primaryDark : AppColors.textSecondary;
+    // A sparked post glows gold, so it reads as something special, not a
+    // plain like.
+    final fg = on ? const Color(0xFFB7791F) : AppColors.textSecondary;
     return Tooltip(
       message: reaction.label,
       child: InkWell(
@@ -449,9 +451,9 @@ class _ReactionChip extends StatelessWidget {
           duration: const Duration(milliseconds: 180),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
           decoration: BoxDecoration(
-            color: on ? AppColors.primaryLight : Colors.transparent,
+            color: on ? const Color(0xFFFFF4D6) : Colors.transparent,
             borderRadius: BorderRadius.circular(99),
-            border: Border.all(color: on ? AppColors.primary : AppColors.border),
+            border: Border.all(color: on ? const Color(0xFFF2C94C) : AppColors.border),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,

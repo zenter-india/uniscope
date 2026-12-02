@@ -53,7 +53,7 @@ class CommunityFeedState {
 }
 
 /// One list of posts (feed, mine or saved), a page at a time, with
-/// optimistic Helpful and save (the change shows at once and is undone if
+/// optimistic Spark and save (the change shows at once and is undone if
 /// the server says no).
 class CommunityFeedController extends Notifier<CommunityFeedState> {
   CommunityFeedController(this.filter);
@@ -121,9 +121,9 @@ class CommunityFeedController extends Notifier<CommunityFeedState> {
     );
   }
 
-  /// The single "Helpful" reaction: tapping it again takes it back. Returns
+  /// The single "Spark" reaction: tapping it again takes it back. Returns
   /// an error message when the server refused, null on success.
-  Future<String?> toggleHelpful(ScopePost p) async {
+  Future<String?> toggleSpark(ScopePost p) async {
     final next = p.myReaction != null ? null : Reaction.helpful;
     final counts = Map<Reaction, int>.from(p.counts);
     if (p.myReaction != null) {

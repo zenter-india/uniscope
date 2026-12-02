@@ -12,7 +12,7 @@ import 'scope_composer.dart';
 import 'scope_post.dart';
 import 'scope_post_card.dart';
 
-/// A list of posts with every action wired up (Helpful, comments, save,
+/// A list of posts with every action wired up (Spark, comments, save,
 /// share, edit, delete, report). Used by the Home feed and by the My posts
 /// and Saved posts pages. Not scrollable itself: put it inside a scroll view.
 class CommunityPostList extends ConsumerStatefulWidget {
@@ -69,8 +69,8 @@ class _CommunityPostListState extends ConsumerState<CommunityPostList> {
     if (count != null && mounted) _list.setCommentCount(p.id, count);
   }
 
-  Future<void> _helpful(ScopePost p) async {
-    final err = await _list.toggleHelpful(p);
+  Future<void> _spark(ScopePost p) async {
+    final err = await _list.toggleSpark(p);
     if (err != null && mounted) showAppSnackBar(context, err);
   }
 
@@ -113,7 +113,7 @@ class _CommunityPostListState extends ConsumerState<CommunityPostList> {
             child: ScopePostCard(
               key: ValueKey(p.id),
               post: p,
-              onHelpful: () => _helpful(p),
+              onSpark: () => _spark(p),
               onSave: () => _save(p),
               onShare: () => _share(p),
               onComments: () => _comments(p),

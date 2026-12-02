@@ -42,7 +42,7 @@ enum Reaction { helpful, sameHere, inspiring }
 
 extension ReactionX on Reaction {
   String get label => switch (this) {
-        Reaction.helpful => 'Helpful',
+        Reaction.helpful => 'Spark',
         Reaction.sameHere => 'Same here',
         Reaction.inspiring => 'Inspiring',
       };
@@ -54,13 +54,13 @@ extension ReactionX on Reaction {
       };
 
   IconData get icon => switch (this) {
-        Reaction.helpful => Icons.lightbulb_outline_rounded,
+        Reaction.helpful => Icons.auto_awesome_outlined,
         Reaction.sameHere => Icons.waving_hand_outlined,
         Reaction.inspiring => Icons.auto_awesome_outlined,
       };
 
   IconData get iconOn => switch (this) {
-        Reaction.helpful => Icons.lightbulb_rounded,
+        Reaction.helpful => Icons.auto_awesome,
         Reaction.sameHere => Icons.waving_hand_rounded,
         Reaction.inspiring => Icons.auto_awesome_rounded,
       };
