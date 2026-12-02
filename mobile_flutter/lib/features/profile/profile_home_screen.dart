@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/network/college_wishlist_api.dart';
+import '../home/feed/community_feed_controller.dart' show FeedFilter;
+import '../home/feed/community_post_list.dart' show CommunityPostsPage;
 import '../../core/referrals/referral_nudges.dart';
 import '../../core/network/university_reviews_api.dart'
     show hasReviewedUniversityProvider;
@@ -247,6 +249,16 @@ class ProfileHomeScreen extends ConsumerWidget {
                             icon: Icons.edit_rounded,
                             label: 'Profile Details',
                             onTap: () => context.go('/profile/edit'),
+                          ),
+                          _MenuRow(
+                            icon: Icons.article_outlined,
+                            label: 'My posts',
+                            onTap: () => CommunityPostsPage.open(context, FeedFilter.mine),
+                          ),
+                          _MenuRow(
+                            icon: Icons.bookmark_border_rounded,
+                            label: 'Saved posts',
+                            onTap: () => CommunityPostsPage.open(context, FeedFilter.saved),
                           ),
                           if (isMentor)
                             _MenuRow(

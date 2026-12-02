@@ -7,7 +7,7 @@ import '../../../core/network/universities_api.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../widgets/app_widgets.dart';
 import 'community_feed_controller.dart';
-import 'community_post_list.dart';
+import 'community_post_list.dart' show CommunityPostList;
 import 'scope_composer.dart';
 import 'scope_post.dart';
 import 'scope_post_card.dart';
@@ -33,9 +33,8 @@ const _tints = [
   Color(0xFFC93D82),
 ];
 
-
 /// The Home community feed (UNI-41): mentor stories, a "share something"
-/// card, links to My posts and Saved posts, then everyone's text posts with
+/// card, then everyone's text posts with
 /// Helpful, comments, saves and reports. Posts live on the backend
 /// (/community) and every post and comment is checked for abusive words.
 class HomeFeed extends ConsumerStatefulWidget {
@@ -78,30 +77,28 @@ class _HomeFeedState extends ConsumerState<HomeFeed> {
                   ? fromMentors[i].bio!
                   : 'Ask me anything about my college and course.',
             ),
-            (
-              'Talk to me',
-              'Open my profile to chat or book a short call.',
-            ),
+            ('Talk to me', 'Open my profile to chat or book a short call.'),
           ],
         ),
     ];
   }
 
-  Future<void> _compose([PostType type = PostType.insight, ScopePost? editing]) async {
+  Future<void> _compose([
+    PostType type = PostType.insight,
+    ScopePost? editing,
+  ]) async {
     if (ref.read(communityBannedProvider).value ?? false) {
       showAppSnackBar(context, "You can't post in the community right now.");
       return;
     }
-    final post = await showScopeComposer(context, author: _me, initialType: type);
+    final post = await showScopeComposer(
+      context,
+      author: _me,
+      initialType: type,
+    );
     if (post == null || !mounted) return;
     ref.read(communityFeedProvider(FeedFilter.all).notifier).upsert(post);
     showAppSnackBar(context, 'Posted to the community.');
-  }
-
-  Future<void> _open(FeedFilter filter) async {
-    await CommunityPostsPage.open(context, filter);
-    // Edits, deletes and saves made there show up here too.
-    if (mounted) await ref.read(communityFeedProvider(FeedFilter.all).notifier).refresh();
   }
 
   @override
@@ -129,72 +126,17 @@ class _HomeFeedState extends ConsumerState<HomeFeed> {
           onTap: _compose,
         ),
         const SizedBox(height: AppSpacing.md),
-        Row(
-          children: [
-            const Expanded(
-              child: Text(
-                'Community',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-            ),
-            _LinkChip(
-              icon: Icons.article_outlined,
-              label: 'My posts',
-              onTap: () => _open(FeedFilter.mine),
-            ),
-            const SizedBox(width: 8),
-            _LinkChip(
-              icon: Icons.bookmark_border_rounded,
-              label: 'Saved',
-              onTap: () => _open(FeedFilter.saved),
-            ),
-          ],
+        const Text(
+          'Community',
+          style: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w800,
+            color: AppColors.textPrimary,
+          ),
         ),
         const SizedBox(height: AppSpacing.md),
         const CommunityPostList(filter: FeedFilter.all),
       ],
-    );
-  }
-}
-
-class _LinkChip extends StatelessWidget {
-  const _LinkChip({required this.icon, required this.label, required this.onTap});
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(99),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(99),
-          border: Border.all(color: AppColors.border),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 16, color: AppColors.primaryDark),
-            const SizedBox(width: 5),
-            Text(
-              label,
-              style: const TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w700,
-                color: AppColors.primaryDark,
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }
@@ -230,14 +172,23 @@ class _PromptCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(28),
         border: Border.all(color: AppColors.border),
         boxShadow: const [
-          BoxShadow(color: Color(0x14102A43), blurRadius: 22, offset: Offset(0, 8)),
+          BoxShadow(
+            color: Color(0x14102A43),
+            blurRadius: 22,
+            offset: Offset(0, 8),
+          ),
         ],
       ),
       child: Column(
         children: [
           Row(
             children: [
-              AppAvatar(name: name, size: 42, solid: true, avatarUrl: avatarUrl),
+              AppAvatar(
+                name: name,
+                size: 42,
+                solid: true,
+                avatarUrl: avatarUrl,
+              ),
               const SizedBox(width: 12),
               Expanded(
                 child: GestureDetector(
@@ -256,9 +207,14 @@ class _PromptCard extends StatelessWidget {
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            banned ? "You can't post right now" : 'Share what you know...',
+                            banned
+                                ? "You can't post right now"
+                                : 'Share what you know...',
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(color: AppColors.primaryDark, fontSize: 14),
+                            style: const TextStyle(
+                              color: AppColors.primaryDark,
+                              fontSize: 14,
+                            ),
                           ),
                         ),
                       ],
@@ -358,7 +314,12 @@ class _StoriesRow extends StatelessWidget {
               child: Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  AppAvatar(name: meName, size: 58, solid: true, avatarUrl: meAvatar),
+                  AppAvatar(
+                    name: meName,
+                    size: 58,
+                    solid: true,
+                    avatarUrl: meAvatar,
+                  ),
                   Positioned(
                     right: -2,
                     bottom: -2,
@@ -370,7 +331,11 @@ class _StoriesRow extends StatelessWidget {
                         shape: BoxShape.circle,
                         border: Border.all(color: Colors.white, width: 2),
                       ),
-                      child: const Icon(Icons.add_rounded, size: 14, color: Colors.white),
+                      child: const Icon(
+                        Icons.add_rounded,
+                        size: 14,
+                        color: Colors.white,
+                      ),
                     ),
                   ),
                 ],
@@ -420,7 +385,11 @@ class _StoryBubble extends StatelessWidget {
                     ? const LinearGradient(
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
-                        colors: [Color(0xFF9BD0CB), AppColors.primary, Color(0xFF2E6B78)],
+                        colors: [
+                          Color(0xFF9BD0CB),
+                          AppColors.primary,
+                          Color(0xFF2E6B78),
+                        ],
                       )
                     : null,
                 border: ring ? null : Border.all(color: _lilacMid, width: 2),
@@ -503,12 +472,11 @@ class _StoryViewerState extends State<_StoryViewer>
     with SingleTickerProviderStateMixin {
   late int _story = widget.start;
   int _slide = 0;
-  late final AnimationController _c = AnimationController(
-    vsync: this,
-    duration: const Duration(seconds: 4),
-  )..addStatusListener((s) {
-      if (s == AnimationStatus.completed) _next();
-    });
+  late final AnimationController _c =
+      AnimationController(vsync: this, duration: const Duration(seconds: 4))
+        ..addStatusListener((s) {
+          if (s == AnimationStatus.completed) _next();
+        });
 
   @override
   void initState() {
@@ -558,7 +526,8 @@ class _StoryViewerState extends State<_StoryViewer>
       backgroundColor: _s.tint,
       body: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTapUp: (d) => d.localPosition.dx < MediaQuery.of(context).size.width / 3
+        onTapUp: (d) =>
+            d.localPosition.dx < MediaQuery.of(context).size.width / 3
             ? _prev()
             : _next(),
         child: Container(
@@ -566,7 +535,10 @@ class _StoryViewerState extends State<_StoryViewer>
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [_s.tint, Color.lerp(_s.tint, const Color(0xFF1E1B3A), 0.55)!],
+              colors: [
+                _s.tint,
+                Color.lerp(_s.tint, const Color(0xFF1E1B3A), 0.55)!,
+              ],
             ),
           ),
           child: SafeArea(
@@ -593,8 +565,8 @@ class _StoryViewerState extends State<_StoryViewer>
                                 widthFactor: i < _slide
                                     ? 1
                                     : i == _slide
-                                        ? _c.value
-                                        : 0,
+                                    ? _c.value
+                                    : 0,
                                 child: Container(
                                   decoration: BoxDecoration(
                                     color: Colors.white,
@@ -626,7 +598,10 @@ class _StoryViewerState extends State<_StoryViewer>
                             ),
                             Text(
                               _s.tag,
-                              style: const TextStyle(color: Colors.white70, fontSize: 12),
+                              style: const TextStyle(
+                                color: Colors.white70,
+                                fontSize: 12,
+                              ),
                             ),
                           ],
                         ),
@@ -634,7 +609,10 @@ class _StoryViewerState extends State<_StoryViewer>
                       IconButton(
                         tooltip: 'Close',
                         onPressed: () => Navigator.of(context).maybePop(),
-                        icon: const Icon(Icons.close_rounded, color: Colors.white),
+                        icon: const Icon(
+                          Icons.close_rounded,
+                          color: Colors.white,
+                        ),
                       ),
                     ],
                   ),
@@ -676,5 +654,3 @@ class _StoryViewerState extends State<_StoryViewer>
     );
   }
 }
-
-
