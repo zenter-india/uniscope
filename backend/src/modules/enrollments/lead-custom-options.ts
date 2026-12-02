@@ -1,4 +1,7 @@
-import { CUSTOM_DEGREE_STREAMS } from '../profile-options/custom-degree-streams.js';
+import {
+  CUSTOM_DEGREE_QUEUE_STREAM,
+  CUSTOM_DEGREE_STREAMS,
+} from '../profile-options/custom-degree-streams.js';
 import { DEGREE_NAME_PATTERN } from '../profile-options/dto/submit-custom-degree.dto.js';
 
 /**
@@ -40,15 +43,16 @@ export function tidyTypedName(raw: string): string {
 }
 
 /** The typed course, ready to queue — or null when it is a built-in choice,
- * the catch-all "Others", an empty/odd value, or the stream has no shared
- * course list (a free-typed "Others" stream). */
+ * the catch-all "Others", or an empty/odd value.
+ *
+ * When the person typed their own stream (not one of the app's), the course is
+ * parked under stream "Others" with the typed stream as a hint, and an admin
+ * picks the real stream before it is shown to anyone. */
 export function customDegreeToQueue(
   stream: string | undefined,
   rawDegree: string | undefined,
-): { stream: string; name: string } | null {
-  if (!stream || !CUSTOM_DEGREE_STREAMS.includes(stream) || !rawDegree) {
-    return null;
-  }
+): { stream: string; name: string; requestedStream?: string } | null {
+  if (!stream || !rawDegree) return null;
   const name = tidyTypedName(rawDegree);
   if (name.length < 2 || name.length > 50) return null;
   if (!DEGREE_NAME_PATTERN.test(name)) return null;
@@ -59,7 +63,19 @@ export function customDegreeToQueue(
     ...ALWAYS_STANDARD,
   ];
   if (builtIn.some((d) => d.toLowerCase() === key)) return null;
-  return { stream, name };
+  if (CUSTOM_DEGREE_STREAMS.includes(stream)) return { stream, name };
+
+  const typedStream = tidyTypedName(stream);
+  const keepHint =
+    typedStream.length >= 2 &&
+    typedStream.length <= 60 &&
+    DEGREE_NAME_PATTERN.test(typedStream) &&
+    typedStream.toLowerCase() !== 'others';
+  return {
+    stream: CUSTOM_DEGREE_QUEUE_STREAM,
+    name,
+    ...(keepHint && { requestedStream: typedStream }),
+  };
 }
 
 /** A typed specialization worth sending to an admin for the mentor's college:

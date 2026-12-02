@@ -466,23 +466,30 @@ class _MentorOnboardingScreenState extends ConsumerState<MentorOnboardingScreen>
   }
 
   /// A degree typed under "Others" that isn't a known/approved one yet goes to
-  /// an admin; once approved it shows up as a chip for everyone next time.
+  /// an admin; once approved it shows up as a chip for everyone next time. If
+  /// the mentor typed a stream of their own, it is sent under "Others" with
+  /// that stream name, and the admin picks the real stream.
   /// Fire-and-forget: never blocks or fails onboarding.
   void _queueCustomDegree() {
     if (_degree != 'Others' || _degreeFromList) return;
+    final stream = _stream;
+    if (stream == null) return;
     final text = _degreeOtherController.text;
     if (!isNewCustomDegree(
-      stream: _stream,
+      stream: stream,
       text: text,
-      base: degreesForStream(_stream),
+      base: degreesForStream(stream),
       approved: _approvedDegrees(),
     )) {
       return;
     }
+    final typedStream = stream == 'Others'
+        ? _streamOtherController.text.trim()
+        : null;
     unawaited(
       ref
           .read(profileOptionsApiProvider)
-          .submitDegree(stream: _stream!, name: text)
+          .submitDegree(stream: stream, name: text, requestedStream: typedStream)
           .catchError((Object _) {}),
     );
   }
