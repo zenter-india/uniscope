@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../core/network/community_api.dart' show communityBannedProvider;
 import '../../core/network/mentors_api.dart';
@@ -33,7 +32,7 @@ List<Mentor> _topMentors(List<Mentor> mentors, {int take = 8}) {
   return [...available, ...rest].take(take).toList();
 }
 
-/// The aspirant's Home: campus header, shortcuts, then the community feed
+/// The aspirant's Home: campus header, then the community feed
 /// (UNI-41) and the Refer & Earn card.
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -43,8 +42,6 @@ class HomeScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
-  final _feedKey = GlobalKey();
-
   String get _greeting {
     final hour = DateTime.now().hour;
     if (hour < 12) return 'Good morning';
@@ -52,15 +49,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     return 'Good evening';
   }
 
-  void _scrollToFeed() {
-    final ctx = _feedKey.currentContext;
-    if (ctx == null) return;
-    Scrollable.ensureVisible(
-      ctx,
-      duration: const Duration(milliseconds: 450),
-      curve: Curves.easeOutCubic,
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -104,7 +92,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ref.invalidate(mentorsListProvider(personalizedMentorFilters));
           }
           ref.invalidate(communityBannedProvider);
-          await ref.read(communityFeedProvider.notifier).refresh();
+          await ref.read(communityFeedProvider(FeedFilter.all).notifier).refresh();
         },
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
@@ -128,18 +116,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    HomeShortcuts(
-                      items: [
-                        ShortcutItem('Colleges', Icons.school_rounded, const Color(0xFFEAE2FF), kFeedPurple, () => context.go('/colleges')),
-                        ShortcutItem('Mentors', Icons.person_rounded, const Color(0xFFFFE5D6), const Color(0xFFD9622B), () => context.go('/mentors')),
-                        ShortcutItem('Sessions', Icons.event_rounded, const Color(0xFFD8F3E7), const Color(0xFF1F8F66), () => context.go('/chats')),
-                        ShortcutItem('Wallet', Icons.account_balance_wallet_rounded, const Color(0xFFDCEBFF), const Color(0xFF2F6FD6), () => context.go('/wallet')),
-                        ShortcutItem('Community', Icons.groups_rounded, const Color(0xFFFFDCEB), const Color(0xFFC93D82), _scrollToFeed),
-                      ],
-                    ),
-                    const SizedBox(height: 26),
                     HomeFeed(
-                      anchorKey: _feedKey,
                       displayName: displayName,
                       avatarUrl: myProfile?.avatarUrl,
                       colleges: const [],

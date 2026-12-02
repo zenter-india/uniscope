@@ -4,35 +4,23 @@ import '../../../core/network/community_api.dart';
 import '../../../state/auth_controller.dart';
 import 'scope_post.dart';
 
-enum FeedFilter { all, insight, ask, tip, story, saved, mine }
+/// Which list of posts: the Home feed, the viewer's own posts, or the posts
+/// they saved. Each has its own page.
+enum FeedFilter { all, saved, mine }
 
 extension FeedFilterX on FeedFilter {
-  String get label => switch (this) {
-        FeedFilter.all => 'All',
-        FeedFilter.insight => 'Insight',
-        FeedFilter.ask => 'Ask',
-        FeedFilter.tip => 'Tip',
-        FeedFilter.story => 'Story',
-        FeedFilter.saved => 'Saved',
+  String get title => switch (this) {
+        FeedFilter.all => 'Community',
+        FeedFilter.saved => 'Saved posts',
         FeedFilter.mine => 'My posts',
       };
 
-  PostType? get type => switch (this) {
-        FeedFilter.insight => PostType.insight,
-        FeedFilter.ask => PostType.ask,
-        FeedFilter.tip => PostType.tip,
-        FeedFilter.story => PostType.story,
-        _ => null,
-      };
-
-  /// Whether a freshly written post belongs in this view.
-  bool shows(ScopePost p) =>
-      this == FeedFilter.all || this == FeedFilter.mine || type == p.type;
+  /// Whether a freshly written post belongs in this list.
+  bool shows(ScopePost p) => this == FeedFilter.all || this == FeedFilter.mine;
 }
 
 class CommunityFeedState {
   const CommunityFeedState({
-    this.filter = FeedFilter.all,
     this.posts = const [],
     this.next,
     this.loading = false,
@@ -40,7 +28,6 @@ class CommunityFeedState {
     this.error,
   });
 
-  final FeedFilter filter;
   final List<ScopePost> posts;
   final String? next;
   final bool loading;
@@ -57,7 +44,6 @@ class CommunityFeedState {
     bool clearError = false,
   }) =>
       CommunityFeedState(
-        filter: filter,
         posts: posts ?? this.posts,
         next: clearNext ? null : (next ?? this.next),
         loading: loading ?? this.loading,
@@ -66,26 +52,28 @@ class CommunityFeedState {
       );
 }
 
-/// The Home feed's posts, one page at a time, with optimistic reactions and
-/// saves (the change shows at once and is undone if the server says no).
+/// One list of posts (feed, mine or saved), a page at a time, with
+/// optimistic Helpful and save (the change shows at once and is undone if
+/// the server says no).
 class CommunityFeedController extends Notifier<CommunityFeedState> {
+  CommunityFeedController(this.filter);
+
+  final FeedFilter filter;
   int _generation = 0;
 
   CommunityApi get _api => ref.read(communityApiProvider);
 
   @override
   CommunityFeedState build() {
-    // A different signed-in account starts from a clean feed.
+    // A different signed-in account starts from a clean list.
     ref.watch(authControllerProvider.select((s) => s.user?.id));
     Future.microtask(refresh);
     return const CommunityFeedState(loading: true);
   }
 
-  Future<({List<ScopePost> posts, String? next})> _fetch(FeedFilter f, String? cursor) =>
-      _api.list(
-        type: f.type,
-        saved: f == FeedFilter.saved,
-        mine: f == FeedFilter.mine,
+  Future<({List<ScopePost> posts, String? next})> _fetch(String? cursor) => _api.list(
+        saved: filter == FeedFilter.saved,
+        mine: filter == FeedFilter.mine,
         cursor: cursor,
       );
 
@@ -93,7 +81,7 @@ class CommunityFeedController extends Notifier<CommunityFeedState> {
     final gen = ++_generation;
     state = state.copyWith(loading: true, clearError: true);
     try {
-      final page = await _fetch(state.filter, null);
+      final page = await _fetch(null);
       if (gen != _generation) return;
       state = state.copyWith(
         posts: page.posts,
@@ -107,20 +95,13 @@ class CommunityFeedController extends Notifier<CommunityFeedState> {
     }
   }
 
-  Future<void> setFilter(FeedFilter f) {
-    if (f == state.filter && state.error == null) return Future.value();
-    _generation++;
-    state = CommunityFeedState(filter: f, loading: true);
-    return refresh();
-  }
-
   Future<void> loadMore() async {
     final cursor = state.next;
     if (cursor == null || state.loadingMore || state.loading) return;
     final gen = _generation;
     state = state.copyWith(loadingMore: true);
     try {
-      final page = await _fetch(state.filter, cursor);
+      final page = await _fetch(cursor);
       if (gen != _generation) return;
       state = state.copyWith(
         posts: [...state.posts, ...page.posts],
@@ -140,10 +121,10 @@ class CommunityFeedController extends Notifier<CommunityFeedState> {
     );
   }
 
-  /// Tapping the reaction you already gave takes it back. Returns an error
-  /// message when the server refused, null on success.
-  Future<String?> react(ScopePost p, Reaction r) async {
-    final next = p.myReaction == r ? null : r;
+  /// The single "Helpful" reaction: tapping it again takes it back. Returns
+  /// an error message when the server refused, null on success.
+  Future<String?> toggleHelpful(ScopePost p) async {
+    final next = p.myReaction != null ? null : Reaction.helpful;
     final counts = Map<Reaction, int>.from(p.counts);
     if (p.myReaction != null) {
       counts[p.myReaction!] = (counts[p.myReaction!] ?? 1) - 1;
@@ -169,7 +150,7 @@ class CommunityFeedController extends Notifier<CommunityFeedState> {
 
   Future<String?> toggleSave(ScopePost p) async {
     final saved = !p.saved;
-    if (!saved && state.filter == FeedFilter.saved) {
+    if (!saved && filter == FeedFilter.saved) {
       state = state.copyWith(posts: state.posts.where((x) => x.id != p.id).toList());
     } else {
       _replace(p.copyWith(saved: saved));
@@ -178,7 +159,7 @@ class CommunityFeedController extends Notifier<CommunityFeedState> {
       await _api.setSaved(p.id, saved);
       return null;
     } catch (e) {
-      if (!saved && state.filter == FeedFilter.saved) {
+      if (!saved && filter == FeedFilter.saved) {
         await refresh();
       } else {
         _replace(p);
@@ -191,7 +172,7 @@ class CommunityFeedController extends Notifier<CommunityFeedState> {
   void upsert(ScopePost p) {
     if (state.posts.any((x) => x.id == p.id)) {
       _replace(p);
-    } else if (state.filter.shows(p)) {
+    } else if (filter.shows(p)) {
       state = state.copyWith(posts: [p, ...state.posts]);
     }
   }
@@ -206,7 +187,7 @@ class CommunityFeedController extends Notifier<CommunityFeedState> {
   }
 }
 
-final communityFeedProvider =
-    NotifierProvider.autoDispose<CommunityFeedController, CommunityFeedState>(
+final communityFeedProvider = NotifierProvider.autoDispose
+    .family<CommunityFeedController, CommunityFeedState, FeedFilter>(
   CommunityFeedController.new,
 );

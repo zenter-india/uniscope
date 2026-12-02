@@ -201,7 +201,7 @@ class ScopePostCard extends StatelessWidget {
   const ScopePostCard({
     super.key,
     required this.post,
-    required this.onReact,
+    required this.onHelpful,
     required this.onSave,
     required this.onShare,
     required this.onComments,
@@ -211,7 +211,7 @@ class ScopePostCard extends StatelessWidget {
   });
 
   final ScopePost post;
-  final ValueChanged<Reaction> onReact;
+  final VoidCallback onHelpful;
   final VoidCallback onSave;
   final VoidCallback onShare;
   final VoidCallback onComments;
@@ -333,16 +333,17 @@ class ScopePostCard extends StatelessWidget {
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: [
-                      for (final r in Reaction.values)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: _ReactionChip(
-                            reaction: r,
-                            count: post.count(r),
-                            on: post.myReaction == r,
-                            onTap: () => onReact(r),
-                          ),
+                      // One reaction, "Helpful". Its count includes any older
+                      // Same here / Inspiring reactions.
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: _ReactionChip(
+                          reaction: Reaction.helpful,
+                          count: Reaction.values.fold(0, (sum, r) => sum + post.count(r)),
+                          on: post.myReaction != null,
+                          onTap: onHelpful,
                         ),
+                      ),
                       _CountChip(
                         icon: Icons.chat_bubble_outline_rounded,
                         count: post.commentCount,
@@ -463,7 +464,7 @@ class _ReactionChip extends StatelessWidget {
               ),
               const SizedBox(width: 5),
               Text(
-                '$count',
+                count > 0 ? '${reaction.label}  $count' : reaction.label,
                 style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: fg),
               ),
             ],

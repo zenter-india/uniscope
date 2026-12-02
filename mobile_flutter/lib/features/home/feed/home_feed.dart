@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/community_api.dart';
@@ -8,12 +7,12 @@ import '../../../core/network/universities_api.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../widgets/app_widgets.dart';
 import 'community_feed_controller.dart';
-import 'scope_comments_sheet.dart';
+import 'community_post_list.dart';
 import 'scope_composer.dart';
 import 'scope_post.dart';
 import 'scope_post_card.dart';
 
-// The purple still used by the rest of the Home screen (header, shortcuts).
+// The purple still used by the Home header.
 const kFeedPurple = Color(0xFF6B47DC);
 const _lilacMid = Color(0xFFD9CCFF);
 const _ink = Color(0xFF1E1B3A);
@@ -35,11 +34,9 @@ const _tints = [
 ];
 
 
-
-
 /// The Home community feed (UNI-41): mentor stories, a "share something"
-/// card, filters and text-only posts by aspirants and mentors, with
-/// reactions, comments, saves and reports. Posts live on the backend
+/// card, links to My posts and Saved posts, then everyone's text posts with
+/// Helpful, comments, saves and reports. Posts live on the backend
 /// (/community) and every post and comment is checked for abusive words.
 class HomeFeed extends ConsumerStatefulWidget {
   const HomeFeed({
@@ -51,7 +48,7 @@ class HomeFeed extends ConsumerStatefulWidget {
     required this.mentors,
   });
 
-  /// Lets a shortcut scroll the Home screen to the feed.
+  /// Lets another part of Home scroll to the feed.
   final GlobalKey? anchorKey;
   final String? displayName;
   final String? avatarUrl;
@@ -64,8 +61,6 @@ class HomeFeed extends ConsumerStatefulWidget {
 
 class _HomeFeedState extends ConsumerState<HomeFeed> {
   String get _me => widget.displayName ?? 'You';
-
-  CommunityFeedController get _feed => ref.read(communityFeedProvider.notifier);
 
   List<_Story> get _stories {
     final fromMentors = widget.mentors.take(5).toList();
@@ -97,72 +92,21 @@ class _HomeFeedState extends ConsumerState<HomeFeed> {
       showAppSnackBar(context, "You can't post in the community right now.");
       return;
     }
-    final post = await showScopeComposer(
-      context,
-      author: _me,
-      initialType: type,
-      editing: editing,
-    );
+    final post = await showScopeComposer(context, author: _me, initialType: type);
     if (post == null || !mounted) return;
-    _feed.upsert(post);
-    showAppSnackBar(context, editing == null ? 'Posted to the community.' : 'Post updated.');
+    ref.read(communityFeedProvider(FeedFilter.all).notifier).upsert(post);
+    showAppSnackBar(context, 'Posted to the community.');
   }
 
-  Future<void> _delete(ScopePost p) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete this post?'),
-        content: const Text('It will be removed from the feed for everyone.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Delete')),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
-    _feed.remove(p.id);
-    try {
-      await ref.read(communityApiProvider).delete(p.id);
-      if (mounted) showAppSnackBar(context, 'Post deleted.');
-    } on CommunityException catch (e) {
-      await _feed.refresh();
-      if (mounted) showAppSnackBar(context, e.message);
-    }
-  }
-
-  void _share(ScopePost p) {
-    Clipboard.setData(
-      ClipboardData(text: '${plainPostText(p.text)}\n\n- ${p.author.displayName} on Uniscope'),
-    );
-    showAppSnackBar(context, 'Copied. Paste it anywhere to share.');
-  }
-
-  Future<void> _comments(ScopePost p) async {
-    final count = await showScopeComments(context, p);
-    if (count != null && mounted) _feed.setCommentCount(p.id, count);
-  }
-
-  Future<void> _react(ScopePost p, Reaction r) async {
-    final err = await _feed.react(p, r);
-    if (err != null && mounted) showAppSnackBar(context, err);
-  }
-
-  Future<void> _save(ScopePost p) async {
-    final err = await _feed.toggleSave(p);
-    if (!mounted) return;
-    if (err != null) {
-      showAppSnackBar(context, err);
-    } else if (!p.saved) {
-      showAppSnackBar(context, 'Saved. Find it under the Saved filter.');
-    }
+  Future<void> _open(FeedFilter filter) async {
+    await CommunityPostsPage.open(context, filter);
+    // Edits, deletes and saves made there show up here too.
+    if (mounted) await ref.read(communityFeedProvider(FeedFilter.all).notifier).refresh();
   }
 
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(communityFeedProvider);
     final banned = ref.watch(communityBannedProvider).value ?? false;
-    final posts = state.posts;
     final stories = _stories;
 
     return Column(
@@ -185,126 +129,69 @@ class _HomeFeedState extends ConsumerState<HomeFeed> {
           onTap: _compose,
         ),
         const SizedBox(height: AppSpacing.md),
-        SizedBox(
-          height: 38,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: FeedFilter.values.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 8),
-            itemBuilder: (_, i) {
-              final f = FeedFilter.values[i];
-              final on = f == state.filter;
-              return GestureDetector(
-                onTap: () => _feed.setFilter(f),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  padding: const EdgeInsets.symmetric(horizontal: 18),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: on ? AppColors.primary : Colors.white,
-                    borderRadius: BorderRadius.circular(99),
-                    border: Border.all(color: on ? AppColors.primary : AppColors.border),
-                  ),
-                  child: Text(
-                    f.label,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: on ? Colors.white : AppColors.textSecondary,
-                    ),
-                  ),
+        Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'Community',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.textPrimary,
                 ),
-              );
-            },
-          ),
-        ),
-        const SizedBox(height: AppSpacing.md),
-        if (state.loading && posts.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
-            child: Center(child: CircularProgressIndicator()),
-          )
-        else if (state.error != null && posts.isEmpty)
-          _FeedMessage(
-            text: state.error!,
-            action: 'Try again',
-            onAction: _feed.refresh,
-          )
-        else if (posts.isEmpty)
-          _FeedMessage(
-            text: switch (state.filter) {
-              FeedFilter.saved => 'Nothing saved yet. Tap the bookmark on a post to keep it here.',
-              FeedFilter.mine => "You haven't posted yet. Share what you know.",
-              _ => 'No posts here yet. Be the first to share.',
-            },
-          ),
-        for (final p in posts)
-          Padding(
-            padding: const EdgeInsets.only(bottom: AppSpacing.md),
-            child: ScopePostCard(
-              key: ValueKey(p.id),
-              post: p,
-              onReact: (r) => _react(p, r),
-              onSave: () => _save(p),
-              onShare: () => _share(p),
-              onComments: () => _comments(p),
-              onEdit: p.mine ? () => _compose(p.type, p) : null,
-              onDelete: p.mine ? () => _delete(p) : null,
-              onReport: p.mine ? null : () => showCommunityReportSheet(context, postId: p.id),
-            ),
-          ),
-        if (state.next != null)
-          Center(
-            child: state.loadingMore
-                ? const Padding(
-                    padding: EdgeInsets.all(AppSpacing.md),
-                    child: CircularProgressIndicator(),
-                  )
-                : TextButton(onPressed: _feed.loadMore, child: const Text('Show more posts')),
-          )
-        else if (posts.isNotEmpty)
-          const Center(
-            child: Padding(
-              padding: EdgeInsets.symmetric(vertical: AppSpacing.md),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  MiniLens(color: AppColors.textMuted),
-                  SizedBox(width: 8),
-                  Text(
-                    'You are all caught up',
-                    style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
-                  ),
-                ],
               ),
             ),
-          ),
+            _LinkChip(
+              icon: Icons.article_outlined,
+              label: 'My posts',
+              onTap: () => _open(FeedFilter.mine),
+            ),
+            const SizedBox(width: 8),
+            _LinkChip(
+              icon: Icons.bookmark_border_rounded,
+              label: 'Saved',
+              onTap: () => _open(FeedFilter.saved),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.md),
+        const CommunityPostList(filter: FeedFilter.all),
       ],
     );
   }
 }
 
-class _FeedMessage extends StatelessWidget {
-  const _FeedMessage({required this.text, this.action, this.onAction});
-  final String text;
-  final String? action;
-  final VoidCallback? onAction;
+class _LinkChip extends StatelessWidget {
+  const _LinkChip({required this.icon, required this.label, required this.onTap});
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xl),
-      child: Center(
-        child: Column(
+    return InkWell(
+      borderRadius: BorderRadius.circular(99),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(99),
+          border: Border.all(color: AppColors.border),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            const MiniLens(color: AppColors.textMuted, size: 34),
-            const SizedBox(height: 10),
+            Icon(icon, size: 16, color: AppColors.primaryDark),
+            const SizedBox(width: 5),
             Text(
-              text,
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: AppColors.textSecondary),
+              label,
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: AppColors.primaryDark,
+              ),
             ),
-            if (action != null) TextButton(onPressed: onAction, child: Text(action!)),
           ],
         ),
       ),
