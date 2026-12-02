@@ -609,22 +609,32 @@ void main() {
       expect(ink.dark, 0);
     });
 
-    testWidgets('turning White typography off gives navy text', (tester) async {
-      await _phone(tester);
-      Uint8List? saved;
-      await tester.pumpWidget(_screen(save: (png) async => saved = png));
-      await tester.pumpAndSettle();
-      await _pickTransparent(tester);
-      await tester.ensureVisible(find.textContaining('White typography'));
-      await tester.tap(find.textContaining('White typography'));
-      await tester.pumpAndSettle();
-      expect(_card(tester).whiteText, isFalse);
+    testWidgets(
+      'the text is always white, even after a light photo turned it navy',
+      (tester) async {
+        await _phone(tester);
+        Uint8List? saved;
+        final light = await _opaquePhoto(
+          tester,
+          color: const Color(0xFFF2EBDD),
+        );
+        await tester.pumpWidget(
+          _screen(photo: light, save: (png) async => saved = png),
+        );
+        await tester.pumpAndSettle();
+        // A light photo makes the Photo look navy ...
+        await _pickPhotoLook(tester);
+        expect(_card(tester).whiteText, isFalse);
+        // ... but the see-through card stays white, with no switch to change it.
+        await _pickTransparent(tester);
+        expect(find.textContaining('White typography'), findsNothing);
 
-      final picture = await _decode(tester, await _save(tester, () => saved));
-      final ink = picture.inkIn(60, 150, 520, 260);
-      expect(ink.dark, greaterThan(100));
-      expect(ink.white, 0);
-    });
+        final picture = await _decode(tester, await _save(tester, () => saved));
+        final ink = picture.inkIn(60, 150, 520, 260);
+        expect(ink.white, greaterThan(100));
+        expect(ink.dark, 0);
+      },
+    );
 
     testWidgets('the other looks still save the full 9:16 card', (
       tester,

@@ -420,31 +420,35 @@ class _ShareImpactScreenState extends ConsumerState<ShareImpactScreen> {
                             activeTrackColor: _kBrandGreen,
                             onChanged: (v) => setState(() => _showEarnings = v),
                           ),
-                          const Divider(height: 1),
-                          SwitchListTile(
-                            dense: true,
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                            ),
-                            title: const Text.rich(
-                              style: _rowStyle,
-                              TextSpan(
-                                text: 'White typography',
-                                children: [
-                                  TextSpan(
-                                    text: ' (for dark photos)',
-                                    style: TextStyle(
-                                      color: AppColors.textSecondary,
-                                      fontWeight: AppFont.regular,
-                                    ),
-                                  ),
-                                ],
+                          // The see-through card is always white, so the
+                          // switch is for the other looks only.
+                          if (_style != ImpactStyle.transparent) ...[
+                            const Divider(height: 1),
+                            SwitchListTile(
+                              dense: true,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 14,
                               ),
+                              title: const Text.rich(
+                                style: _rowStyle,
+                                TextSpan(
+                                  text: 'White typography',
+                                  children: [
+                                    TextSpan(
+                                      text: ' (for dark photos)',
+                                      style: TextStyle(
+                                        color: AppColors.textSecondary,
+                                        fontWeight: AppFont.regular,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              value: _whiteText,
+                              activeTrackColor: _kBrandGreen,
+                              onChanged: (v) => setState(() => _whiteText = v),
                             ),
-                            value: _whiteText,
-                            activeTrackColor: _kBrandGreen,
-                            onChanged: (v) => setState(() => _whiteText = v),
-                          ),
+                          ],
                           // The photo belongs to the Photo look only.
                           if (_style == ImpactStyle.photo) ...[
                             const Divider(height: 1),

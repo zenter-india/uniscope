@@ -371,7 +371,10 @@ class ImpactCard extends StatelessWidget {
     ImpactStyle.minimal => _white,
     ImpactStyle.dark => _navy,
     ImpactStyle.photo => _photoLook(whiteText: whiteText, shadow: true),
-    ImpactStyle.transparent => _photoLook(whiteText: whiteText, shadow: true),
+    // Always white with a soft shadow, like Strava's: the card is made to sit
+    // on top of a photo (or on the black some gallery apps put behind a PNG),
+    // and dark text disappears on both.
+    ImpactStyle.transparent => _photoLook(whiteText: true, shadow: true),
   };
 
   @override
@@ -574,7 +577,7 @@ class ImpactCard extends StatelessWidget {
         // Only the preview shows the chequerboard: it is outside the boundary
         // below, so it is never part of what is saved or shared.
         Positioned.fill(
-          child: CustomPaint(painter: _CheckerPainter(dark: whiteText)),
+          child: CustomPaint(painter: _CheckerPainter(dark: true)),
         ),
         Positioned.fill(
           child: RepaintBoundary(
