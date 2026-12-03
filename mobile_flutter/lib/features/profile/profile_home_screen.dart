@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/network/college_wishlist_api.dart';
 import '../../core/referrals/referral_nudges.dart';
+import '../../core/sharing/share_impact_nudge.dart';
 import '../../core/network/university_reviews_api.dart'
     show hasReviewedUniversityProvider;
 import '../../core/network/users_api.dart';
@@ -265,6 +266,9 @@ class ProfileHomeScreen extends ConsumerWidget {
                             _MenuRow(
                               icon: Icons.ios_share_rounded,
                               label: 'Share your impact',
+                              tag: ref.watch(shareImpactIsNewProvider)
+                                  ? 'NEW'
+                                  : null,
                               onTap: () => Navigator.of(context).push<void>(
                                 MaterialPageRoute(
                                   builder: (_) => const ShareImpactScreen(),
@@ -287,11 +291,12 @@ class ProfileHomeScreen extends ConsumerWidget {
                               builder: (context) {
                                 final universityId =
                                     myProfileAsync.asData?.value.universityId;
-                                final canReview = isVerified &&
-                                    universityId != null;
+                                final canReview =
+                                    isVerified && universityId != null;
                                 // A review is write-once — once posted the row
                                 // reads "Reviewed" and does nothing.
-                                final alreadyReviewed = canReview &&
+                                final alreadyReviewed =
+                                    canReview &&
                                     (ref
                                             .watch(
                                               hasReviewedUniversityProvider(
@@ -319,7 +324,8 @@ class ProfileHomeScreen extends ConsumerWidget {
                                           context,
                                           ref,
                                           universityId: universityId,
-                                          universityName: myProfileAsync
+                                          universityName:
+                                              myProfileAsync
                                                   .asData
                                                   ?.value
                                                   .universityName ??
@@ -328,7 +334,7 @@ class ProfileHomeScreen extends ConsumerWidget {
                                         )
                                       : !isVerified
                                       ? () =>
-                                          context.go('/profile/verification')
+                                            context.go('/profile/verification')
                                       : () => showAppSnackBar(
                                           context,
                                           'No college is linked to your account — message support to get this fixed.',
@@ -354,7 +360,9 @@ class ProfileHomeScreen extends ConsumerWidget {
                             subtitle: isMentor
                                 ? 'Earn ₹50 for every PG mentor you invite'
                                 : 'Earn 5 Uniminutes for every PG mentor you invite',
-                            tag: ref.watch(referralIsNewProvider) ? 'NEW' : null,
+                            tag: ref.watch(referralIsNewProvider)
+                                ? 'NEW'
+                                : null,
                             onTap: () => context.push('/profile/referrals'),
                           ),
                           _MenuRow(
@@ -509,22 +517,23 @@ class _MentorAvailabilityCardState
     final reviewGateOpen =
         isVerified && needsCollegeReview && !hasReviewedCollege;
 
-    Future<void> openReview() => openUniversityReview(
-      context,
-      ref,
-      universityId: profile!.universityId!,
-      universityName: profile.universityName ?? 'Your college',
-      asMentorOwnCollege: true,
-    ).then((_) {
-      // myProfileProvider alone isn't enough — hasReviewedUniversityProvider
-      // is a separate autoDispose.family cache keyed by universityId, and
-      // rebuilding this widget from a fresh profile doesn't itself refetch
-      // an already-resolved family entry. Without this, "review submitted"
-      // could still read back as "not reviewed" and leave the gate stuck
-      // open in the very same session that just cleared it.
-      ref.invalidate(myProfileProvider);
-      ref.invalidate(hasReviewedUniversityProvider);
-    });
+    Future<void> openReview() =>
+        openUniversityReview(
+          context,
+          ref,
+          universityId: profile!.universityId!,
+          universityName: profile.universityName ?? 'Your college',
+          asMentorOwnCollege: true,
+        ).then((_) {
+          // myProfileProvider alone isn't enough — hasReviewedUniversityProvider
+          // is a separate autoDispose.family cache keyed by universityId, and
+          // rebuilding this widget from a fresh profile doesn't itself refetch
+          // an already-resolved family entry. Without this, "review submitted"
+          // could still read back as "not reviewed" and leave the gate stuck
+          // open in the very same session that just cleared it.
+          ref.invalidate(myProfileProvider);
+          ref.invalidate(hasReviewedUniversityProvider);
+        });
 
     return AppCard(
       child: Column(

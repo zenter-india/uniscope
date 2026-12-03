@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
 import '../../../core/network/mentors_api.dart';
+import '../../../core/sharing/share_impact_nudge.dart';
 import '../../../core/network/users_api.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../widgets/app_widgets.dart';
@@ -101,6 +102,16 @@ class _ShareImpactScreenState extends ConsumerState<ShareImpactScreen> {
   PhotoAdjust _adjust = const PhotoAdjust();
   DetailsPlacement _placement = const DetailsPlacement();
   bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Opening the screen is what makes it "not new" any more (the NEW tag on
+    // the Profile row and the dot on the Profile tab).
+    Future.microtask(
+      () => ref.read(shareImpactNudgeProvider.notifier).markOpened(),
+    );
+  }
 
   Future<Uint8List?> _pick() async {
     if (widget.pickPhoto != null) return widget.pickPhoto!();
