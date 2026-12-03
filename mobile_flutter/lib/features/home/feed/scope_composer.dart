@@ -6,6 +6,7 @@ import '../../../core/network/community_api.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../widgets/app_widgets.dart';
 import 'blocked_words.dart';
+import 'contact_info.dart';
 import 'scope_post.dart';
 import 'scope_post_card.dart';
 
@@ -81,6 +82,7 @@ class _ComposerState extends ConsumerState<_Composer> {
 
   /// Words the server rejected on the last try (cleared when the text changes).
   List<String> _serverFlagged = const [];
+  bool _serverContact = false;
   String? _error;
 
   ScopeTheme get _t => kScopeThemes[_theme];
@@ -90,6 +92,7 @@ class _ComposerState extends ConsumerState<_Composer> {
     super.initState();
     _c.addListener(() => setState(() {
           _serverFlagged = const [];
+          _serverContact = false;
           _error = null;
         }));
   }
@@ -103,8 +106,11 @@ class _ComposerState extends ConsumerState<_Composer> {
 
   List<String> _flagged(BlockedWordsMatcher? matcher) {
     final local = matcher?.find(_c.text) ?? const <String>[];
-    return {...local, ..._serverFlagged}.toList();
+    return {...local, if (!_serverContact) ..._serverFlagged}.toList();
   }
+
+  List<String> _contactFlagged() =>
+      {...findContactInfo(_c.text), if (_serverContact) ..._serverFlagged}.toList();
 
   void _highlight() {
     final sel = _c.selection;
@@ -147,6 +153,7 @@ class _ComposerState extends ConsumerState<_Composer> {
       setState(() {
         _saving = false;
         _serverFlagged = err.blockedWords;
+        _serverContact = err.isContact;
         _error = err.blockedWords.isEmpty ? err.message : null;
       });
     }
@@ -159,7 +166,11 @@ class _ComposerState extends ConsumerState<_Composer> {
     final t = _t;
     final matcher = ref.watch(blockedWordsMatcherProvider).value;
     final flagged = _flagged(matcher);
-    final ready = _c.text.trim().isNotEmpty && flagged.isEmpty && !_saving;
+    final contacts = _contactFlagged();
+    final ready = _c.text.trim().isNotEmpty &&
+        flagged.isEmpty &&
+        contacts.isEmpty &&
+        !_saving;
 
     return Padding(
       padding: EdgeInsets.only(bottom: inset),
@@ -261,6 +272,10 @@ class _ComposerState extends ConsumerState<_Composer> {
             if (flagged.isNotEmpty) ...[
               const SizedBox(height: 10),
               BlockedWordsBanner(words: flagged),
+            ],
+            if (contacts.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              BlockedWordsBanner(words: contacts, contact: true),
             ],
             if (_error != null) ...[
               const SizedBox(height: 10),
@@ -386,10 +401,12 @@ class _ComposerState extends ConsumerState<_Composer> {
   }
 }
 
-/// "Please keep it respectful" with the exact words to remove.
+/// "Please keep it respectful" with the exact words to remove. With
+/// [contact] it asks for phone numbers, links and the like to be removed.
 class BlockedWordsBanner extends StatelessWidget {
-  const BlockedWordsBanner({super.key, required this.words});
+  const BlockedWordsBanner({super.key, required this.words, this.contact = false});
   final List<String> words;
+  final bool contact;
 
   @override
   Widget build(BuildContext context) {
@@ -404,14 +421,20 @@ class BlockedWordsBanner extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
             children: [
-              Icon(Icons.block_rounded, size: 16, color: Color(0xFFB42318)),
-              SizedBox(width: 6),
+              const Icon(Icons.block_rounded, size: 16, color: Color(0xFFB42318)),
+              const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  'Please keep it respectful. Remove these words to post:',
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color(0xFFB42318)),
+                  contact
+                      ? "Phone numbers, links, emails and handles aren't allowed here. Remove these to post:"
+                      : 'Please keep it respectful. Remove these words to post:',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFFB42318),
+                  ),
                 ),
               ),
             ],

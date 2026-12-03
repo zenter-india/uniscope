@@ -108,24 +108,34 @@ function patternFor(word: string): string {
   return `(?:${withEndings}|${spaced})`;
 }
 
-// Longest first, so "motherfucker" wins over "fucker".
-const MATCHER = new RegExp(
-  `(?<!${WORDISH})(?:${[...BLOCKED_WORDS]
-    .sort((a, b) => b.length - a.length)
-    .map(patternFor)
-    .join('|')})(?!${WORDISH})`,
-  'giu',
-);
+/** Builds one matcher for a word list, with all the tricks above. Longest
+ * words first, so "motherfucker" wins over "fucker". */
+export function compileWordMatcher(words: readonly string[]): RegExp {
+  return new RegExp(
+    `(?<!${WORDISH})(?:${[...words]
+      .sort((a, b) => b.length - a.length)
+      .map(patternFor)
+      .join('|')})(?!${WORDISH})`,
+    'giu',
+  );
+}
 
-/** The blocked words found in [text], as they were written (so the app can
- * highlight them). Empty when the text is clean. */
-export function findBlockedWords(text: string): string[] {
+/** The matches of [matcher] in [text], as they were written. */
+export function findWithMatcher(matcher: RegExp, text: string): string[] {
   if (!text) return [];
   const normalised = normaliseForMatching(text);
   const found = new Set<string>();
-  for (const m of normalised.matchAll(MATCHER)) {
+  for (const m of normalised.matchAll(matcher)) {
     const original = text.slice(m.index, m.index + m[0].length).trim();
     if (original) found.add(original);
   }
   return [...found];
+}
+
+const MATCHER = compileWordMatcher(BLOCKED_WORDS);
+
+/** The blocked words found in [text], as they were written (so the app can
+ * highlight them). Empty when the text is clean. */
+export function findBlockedWords(text: string): string[] {
+  return findWithMatcher(MATCHER, text);
 }

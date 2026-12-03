@@ -27,6 +27,7 @@ import {
   UpdateCommunityPostDto,
 } from './dto/community.dto.js';
 import { BLOCKED_WORDS, findBlockedWords } from './moderation/blocked-words.js';
+import { findContactInfo } from './moderation/contact-info.js';
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 50;
@@ -148,16 +149,32 @@ export class CommunityService {
     return rows.map((r) => (r.blockerId === viewerId ? r.blockedId : r.blockerId));
   }
 
+  /** Rejects text with abusive words or contact details. The 422 carries a
+   * `reason` ('ABUSE' | 'CONTACT') and the exact strings to remove in
+   * `blockedWords`, so the app can point at them. */
   private rejectAbuse(text: string): void {
     const words = findBlockedWords(text);
-    if (words.length === 0) return;
-    throw new UnprocessableEntityException({
-      statusCode: HttpStatus.UNPROCESSABLE_ENTITY,
-      error: 'Unprocessable Entity',
-      message:
-        'Please keep it respectful. Remove the highlighted words and try again.',
-      blockedWords: words,
-    });
+    if (words.length > 0) {
+      throw new UnprocessableEntityException({
+        statusCode: HttpStatus.UNPROCESSABLE_ENTITY,
+        error: 'Unprocessable Entity',
+        reason: 'ABUSE',
+        message:
+          'Please keep it respectful. Remove the highlighted words and try again.',
+        blockedWords: words,
+      });
+    }
+    const contacts = findContactInfo(text);
+    if (contacts.length > 0) {
+      throw new UnprocessableEntityException({
+        statusCode: HttpStatus.UNPROCESSABLE_ENTITY,
+        error: 'Unprocessable Entity',
+        reason: 'CONTACT',
+        message:
+          "Please don't share phone numbers, links, emails or social handles here. Remove the highlighted details and try again.",
+        blockedWords: contacts,
+      });
+    }
   }
 
   private async assertCanWrite(userId: string): Promise<void> {

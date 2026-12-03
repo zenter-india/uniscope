@@ -11,11 +11,24 @@ import 'reports_api.dart' show ReportReason, ReportReasonValue;
 /// comment was rejected for abusive words, [blockedWords] lists them so the
 /// app can show exactly what to remove.
 class CommunityException implements Exception {
-  const CommunityException(this.message, {this.blockedWords = const [], this.status});
+  const CommunityException(
+    this.message, {
+    this.blockedWords = const [],
+    this.reason,
+    this.status,
+  });
 
   final String message;
+
+  /// The exact strings to remove (abusive words or contact details).
   final List<String> blockedWords;
+
+  /// Why it was rejected: 'ABUSE' or 'CONTACT'. Null for other errors.
+  final String? reason;
   final int? status;
+
+  /// True when the rejected strings are contact details, not abusive words.
+  bool get isContact => reason == 'CONTACT';
 
   @override
   String toString() => message;
@@ -26,7 +39,10 @@ CommunityException _toCommunityError(Object e) {
     final data = e.response?.data;
     var message = 'Something went wrong. Please try again.';
     var words = const <String>[];
+    String? reason;
     if (data is Map) {
+      final r = data['reason'];
+      if (r is String) reason = r;
       final m = data['message'];
       if (m is String) message = m;
       if (m is List && m.isNotEmpty) message = m.join('\n');
@@ -36,7 +52,12 @@ CommunityException _toCommunityError(Object e) {
         e.type == DioExceptionType.connectionTimeout) {
       message = 'No connection. Check your internet and try again.';
     }
-    return CommunityException(message, blockedWords: words, status: e.response?.statusCode);
+    return CommunityException(
+      message,
+      blockedWords: words,
+      reason: reason,
+      status: e.response?.statusCode,
+    );
   }
   return CommunityException(e.toString());
 }

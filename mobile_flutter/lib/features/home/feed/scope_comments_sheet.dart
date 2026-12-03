@@ -5,6 +5,7 @@ import '../../../core/network/community_api.dart';
 import '../../../core/network/reports_api.dart' show ReportReason, ReportReasonValue;
 import '../../../core/theme/app_theme.dart';
 import '../../../widgets/app_widgets.dart';
+import 'contact_info.dart';
 import 'scope_composer.dart' show BlockedWordsBanner;
 import 'scope_post.dart';
 
@@ -40,12 +41,16 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
   bool _sending = false;
   String? _error;
   List<String> _serverFlagged = const [];
+  bool _serverContact = false;
   late int _count = widget.post.commentCount;
 
   @override
   void initState() {
     super.initState();
-    _input.addListener(() => setState(() => _serverFlagged = const []));
+    _input.addListener(() => setState(() {
+          _serverFlagged = const [];
+          _serverContact = false;
+        }));
     _load();
   }
 
@@ -95,6 +100,7 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
       setState(() {
         _sending = false;
         _serverFlagged = e.blockedWords;
+        _serverContact = e.isContact;
       });
       if (e.blockedWords.isEmpty) showAppSnackBar(context, e.message);
     }
@@ -122,9 +128,19 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
   Widget build(BuildContext context) {
     final inset = MediaQuery.of(context).viewInsets.bottom;
     final matcher = ref.watch(blockedWordsMatcherProvider).value;
-    final flagged = {...?matcher?.find(_input.text), ..._serverFlagged}.toList();
+    final flagged = {
+      ...?matcher?.find(_input.text),
+      if (!_serverContact) ..._serverFlagged,
+    }.toList();
+    final contacts = {
+      ...findContactInfo(_input.text),
+      if (_serverContact) ..._serverFlagged,
+    }.toList();
     final banned = ref.watch(communityBannedProvider).value ?? false;
-    final canSend = _input.text.trim().isNotEmpty && flagged.isEmpty && !_sending;
+    final canSend = _input.text.trim().isNotEmpty &&
+        flagged.isEmpty &&
+        contacts.isEmpty &&
+        !_sending;
 
     return PopScope(
       canPop: false,
@@ -206,6 +222,11 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                   child: BlockedWordsBanner(words: flagged),
+                ),
+              if (contacts.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: BlockedWordsBanner(words: contacts, contact: true),
                 ),
               const Divider(height: 1, color: AppColors.border),
               Padding(
