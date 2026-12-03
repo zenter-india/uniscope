@@ -683,7 +683,7 @@ export function MentorForm({ onExit }: { onExit: () => void }) {
               onToggle={(v) => set("gender", toggleInArray(form.gender ? [form.gender] : [], v, false)[0] ?? "")}
             />
           </Field>
-          <Field label="Referral code (optional)" hint="Were you invited by someone? Enter their code so they get their reward.">
+          <Field label="Referral code (optional)" hint="Were you invited by someone? Enter their code and you both get ₹50 once you are verified as a PG mentor.">
             <TextInput
               gold
               placeholder="M11260000001"
