@@ -21,6 +21,7 @@ import {
   DOCUMENT_TYPES,
   recentYears,
 } from "../lib/options";
+import { mergeSpecializations } from "../lib/specialization-names";
 import { fetchInvite, REFERRAL_CODE_PATTERN } from "../lib/referral";
 import { useMultiStep } from "../lib/useMultiStep";
 import { ALIAS_TAKEN_MESSAGE, useAliasCheck } from "../lib/useAliasCheck";
@@ -1003,9 +1004,9 @@ export function MentorForm({ onExit }: { onExit: () => void }) {
                         // specializations. Merging (not replacing) means the
                         // field never regresses to fewer options while the
                         // fetch is still in flight.
-                        Array.from(new Set([...MEDICAL_SPECIALIZATIONS, ...streamWideSpecializations])).sort()
+                        mergeSpecializations(MEDICAL_SPECIALIZATIONS as unknown as string[], streamWideSpecializations)
                       : SPECIALIZATION_SUGGESTION_STREAMS.has(form.stream) && form.specialization.trim()
-                        ? Array.from(new Set([...browseSpecializations, ...allSpecializationsForDegree])).sort()
+                        ? mergeSpecializations(browseSpecializations, allSpecializationsForDegree)
                         : browseSpecializations.length > 0
                           ? browseSpecializations
                           : allSpecializationsForDegree
