@@ -545,7 +545,7 @@ class _HowItWorks extends StatelessWidget {
       'Share your referral code with a PG mentor.',
       'Once the PG mentor joins with your referral code and gets verified with their profile.',
       inRupees
-          ? 'You and the mentor get $reward each.'
+          ? 'You and the mentor both get $reward each.'
           : 'You get $reward and the mentor gets $mentorBonus.',
     ];
     final rules = [
