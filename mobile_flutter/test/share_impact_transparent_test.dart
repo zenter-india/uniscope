@@ -567,7 +567,7 @@ void main() {
     });
 
     testWidgets(
-      'saves a 1080x1200 PNG that is see-through around the details',
+      'saves a 1080x1410 PNG that is see-through around the details',
       (tester) async {
         await _phone(tester);
         Uint8List? saved;
@@ -579,19 +579,38 @@ void main() {
         expect(png.sublist(0, 4), [0x89, 0x50, 0x4E, 0x47]);
         final picture = await _decode(tester, png);
         expect(picture.width, 1080);
-        expect(picture.height, 1200);
+        expect(picture.height, 1410);
         // Nothing behind the details: the corners and the middle gaps are
         // see-through (the chequerboard is only in the preview).
         expect(picture.alphaAt(2, 2), 0);
-        expect(picture.alphaAt(1077, 1197), 0);
-        expect(picture.alphaAt(540, 540), 0);
+        expect(picture.alphaAt(1077, 1407), 0);
+        // Right of the logo, above the headline: nothing there.
+        expect(picture.alphaAt(1000, 250), 0);
         // The details are there, inside the picture and centred.
         final box = picture.visible!;
         expect(box.top, greaterThan(0));
-        expect(box.bottom, lessThan(1199));
+        expect(box.bottom, lessThan(1409));
         expect((box.left + box.right) / 2, closeTo(540, 40));
       },
     );
+
+    testWidgets('has the Signature design: logo, headline, numbers, referral', (
+      tester,
+    ) async {
+      await _phone(tester);
+      await tester.pumpWidget(_screen());
+      await tester.pumpAndSettle();
+      await _pickTransparent(tester);
+
+      expect(find.text('Your experience.'), findsOneWidget);
+      expect(find.text('Someone’s Future.'), findsOneWidget);
+      expect(find.text('Earned'), findsOneWidget);
+      expect(find.text('₹12,500'), findsOneWidget);
+      expect(find.text('Refer now &'), findsOneWidget);
+      expect(find.text('Unlock exclusive rewards'), findsOneWidget);
+      expect(find.text('My referral code'), findsOneWidget);
+      expect(find.text('UNS123'), findsWidgets);
+    });
 
     testWidgets('has white text by default, so it shows on black', (
       tester,
@@ -604,7 +623,7 @@ void main() {
 
       final picture = await _decode(tester, await _save(tester, () => saved));
       // The first number ("₹12,500") sits in this box.
-      final ink = picture.inkIn(60, 150, 520, 260);
+      final ink = picture.inkIn(80, 675, 560, 805);
       expect(ink.white, greaterThan(100));
       expect(ink.dark, 0);
     });
@@ -630,7 +649,7 @@ void main() {
         expect(find.textContaining('White typography'), findsNothing);
 
         final picture = await _decode(tester, await _save(tester, () => saved));
-        final ink = picture.inkIn(60, 150, 520, 260);
+        final ink = picture.inkIn(80, 675, 560, 805);
         expect(ink.white, greaterThan(100));
         expect(ink.dark, 0);
       },

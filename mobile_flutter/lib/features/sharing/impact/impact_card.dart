@@ -168,11 +168,13 @@ String formatRupeesIndian(num rupees) {
 const double _kW = 1080;
 const double _kH = 1920;
 
-// The Transparent card is a compact one of its own: 1080×1200, with the label
-// and value rows of its 2×2 numbers at these heights.
-const double _kTH = 1200;
-const List<double> _kTLabelY = [120, 380];
-const List<double> _kTValueY = [205, 465];
+// The Transparent card is a compact one of its own: 1080×1410, the Signature
+// design (logo, headline with its teal bar, the four numbers with their dividers,
+// "Refer now & Unlock exclusive rewards" and the code pill) without the empty
+// gap between the logo and the headline. Every position below is the Signature
+// one with the gap taken out; this is how far the lower block moved up.
+const double _kTH = 1410;
+const double _kTDy = -380;
 const _kNavy = Color(0xFF001A46);
 const _kTeal = Color(0xFF4C9E97);
 
@@ -401,7 +403,7 @@ class ImpactCard extends StatelessWidget {
   }
 
   /// The Transparent look: a card of just the details, with its own compact
-  /// layout on a 1080×1200 canvas. The preview draws it on a chequerboard; what
+  /// layout on a 1080×1410 canvas. The preview draws it on a chequerboard; what
   /// is saved or shared (the boundary around the details) has nothing behind it,
   /// so it can be added over any photo in Instagram and the like.
   Widget _transparentContent(double u) {
@@ -438,15 +440,20 @@ class ImpactCard extends StatelessWidget {
                 fontWeight: weight,
                 height: 1.1,
                 letterSpacing: letterSpacing * u,
-                shadows: look.textShadow == null
-                    ? null
-                    : [
-                        Shadow(
-                          color: look.textShadow!,
-                          blurRadius: 14 * u,
-                          offset: Offset(0, 3 * u),
-                        ),
-                      ],
+                // A wide soft shadow and a tight one, so the thin white text
+                // still reads on a bright photo.
+                shadows: [
+                  Shadow(
+                    color: const Color(0x8C000000),
+                    blurRadius: 16 * u,
+                    offset: Offset(0, 3 * u),
+                  ),
+                  Shadow(
+                    color: const Color(0x59000000),
+                    blurRadius: 4 * u,
+                    offset: Offset(0, 1 * u),
+                  ),
+                ],
               ),
             ),
           ),
@@ -454,44 +461,159 @@ class ImpactCard extends StatelessWidget {
       );
     }
 
+    // y on the Signature canvas -> y on this one (the lower block moves up).
+    double y(double v) => v + _kTDy;
+    const left = Alignment.centerLeft;
+    // Dividers a little stronger than on a photo card, to show on bright photos.
+    const rule = Color(0xA6FFFFFF);
+
     final details = <Widget>[
-      // 2×2 numbers, each column centred.
+      // Logo on its white tile (so it shows on any photo), with the teal bar
+      // under it.
+      Positioned(
+        left: 80 * u,
+        top: 56 * u,
+        width: 300 * u,
+        height: 262 * u,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(24 * u),
+          ),
+          child: Center(
+            child: Image.asset(
+              'assets/logo/uniscope_logo_tight.png',
+              width: 250 * u,
+              height: 185 * u,
+            ),
+          ),
+        ),
+      ),
+      Positioned(
+        left: 80 * u,
+        top: 340 * u,
+        width: 72 * u,
+        height: 8 * u,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: look.bar,
+            borderRadius: BorderRadius.circular(4 * u),
+          ),
+        ),
+      ),
+
+      // Headline, with the teal bar beside it.
+      Positioned(
+        left: 80 * u,
+        top: y(787) * u,
+        width: 10 * u,
+        height: 175 * u,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: look.bar,
+            borderRadius: BorderRadius.circular(5 * u),
+          ),
+        ),
+      ),
+      text(
+        'Your experience.',
+        x: 122,
+        yCenter: y(835),
+        fontSize: 78,
+        color: look.headline,
+        weight: FontWeight.w800,
+        width: 880,
+        align: left,
+      ),
+      text(
+        'Someone’s Future.',
+        x: 122,
+        yCenter: y(920),
+        fontSize: 78,
+        color: look.headline,
+        weight: FontWeight.w800,
+        width: 880,
+        align: left,
+      ),
+
+      // The four numbers, two columns, with their dividers.
       for (var i = 0; i < 4; i++) ...[
         text(
           data.stats[i].label,
-          x: i.isEven ? 60 : 560,
-          yCenter: _kTLabelY[i ~/ 2],
+          x: i.isEven ? 80 : 603,
+          yCenter: y(i < 2 ? 1038 : 1253),
           fontSize: 44,
           color: look.label,
-          width: 460,
+          weight: FontWeight.w500,
+          width: i.isEven ? 470 : 397,
           boxHeight: 60,
+          align: left,
         ),
         text(
           data.stats[i].value,
-          x: i.isEven ? 60 : 560,
-          yCenter: _kTValueY[i ~/ 2],
+          x: i.isEven ? 80 : 603,
+          yCenter: y(i < 2 ? 1120 : 1335),
           fontSize: 104,
           color: look.value,
           weight: FontWeight.w800,
-          width: 460,
+          width: i.isEven ? 470 : 397,
           boxHeight: 130,
+          align: left,
         ),
       ],
+      for (final top in [1010.0, 1226.0])
+        Positioned(
+          left: 562 * u,
+          top: y(top) * u,
+          width: (2 * u).clamp(1, 3),
+          height: 162 * u,
+          child: const ColoredBox(color: rule),
+        ),
+      for (final top in [1199.0, 1414.0])
+        Positioned(
+          left: 80 * u,
+          top: y(top) * u,
+          width: 920 * u,
+          height: (2 * u).clamp(1, 4),
+          child: const ColoredBox(color: rule),
+        ),
 
-      // Rule above the referral block.
+      // "Refer now & Unlock exclusive rewards" with the slashes.
+      text(
+        'Refer now &',
+        x: 80,
+        yCenter: y(1490),
+        fontSize: 48,
+        color: look.referText,
+        weight: FontWeight.w700,
+        width: 700,
+        boxHeight: 64,
+        align: left,
+      ),
+      text(
+        'Unlock exclusive rewards',
+        x: 80,
+        yCenter: y(1548),
+        fontSize: 48,
+        color: look.referText,
+        weight: FontWeight.w700,
+        width: 800,
+        boxHeight: 64,
+        align: left,
+      ),
       Positioned(
-        left: 190 * u,
-        top: 590 * u,
-        width: 700 * u,
-        height: (2 * u).clamp(1, 4),
-        child: ColoredBox(color: look.rule),
+        left: 925 * u,
+        top: y(1465) * u,
+        width: 90 * u,
+        height: 52 * u,
+        child: CustomPaint(painter: _SlashPainter(look.slash, u)),
       ),
 
       // Referral pill: "My referral code" and the code.
       Positioned(
-        left: 140 * u,
-        top: 650 * u,
-        width: 800 * u,
+        left: 80 * u,
+        top: y(1613) * u,
+        width: 920 * u,
         height: 115 * u,
         child: DecoratedBox(
           decoration: BoxDecoration(
@@ -503,26 +625,26 @@ class ImpactCard extends StatelessWidget {
       ),
       text(
         'My referral code',
-        x: 178,
-        yCenter: 707,
+        x: 118,
+        yCenter: y(1670),
         fontSize: 34,
         color: look.referText,
         weight: FontWeight.w500,
-        width: 380,
+        width: 580,
         boxHeight: 50,
-        align: Alignment.centerLeft,
+        align: left,
       ),
       Positioned(
-        left: 578 * u,
-        top: 672 * u,
+        left: 720 * u,
+        top: y(1636) * u,
         width: (2 * u).clamp(1, 3),
         height: 70 * u,
         child: ColoredBox(color: look.pillDivider),
       ),
       Positioned(
-        left: 592 * u,
-        top: 661 * u,
-        width: 332 * u,
+        left: 734 * u,
+        top: y(1625) * u,
+        width: 254 * u,
         height: 93 * u,
         child: DecoratedBox(
           decoration: BoxDecoration(
@@ -545,27 +667,6 @@ class ImpactCard extends StatelessWidget {
                   ),
                 ),
               ),
-            ),
-          ),
-        ),
-      ),
-
-      // Logo on its white tile, centred at the bottom.
-      Positioned(
-        left: 390 * u,
-        top: 850 * u,
-        width: 300 * u,
-        height: 261 * u,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(24 * u),
-          ),
-          child: Center(
-            child: Image.asset(
-              'assets/logo/uniscope_logo_tight.png',
-              width: 253 * u,
-              height: 187 * u,
             ),
           ),
         ),
