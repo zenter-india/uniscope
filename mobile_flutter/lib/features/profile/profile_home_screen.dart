@@ -14,6 +14,7 @@ import '../../core/network/wishlist_api.dart';
 import '../../core/theme/app_theme.dart';
 import '../../state/auth_controller.dart';
 import '../../widgets/app_widgets.dart';
+import '../sharing/impact/share_impact_screen.dart';
 import '../universities/university_review_screen.dart'
     show CollegeReviewPromptBanner, openUniversityReview;
 
@@ -259,6 +260,16 @@ class ProfileHomeScreen extends ConsumerWidget {
                               icon: Icons.star_rounded,
                               label: 'Your Reviews',
                               onTap: () => context.push('/profile/reviews'),
+                            ),
+                          if (isMentor)
+                            _MenuRow(
+                              icon: Icons.ios_share_rounded,
+                              label: 'Share your impact',
+                              onTap: () => Navigator.of(context).push<void>(
+                                MaterialPageRoute(
+                                  builder: (_) => const ShareImpactScreen(),
+                                ),
+                              ),
                             ),
                           // Only a VERIFIED mentor has a real, id-checked
                           // universityId (see VerificationService.review's

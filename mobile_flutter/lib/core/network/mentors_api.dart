@@ -220,6 +220,9 @@ class MentorDashboardStats {
     required this.monthlyEarningsMinor,
     required this.totalSessionsCount,
     required this.totalMinutesConsulted,
+    this.totalEarningsMinor = 0,
+    this.studentsHelpedCount = 0,
+    this.chatsCount = 0,
     required this.rating,
     required this.reviewCount,
     required this.recentSessions,
@@ -232,6 +235,12 @@ class MentorDashboardStats {
   final int monthlyEarningsMinor;
   final int totalSessionsCount;
   final int totalMinutesConsulted;
+
+  /// Lifetime earnings, distinct students helped and chat conversations —
+  /// the "Share your impact" card numbers. 0 from an older backend.
+  final int totalEarningsMinor;
+  final int studentsHelpedCount;
+  final int chatsCount;
   final double? rating;
   final int reviewCount;
   final List<MentorDashboardRecentSession> recentSessions;
@@ -250,6 +259,9 @@ class MentorDashboardStats {
     monthlyEarningsMinor: (json['monthlyEarningsMinor'] as num).toInt(),
     totalSessionsCount: (json['totalSessionsCount'] as num).toInt(),
     totalMinutesConsulted: (json['totalMinutesConsulted'] as num).toInt(),
+    totalEarningsMinor: (json['totalEarningsMinor'] as num?)?.toInt() ?? 0,
+    studentsHelpedCount: (json['studentsHelpedCount'] as num?)?.toInt() ?? 0,
+    chatsCount: (json['chatsCount'] as num?)?.toInt() ?? 0,
     rating: (json['rating'] as num?)?.toDouble(),
     reviewCount: (json['reviewCount'] as num?)?.toInt() ?? 0,
     recentSessions: (json['recentSessions'] as List<dynamic>? ?? [])
