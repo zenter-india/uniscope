@@ -549,11 +549,11 @@ class _HowItWorks extends StatelessWidget {
           : 'You get $reward and the mentor gets $mentorBonus.',
     ];
     final rules = [
-      'Invites are for PG mentors only. Aspirants can’t join with a code.',
+      'Invites are for PG mentors only. Aspirants cannot join with a code.',
       'No reward is paid for a mentor who is not PG.',
       'The reward is paid once per mentor.',
       'Each mentor can use one code, added when signing up.',
-      "You can't use your own code, or the code of someone you invited.",
+      'You cannot use your own code, or the code of someone you invited.',
       'You only see the invited mentor’s alias, never their real name or number.',
     ];
     Widget line(String lead, String text) => Padding(
