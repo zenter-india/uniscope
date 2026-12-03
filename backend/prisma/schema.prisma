@@ -237,6 +237,7 @@ model User {
   communityComments     CommunityComment[]      @relation("CommunityCommentAuthor")
   communityReactions    CommunityPostReaction[]
   communitySavedPosts   CommunitySavedPost[]
+  communityPollVotes    CommunityPollVote[]     @relation("CommunityPollVoter")
   communityReports      CommunityReport[]       @relation("CommunityReportReporter")
   communityBan          CommunityBan?
 
@@ -966,6 +967,7 @@ enum CommunityPostType {
   ASK
   TIP
   STORY
+  POLL
 }
 
 /// VISIBLE shows in the feed; HIDDEN was taken down by an admin; DELETED was
@@ -1002,6 +1004,8 @@ model CommunityPost {
   align    String            @default("left") @db.VarChar(10)
   size     String            @default("M") @db.VarChar(2)
   bold     Boolean           @default(true)
+  /// POLL posts only: when voting closes.
+  pollEndsAt DateTime?       @map("poll_ends_at") @db.Timestamptz
   status   CommunityContentStatus @default(VISIBLE)
   editedAt DateTime?         @map("edited_at") @db.Timestamptz
   /// Admin who hid the post, and when (no FK: admins are users too, kept loose).
@@ -1015,16 +1019,53 @@ model CommunityPost {
   reactions CommunityPostReaction[]
   saves     CommunitySavedPost[]
   reports   CommunityReport[]
+  pollOptions CommunityPollOption[]
+  pollVotes   CommunityPollVote[]
 
   @@index([status, createdAt(sort: Desc)])
   @@index([authorId, createdAt(sort: Desc)])
   @@map("community_posts")
 }
 
+/// One choice of a POLL post (2 to 4 per poll, in `position` order).
+model CommunityPollOption {
+  id       String @id @default(uuid())
+  postId   String @map("post_id")
+  text     String @db.VarChar(40)
+  position Int    @db.SmallInt
+
+  post  CommunityPost       @relation(fields: [postId], references: [id])
+  votes CommunityPollVote[]
+
+  @@index([postId, position])
+  @@map("community_poll_options")
+}
+
+/// A person's vote in a poll: one per person per poll, changeable until the
+/// poll closes. Votes are anonymous in the app; only totals are shown.
+model CommunityPollVote {
+  postId    String   @map("post_id")
+  userId    String   @map("user_id")
+  optionId  String   @map("option_id")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  post   CommunityPost       @relation(fields: [postId], references: [id])
+  option CommunityPollOption @relation(fields: [optionId], references: [id])
+  user   User                @relation("CommunityPollVoter", fields: [userId], references: [id])
+
+  @@id([postId, userId])
+  @@index([optionId])
+  @@map("community_poll_votes")
+}
+
 model CommunityComment {
   id        String                 @id @default(uuid())
   postId    String                 @map("post_id")
   authorId  String                 @map("author_id")
+  /// Set when this is a reply. Replies are one level deep: a reply to a
+  /// reply is stored under the same top-level comment.
+  parentId  String?                @map("parent_id")
   text      String                 @db.VarChar(500)
   status    CommunityContentStatus @default(VISIBLE)
   hiddenBy  String?                @map("hidden_by")
@@ -1032,10 +1073,13 @@ model CommunityComment {
   createdAt DateTime               @default(now()) @map("created_at") @db.Timestamptz
   updatedAt DateTime               @updatedAt @map("updated_at") @db.Timestamptz
 
-  post    CommunityPost     @relation(fields: [postId], references: [id])
-  author  User              @relation("CommunityCommentAuthor", fields: [authorId], references: [id])
+  post    CommunityPost      @relation(fields: [postId], references: [id])
+  author  User               @relation("CommunityCommentAuthor", fields: [authorId], references: [id])
+  parent  CommunityComment?  @relation("CommunityCommentReplies", fields: [parentId], references: [id])
+  replies CommunityComment[] @relation("CommunityCommentReplies")
   reports CommunityReport[]
 
+  @@index([parentId])
   @@index([postId, createdAt])
   @@index([authorId, createdAt(sort: Desc)])
   @@map("community_comments")
@@ -1095,6 +1139,26 @@ model CommunityReport {
   @@index([commentId])
   @@index([reporterId])
   @@map("community_reports")
+}
+
+enum CommunityWordKind {
+  /// An extra word to block, on top of the built-in list.
+  BLOCK
+  /// A word that is NOT blocked even if the built-in list has it (for
+  /// false positives).
+  ALLOW
+}
+
+/// Admin-editable additions to the abusive-word list (the built-in list lives
+/// in backend/src/modules/community/moderation/blocked-words.ts).
+model CommunityWordRule {
+  word      String            @id @db.VarChar(40)
+  kind      CommunityWordKind
+  createdBy String?           @map("created_by")
+  createdAt DateTime          @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([kind])
+  @@map("community_word_rules")
 }
 
 /// A user blocked from posting and commenting by an admin. They can still

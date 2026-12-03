@@ -148,6 +148,31 @@ class CommunityFeedController extends Notifier<CommunityFeedState> {
     }
   }
 
+  /// Votes (or changes the vote) in a poll. The new tally shows at once and is
+  /// undone if the server says no. Returns an error message, or null.
+  Future<String?> votePoll(ScopePost p, String optionId) async {
+    final poll = p.poll;
+    if (poll == null || poll.closed || poll.myVote == optionId) return null;
+    _replace(p.copyWith(poll: poll.withVote(optionId)));
+    try {
+      final res = await _api.vote(p.id, optionId);
+      final current = state.posts.where((x) => x.id == p.id).firstOrNull;
+      if (current != null) _replace(current.copyWith(poll: res));
+      return null;
+    } on CommunityException catch (e) {
+      // Ended while the screen was open, or removed: show the server's truth.
+      if (e.status == 409 || e.status == 404) {
+        await refresh();
+      } else {
+        _replace(p);
+      }
+      return e.message;
+    } catch (e) {
+      _replace(p);
+      return e.toString();
+    }
+  }
+
   Future<String?> toggleSave(ScopePost p) async {
     final saved = !p.saved;
     if (!saved && filter == FeedFilter.saved) {

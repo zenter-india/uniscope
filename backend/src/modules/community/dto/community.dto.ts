@@ -1,4 +1,7 @@
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
   IsBoolean,
   IsIn,
   IsInt,
@@ -27,6 +30,13 @@ export const MAX_THEME = 6;
 export const MAX_POST_CHARS = 280;
 export const MAX_COMMENT_CHARS = 500;
 
+/** Polls: 2 to 4 options of up to 40 characters, open for 1, 3 or 7 days. */
+export const POLL_MIN_OPTIONS = 2;
+export const POLL_MAX_OPTIONS = 4;
+export const POLL_OPTION_MAX_CHARS = 40;
+export const POLL_DAYS = [1, 3, 7];
+export const POLL_DEFAULT_DAYS = 7;
+
 export class CreateCommunityPostDto {
   @IsIn(POST_TYPES)
   type!: CommunityPostType;
@@ -53,6 +63,21 @@ export class CreateCommunityPostDto {
   @IsOptional()
   @IsBoolean()
   bold?: boolean;
+
+  /** POLL posts only: the choices (2 to 4). */
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(POLL_MIN_OPTIONS)
+  @ArrayMaxSize(POLL_MAX_OPTIONS)
+  @IsString({ each: true })
+  @Length(1, POLL_OPTION_MAX_CHARS, { each: true })
+  options?: string[];
+
+  /** POLL posts only: days until voting closes (1, 3 or 7; default 7). */
+  @IsOptional()
+  @IsInt()
+  @IsIn(POLL_DAYS)
+  pollDays?: number;
 }
 
 export class UpdateCommunityPostDto {
@@ -82,6 +107,20 @@ export class UpdateCommunityPostDto {
   @IsOptional()
   @IsBoolean()
   bold?: boolean;
+
+  /** POLL posts only, and only while nobody has voted yet. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(POLL_MIN_OPTIONS)
+  @ArrayMaxSize(POLL_MAX_OPTIONS)
+  @IsString({ each: true })
+  @Length(1, POLL_OPTION_MAX_CHARS, { each: true })
+  options?: string[];
+}
+
+export class VoteCommunityPollDto {
+  @IsUUID()
+  optionId!: string;
 }
 
 export class SetReactionDto {

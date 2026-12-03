@@ -77,6 +77,25 @@ export function PostCard({ post }: { post: CommunityPostData }) {
         {plainText(post.text)}
       </p>
 
+      {post.poll && (
+        <div className="mt-2 rounded-lg bg-zinc-50 p-3 text-sm dark:bg-zinc-800/60">
+          <ul className="space-y-1">
+            {post.poll.options.map((o) => (
+              <li key={o.text} className="flex justify-between gap-3 text-zinc-800 dark:text-zinc-200">
+                <span>{o.text}</span>
+                <span className="text-zinc-500">
+                  {o.votes} vote{o.votes === 1 ? '' : 's'}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-xs text-zinc-500">
+            {new Date(post.poll.endsAt) > new Date() ? 'Open until ' : 'Ended '}
+            {formatWhen(post.poll.endsAt)}
+          </p>
+        </div>
+      )}
+
       <p className="mt-2 text-xs text-zinc-500">
         {post.author.displayName}
         {post.author.uniqueId ? ` (${post.author.uniqueId})` : ''} · {post.author.role.toLowerCase()}

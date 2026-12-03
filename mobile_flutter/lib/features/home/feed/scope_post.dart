@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 /// (/community), checked for abusive words before they are saved.
 
 /// What kind of post it is. Shown as a small chip on the card.
-enum PostType { insight, ask, tip, story }
+enum PostType { insight, ask, tip, story, poll }
 
 extension PostTypeX on PostType {
   String get label => switch (this) {
@@ -13,6 +13,7 @@ extension PostTypeX on PostType {
         PostType.ask => 'Ask',
         PostType.tip => 'Tip',
         PostType.story => 'Story',
+        PostType.poll => 'Poll',
       };
 
   String get wire => name.toUpperCase();
@@ -22,6 +23,7 @@ extension PostTypeX on PostType {
         PostType.ask => Icons.help_rounded,
         PostType.tip => Icons.bolt_rounded,
         PostType.story => Icons.auto_stories_rounded,
+        PostType.poll => Icons.poll_rounded,
       };
 
   String get hint => switch (this) {
@@ -29,7 +31,89 @@ extension PostTypeX on PostType {
         PostType.ask => 'What do you want to ask the community?',
         PostType.tip => 'Give a short tip that would have helped you earlier...',
         PostType.story => 'Tell your journey in a few lines...',
+        PostType.poll => 'Ask a question people can vote on...',
       };
+}
+
+/// Polls: 2 to 4 options of up to 40 characters, open for 1, 3 or 7 days.
+const kPollMinOptions = 2;
+const kPollMaxOptions = 4;
+const kPollOptionMaxChars = 40;
+const kPollDays = [1, 3, 7];
+const kPollDefaultDays = 7;
+
+class PollOption {
+  const PollOption({required this.id, required this.text, required this.votes});
+  final String id;
+  final String text;
+  final int votes;
+
+  factory PollOption.fromJson(Map<String, dynamic> j) => PollOption(
+        id: j['id'] as String,
+        text: j['text'] as String? ?? '',
+        votes: (j['votes'] as num?)?.toInt() ?? 0,
+      );
+}
+
+/// The poll on a POLL post: options with their vote counts, which one the
+/// viewer picked, and when voting closes. Votes are anonymous.
+class ScopePoll {
+  const ScopePoll({
+    required this.options,
+    required this.totalVotes,
+    required this.endsAt,
+    required this.closed,
+    this.myVote,
+  });
+
+  final List<PollOption> options;
+  final int totalVotes;
+  final String? myVote;
+  final DateTime endsAt;
+  final bool closed;
+
+  bool get voted => myVote != null;
+
+  factory ScopePoll.fromJson(Map<String, dynamic> j) => ScopePoll(
+        options: (j['options'] as List)
+            .map((o) => PollOption.fromJson(o as Map<String, dynamic>))
+            .toList(),
+        totalVotes: (j['totalVotes'] as num?)?.toInt() ?? 0,
+        myVote: j['myVote'] as String?,
+        endsAt: DateTime.parse(j['endsAt'] as String).toLocal(),
+        closed: j['closed'] as bool? ?? false,
+      );
+
+  /// This poll with the viewer's vote moved to [optionId] (shown at once while
+  /// the server confirms).
+  ScopePoll withVote(String optionId) {
+    if (myVote == optionId) return this;
+    return ScopePoll(
+      options: [
+        for (final o in options)
+          PollOption(
+            id: o.id,
+            text: o.text,
+            votes: o.votes + (o.id == optionId ? 1 : 0) - (o.id == myVote ? 1 : 0),
+          ),
+      ],
+      totalVotes: totalVotes + (myVote == null ? 1 : 0),
+      myVote: optionId,
+      endsAt: endsAt,
+      closed: closed,
+    );
+  }
+
+  /// "3 days left", "5h left", "Ended".
+  String get timeLeft {
+    if (closed) return 'Ended';
+    final d = endsAt.difference(DateTime.now());
+    // Rounded, so a poll set for 3 days reads "3d left" and not "2d left".
+    if (d.inHours >= 36) return '${(d.inHours / 24).round()}d left';
+    if (d.inHours >= 1) return '${d.inHours}h left';
+    final m = d.inMinutes < 1 ? 1 : d.inMinutes;
+    return '${m}m left';
+  }
 }
 
 PostType postTypeFromWire(String? s) => PostType.values.firstWhere(
@@ -200,6 +284,7 @@ class ScopePost {
     this.myReaction,
     this.saved = false,
     this.mine = false,
+    this.poll,
   });
 
   final String id;
@@ -219,6 +304,9 @@ class ScopePost {
   final Reaction? myReaction;
   final bool saved;
   final bool mine;
+
+  /// Set on poll posts.
+  final ScopePoll? poll;
 
   int count(Reaction r) => counts[r] ?? 0;
 
@@ -242,6 +330,9 @@ class ScopePost {
         myReaction: reactionFromWire(j['myReaction'] as String?),
         saved: j['saved'] as bool? ?? false,
         mine: j['mine'] as bool? ?? false,
+        poll: j['poll'] is Map<String, dynamic>
+            ? ScopePoll.fromJson(j['poll'] as Map<String, dynamic>)
+            : null,
       );
 
   ScopePost copyWith({
@@ -250,6 +341,7 @@ class ScopePost {
     bool clearReaction = false,
     bool? saved,
     int? commentCount,
+    ScopePoll? poll,
   }) =>
       ScopePost(
         id: id,
@@ -267,6 +359,7 @@ class ScopePost {
         myReaction: clearReaction ? null : (myReaction ?? this.myReaction),
         saved: saved ?? this.saved,
         mine: mine,
+        poll: poll ?? this.poll,
       );
 }
 

@@ -24,6 +24,7 @@ import {
   SetReactionDto,
   SetSavedDto,
   UpdateCommunityPostDto,
+  VoteCommunityPollDto,
 } from './dto/community.dto.js';
 
 /** The Home community feed for signed-in aspirants and mentors (UNI-41).
@@ -92,6 +93,16 @@ export class CommunityController {
     @Body() dto: SetReactionDto,
   ) {
     return this.service.setReaction(user.sub, id, dto.reaction ?? null);
+  }
+
+  /** Vote in a poll, or change the vote while the poll is open. */
+  @Put('posts/:id/vote')
+  vote(
+    @CurrentUser() user: JwtPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: VoteCommunityPollDto,
+  ) {
+    return this.service.votePoll(user.sub, id, dto.optionId);
   }
 
   @Put('posts/:id/save')

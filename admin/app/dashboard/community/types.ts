@@ -20,7 +20,8 @@ export interface CommunityReportData {
   reporter: CommunityPerson;
   postId: string | null;
   commentId: string | null;
-  target: { text: string; status: string; author: CommunityPerson } | null;
+  /** `options` lists a reported poll's choices (empty for other posts and comments). */
+  target: { text: string; options?: string[]; status: string; author: CommunityPerson } | null;
 }
 
 export interface CommunityPostData {
@@ -35,6 +36,8 @@ export interface CommunityPostData {
   commentCount: number;
   reactionCount: number;
   openReports: number;
+  /** Set on poll posts: when voting closes and each option's vote count. */
+  poll: { endsAt: string; options: { text: string; votes: number }[] } | null;
 }
 
 export interface CommunityCommentData {

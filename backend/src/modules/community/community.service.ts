@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   HttpException,
   HttpStatus,
@@ -23,6 +24,10 @@ import {
   CreateCommunityPostDto,
   CreateCommunityReportDto,
   MAX_POST_CHARS,
+  POLL_DEFAULT_DAYS,
+  POLL_MAX_OPTIONS,
+  POLL_MIN_OPTIONS,
+  POLL_OPTION_MAX_CHARS,
   ResolveCommunityReportDto,
   UpdateCommunityPostDto,
 } from './dto/community.dto.js';
@@ -66,6 +71,15 @@ export interface CommunityAuthor {
   isVerified: boolean;
 }
 
+export interface CommunityPollResponse {
+  options: { id: string; text: string; votes: number }[];
+  totalVotes: number;
+  /** The option the viewer voted for, if any. */
+  myVote: string | null;
+  endsAt: string;
+  closed: boolean;
+}
+
 export interface CommunityPostResponse {
   id: string;
   type: CommunityPostType;
@@ -82,6 +96,8 @@ export interface CommunityPostResponse {
   myReaction: CommunityReaction | null;
   saved: boolean;
   mine: boolean;
+  /** Set on POLL posts. */
+  poll: CommunityPollResponse | null;
 }
 
 export interface CommunityCommentResponse {
@@ -271,6 +287,7 @@ export class CommunityService {
     const comments = new Map(commentCounts.map((c) => [c.postId, c._count._all]));
     const myReaction = new Map(mine.map((m) => [m.postId, m.reaction]));
     const saved = new Set(saves.map((s) => s.postId));
+    const polls = await this.loadPolls(rows, viewerId);
 
     return rows.map((r) => ({
       id: r.id,
@@ -288,7 +305,75 @@ export class CommunityService {
       myReaction: myReaction.get(r.id) ?? null,
       saved: saved.has(r.id),
       mine: r.authorId === viewerId,
+      poll: polls.get(r.id) ?? null,
     }));
+  }
+
+  /** Options, totals and the viewer's vote for the poll posts among [rows]. */
+  private async loadPolls(
+    rows: { id: string; type: CommunityPostType; pollEndsAt: Date | null; createdAt: Date }[],
+    viewerId: string,
+  ): Promise<Map<string, CommunityPollResponse>> {
+    const out = new Map<string, CommunityPollResponse>();
+    const pollRows = rows.filter((r) => r.type === CommunityPostType.POLL);
+    if (pollRows.length === 0) return out;
+    const ids = pollRows.map((r) => r.id);
+    const [options, tallies, mine] = await Promise.all([
+      this.prisma.communityPollOption.findMany({
+        where: { postId: { in: ids } },
+        orderBy: [{ postId: 'asc' }, { position: 'asc' }],
+        select: { id: true, postId: true, text: true },
+      }),
+      this.prisma.communityPollVote.groupBy({
+        by: ['optionId'],
+        where: { postId: { in: ids } },
+        _count: { _all: true },
+      }),
+      this.prisma.communityPollVote.findMany({
+        where: { postId: { in: ids }, userId: viewerId },
+        select: { postId: true, optionId: true },
+      }),
+    ]);
+    const votesByOption = new Map(tallies.map((t) => [t.optionId, t._count._all]));
+    const myVote = new Map(mine.map((m) => [m.postId, m.optionId]));
+    const now = Date.now();
+    for (const r of pollRows) {
+      const opts = options
+        .filter((o) => o.postId === r.id)
+        .map((o) => ({ id: o.id, text: o.text, votes: votesByOption.get(o.id) ?? 0 }));
+      const endsAt = r.pollEndsAt ?? r.createdAt;
+      out.set(r.id, {
+        options: opts,
+        totalVotes: opts.reduce((n, o) => n + o.votes, 0),
+        myVote: myVote.get(r.id) ?? null,
+        endsAt: endsAt.toISOString(),
+        closed: endsAt.getTime() <= now,
+      });
+    }
+    return out;
+  }
+
+  /** Trims, checks and returns a poll's options (2 to 4, all different, clean). */
+  private checkPollOptions(raw: string[] | undefined): string[] {
+    const options = (raw ?? []).map((o) => o.replace(/\s+/g, ' ').trim());
+    if (options.length < POLL_MIN_OPTIONS || options.length > POLL_MAX_OPTIONS) {
+      throw new BadRequestException(
+        `A poll needs ${POLL_MIN_OPTIONS} to ${POLL_MAX_OPTIONS} options.`,
+      );
+    }
+    for (const o of options) {
+      if (!o) throw new BadRequestException('Fill in every option, or remove the empty one.');
+      if (o.length > POLL_OPTION_MAX_CHARS) {
+        throw new BadRequestException(
+          `Keep each option under ${POLL_OPTION_MAX_CHARS} characters.`,
+        );
+      }
+    }
+    if (new Set(options.map((o) => o.toLowerCase())).size !== options.length) {
+      throw new BadRequestException('Each option must be different.');
+    }
+    for (const o of options) this.rejectAbuse(o);
+    return options;
   }
 
   private async findVisiblePost(id: string) {
@@ -341,6 +426,11 @@ export class CommunityService {
   async createPost(userId: string, dto: CreateCommunityPostDto): Promise<CommunityPostResponse> {
     await this.assertCanWrite(userId);
     const text = this.checkPostText(dto.text);
+    const isPoll = dto.type === CommunityPostType.POLL;
+    if (!isPoll && (dto.options || dto.pollDays !== undefined)) {
+      throw new BadRequestException('Only polls have options.');
+    }
+    const options = isPoll ? this.checkPollOptions(dto.options) : [];
     await this.assertUnderLimit('post', userId);
     const row = await this.prisma.communityPost.create({
       data: {
@@ -351,6 +441,12 @@ export class CommunityService {
         align: dto.align ?? 'left',
         size: dto.size ?? 'M',
         bold: dto.bold ?? true,
+        ...(isPoll && {
+          pollEndsAt: new Date(
+            Date.now() + (dto.pollDays ?? POLL_DEFAULT_DAYS) * 24 * 60 * 60 * 1000,
+          ),
+          pollOptions: { create: options.map((o, position) => ({ text: o, position })) },
+        }),
       },
       include: { author: { select: AUTHOR_SELECT } },
     });
@@ -367,6 +463,32 @@ export class CommunityService {
     if (post.authorId !== userId) throw new ForbiddenException('You can only edit your own posts.');
     await this.assertCanWrite(userId);
     const text = dto.text !== undefined ? this.checkPostText(dto.text) : undefined;
+
+    const isPoll = post.type === CommunityPostType.POLL;
+    if (dto.type && (dto.type === CommunityPostType.POLL) !== isPoll) {
+      throw new BadRequestException(
+        "A poll can't be turned into another kind of post, or the other way round.",
+      );
+    }
+    let newOptions: string[] | undefined;
+    if (dto.options) {
+      if (!isPoll) throw new BadRequestException('Only polls have options.');
+      newOptions = this.checkPollOptions(dto.options);
+      const votes = await this.prisma.communityPollVote.count({ where: { postId: id } });
+      if (votes > 0) {
+        throw new ConflictException("The options can't change once people have voted.");
+      }
+    }
+
+    if (newOptions) {
+      const opts = newOptions;
+      await this.prisma.$transaction([
+        this.prisma.communityPollOption.deleteMany({ where: { postId: id } }),
+        this.prisma.communityPollOption.createMany({
+          data: opts.map((o, position) => ({ postId: id, text: o, position })),
+        }),
+      ]);
+    }
     const row = await this.prisma.communityPost.update({
       where: { id },
       data: {
@@ -417,6 +539,33 @@ export class CommunityService {
     const counts = emptyCounts();
     for (const g of grouped) counts[g.reaction] = g._count._all;
     return { counts, myReaction: reaction };
+  }
+
+  /** Casts or changes the viewer's vote. Allowed until the poll closes. */
+  async votePoll(
+    userId: string,
+    postId: string,
+    optionId: string,
+  ): Promise<{ poll: CommunityPollResponse }> {
+    const post = await this.findVisiblePost(postId);
+    if (post.type !== CommunityPostType.POLL) {
+      throw new BadRequestException('This post has no poll.');
+    }
+    if (post.pollEndsAt && post.pollEndsAt.getTime() <= Date.now()) {
+      throw new ConflictException('This poll has ended.');
+    }
+    const option = await this.prisma.communityPollOption.findFirst({
+      where: { id: optionId, postId },
+      select: { id: true },
+    });
+    if (!option) throw new BadRequestException("That option isn't part of this poll.");
+    await this.prisma.communityPollVote.upsert({
+      where: { postId_userId: { postId, userId } },
+      create: { postId, userId, optionId },
+      update: { optionId },
+    });
+    const polls = await this.loadPolls([post], userId);
+    return { poll: polls.get(postId)! };
   }
 
   async setSaved(userId: string, postId: string, saved: boolean): Promise<{ saved: boolean }> {
@@ -575,6 +724,10 @@ export class CommunityService {
       include: {
         author: { select: { id: true, displayName: true, uniqueId: true, role: true } },
         _count: { select: { comments: true, reactions: true } },
+        pollOptions: {
+          orderBy: { position: 'asc' },
+          select: { text: true, _count: { select: { votes: true } } },
+        },
       },
       ...(q.cursor && { cursor: { id: q.cursor }, skip: 1 }),
     });
@@ -607,6 +760,13 @@ export class CommunityService {
         commentCount: p._count.comments,
         reactionCount: p._count.reactions,
         openReports: openByPost.get(p.id) ?? 0,
+        poll:
+          p.type === CommunityPostType.POLL
+            ? {
+                endsAt: (p.pollEndsAt ?? p.createdAt).toISOString(),
+                options: p.pollOptions.map((o) => ({ text: o.text, votes: o._count.votes })),
+              }
+            : null,
       })),
       nextCursor: hasMore ? page[page.length - 1].id : null,
     };
@@ -675,6 +835,7 @@ export class CommunityService {
             text: true,
             status: true,
             author: { select: { id: true, displayName: true, uniqueId: true, role: true } },
+            pollOptions: { orderBy: { position: 'asc' }, select: { text: true } },
           },
         },
         comment: {
@@ -704,6 +865,7 @@ export class CommunityService {
     return {
       data: page.map((r) => {
         const target = r.comment ?? r.post;
+        const options = !r.comment && r.post ? r.post.pollOptions.map((o) => o.text) : [];
         return {
           id: r.id,
           kind: r.commentId ? ('COMMENT' as const) : ('POST' as const),
@@ -719,6 +881,7 @@ export class CommunityService {
           target: target
             ? {
                 text: target.text,
+                options,
                 status: target.status,
                 author: {
                   ...this.adminAuthor(target.author),

@@ -41,6 +41,13 @@ export function ReportCard({ report }: { report: CommunityReportData }) {
       {report.target ? (
         <blockquote className="mt-3 whitespace-pre-wrap rounded-lg bg-zinc-50 p-3 text-sm text-zinc-800 dark:bg-zinc-800/60 dark:text-zinc-200">
           {plainText(report.target.text)}
+          {!!report.target.options?.length && (
+            <ul className="mt-2 list-disc pl-5 text-zinc-600 dark:text-zinc-400">
+              {report.target.options.map((o) => (
+                <li key={o}>{o}</li>
+              ))}
+            </ul>
+          )}
         </blockquote>
       ) : (
         <p className="mt-3 text-sm text-zinc-500">The reported content no longer exists.</p>

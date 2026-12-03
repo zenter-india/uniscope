@@ -58,8 +58,13 @@ class _CommunityPostListState extends ConsumerState<CommunityPostList> {
   }
 
   void _share(ScopePost p) {
+    final options = p.poll == null
+        ? ''
+        : '\n\n${[for (final o in p.poll!.options) '- ${o.text}'].join('\n')}';
     Clipboard.setData(
-      ClipboardData(text: '${plainPostText(p.text)}\n\n- ${p.author.displayName} on Uniscope'),
+      ClipboardData(
+        text: '${plainPostText(p.text)}$options\n\n- ${p.author.displayName} on Uniscope',
+      ),
     );
     showAppSnackBar(context, 'Copied. Paste it anywhere to share.');
   }
@@ -71,6 +76,11 @@ class _CommunityPostListState extends ConsumerState<CommunityPostList> {
 
   Future<void> _spark(ScopePost p) async {
     final err = await _list.toggleSpark(p);
+    if (err != null && mounted) showAppSnackBar(context, err);
+  }
+
+  Future<void> _vote(ScopePost p, String optionId) async {
+    final err = await _list.votePoll(p, optionId);
     if (err != null && mounted) showAppSnackBar(context, err);
   }
 
@@ -117,6 +127,7 @@ class _CommunityPostListState extends ConsumerState<CommunityPostList> {
               onSave: () => _save(p),
               onShare: () => _share(p),
               onComments: () => _comments(p),
+              onVote: p.poll == null ? null : (optionId) => _vote(p, optionId),
               onEdit: p.mine ? () => _edit(p) : null,
               onDelete: p.mine ? () => _delete(p) : null,
               onReport: p.mine ? null : () => showCommunityReportSheet(context, postId: p.id),

@@ -205,6 +205,7 @@ class ScopePostCard extends StatelessWidget {
     required this.onSave,
     required this.onShare,
     required this.onComments,
+    this.onVote,
     this.onEdit,
     this.onDelete,
     this.onReport,
@@ -215,6 +216,9 @@ class ScopePostCard extends StatelessWidget {
   final VoidCallback onSave;
   final VoidCallback onShare;
   final VoidCallback onComments;
+
+  /// Called with the option id when the viewer taps a poll option.
+  final void Function(String optionId)? onVote;
   final VoidCallback? onEdit;
   final VoidCallback? onDelete;
   final VoidCallback? onReport;
@@ -318,11 +322,25 @@ class ScopePostCard extends StatelessWidget {
             theme: theme,
             type: post.type,
             author: a.displayName,
-            body: Text.rich(
-              TextSpan(
-                children: scopeSpans(post.text, scopeTextStyle(theme, post.size, post.bold), theme),
-              ),
-              textAlign: post.align,
+            body: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text.rich(
+                  TextSpan(
+                    children:
+                        scopeSpans(post.text, scopeTextStyle(theme, post.size, post.bold), theme),
+                  ),
+                  textAlign: post.align,
+                ),
+                if (post.poll != null) ...[
+                  const SizedBox(height: 16),
+                  PollView(
+                    poll: post.poll!,
+                    theme: theme,
+                    onVote: onVote,
+                  ),
+                ],
+              ],
             ),
           ),
           const SizedBox(height: 8),
@@ -372,6 +390,194 @@ class ScopePostCard extends StatelessWidget {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// The options of a poll, drawn on the post's own theme. Before the viewer
+/// votes the options are plain buttons; after voting (or once the poll has
+/// ended) each shows its share as a bar, with the viewer's pick ticked.
+/// Anyone can peek at the results without voting. Votes are anonymous.
+class PollView extends StatefulWidget {
+  const PollView({super.key, required this.poll, required this.theme, this.onVote});
+
+  final ScopePoll poll;
+  final ScopeTheme theme;
+  final void Function(String optionId)? onVote;
+
+  @override
+  State<PollView> createState() => _PollViewState();
+}
+
+class _PollViewState extends State<PollView> {
+  bool _peek = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final poll = widget.poll;
+    final ink = widget.theme.ink;
+    final showResults = poll.voted || poll.closed || _peek;
+    final total = poll.totalVotes;
+    final lead = poll.options.fold<int>(0, (m, o) => o.votes > m ? o.votes : m);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final o in poll.options)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: _PollOptionRow(
+              text: o.text,
+              ink: ink,
+              mine: poll.myVote == o.id,
+              leading: showResults && lead > 0 && o.votes == lead,
+              fraction: showResults && total > 0 ? o.votes / total : 0,
+              percent: showResults ? (total == 0 ? 0 : (o.votes * 100 / total).round()) : null,
+              enabled: !poll.closed && widget.onVote != null,
+              onTap: () => widget.onVote?.call(o.id),
+            ),
+          ),
+        const SizedBox(height: 2),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                [
+                  total == 1 ? '1 vote' : '$total votes',
+                  poll.timeLeft,
+                  if (!poll.closed && !poll.voted) 'tap to vote',
+                  if (!poll.closed && poll.voted) 'you can change your vote',
+                ].join('  ·  '),
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: ink.withValues(alpha: 0.7),
+                ),
+              ),
+            ),
+            if (!showResults)
+              GestureDetector(
+                onTap: () => setState(() => _peek = true),
+                child: Text(
+                  'Show results',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: ink,
+                    decoration: TextDecoration.underline,
+                    decorationColor: ink.withValues(alpha: 0.5),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _PollOptionRow extends StatelessWidget {
+  const _PollOptionRow({
+    required this.text,
+    required this.ink,
+    required this.mine,
+    required this.leading,
+    required this.fraction,
+    required this.percent,
+    required this.enabled,
+    required this.onTap,
+  });
+
+  final String text;
+  final Color ink;
+  final bool mine;
+
+  /// The option with the most votes (shown bolder).
+  final bool leading;
+  final double fraction;
+
+  /// Null while results are hidden.
+  final int? percent;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(14);
+    return Semantics(
+      button: enabled,
+      selected: mine,
+      label: percent == null ? text : '$text, $percent percent',
+      child: InkWell(
+        borderRadius: radius,
+        onTap: enabled ? onTap : null,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 46),
+          decoration: BoxDecoration(
+            color: ink.withValues(alpha: 0.10),
+            borderRadius: radius,
+            border: Border.all(
+              color: ink.withValues(alpha: mine ? 0.9 : 0.25),
+              width: mine ? 2 : 1,
+            ),
+          ),
+          child: ClipRRect(
+            borderRadius: radius,
+            child: Stack(
+              alignment: Alignment.centerLeft,
+              children: [
+                if (percent != null)
+                  Positioned.fill(
+                    child: LayoutBuilder(
+                      builder: (_, c) => Align(
+                        alignment: Alignment.centerLeft,
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 350),
+                          curve: Curves.easeOutCubic,
+                          width: c.maxWidth * fraction,
+                          color: ink.withValues(alpha: leading ? 0.28 : 0.16),
+                        ),
+                      ),
+                    ),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                  child: Row(
+                    children: [
+                      if (mine) ...[
+                        Icon(Icons.check_circle_rounded, size: 18, color: ink),
+                        const SizedBox(width: 8),
+                      ],
+                      Expanded(
+                        child: Text(
+                          text,
+                          style: TextStyle(
+                            fontSize: 15,
+                            height: 1.2,
+                            fontWeight: (mine || leading) ? FontWeight.w800 : FontWeight.w600,
+                            color: ink,
+                          ),
+                        ),
+                      ),
+                      if (percent != null) ...[
+                        const SizedBox(width: 8),
+                        Text(
+                          '$percent%',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                            color: ink,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

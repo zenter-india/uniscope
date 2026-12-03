@@ -105,6 +105,8 @@ class CommunityApi {
     required TextAlign align,
     required PostSize size,
     required bool bold,
+    List<String>? options,
+    int? pollDays,
   }) =>
       {
         'type': type.wire,
@@ -113,8 +115,11 @@ class CommunityApi {
         'align': align == TextAlign.center ? 'center' : 'left',
         'size': size.label,
         'bold': bold,
+        'options': ?options,
+        'pollDays': ?pollDays,
       };
 
+  /// [options] and [pollDays] are for poll posts only.
   Future<ScopePost> create({
     required PostType type,
     required String text,
@@ -122,15 +127,27 @@ class CommunityApi {
     required TextAlign align,
     required PostSize size,
     required bool bold,
+    List<String>? options,
+    int? pollDays,
   }) =>
       _guard(() async {
         final res = await _dio.post<Map<String, dynamic>>(
           '/community/posts',
-          data: _postBody(type: type, text: text, theme: theme, align: align, size: size, bold: bold),
+          data: _postBody(
+            type: type,
+            text: text,
+            theme: theme,
+            align: align,
+            size: size,
+            bold: bold,
+            options: options,
+            pollDays: pollDays,
+          ),
         );
         return ScopePost.fromJson(res.data!);
       });
 
+  /// [options] can only be sent while nobody has voted yet.
   Future<ScopePost> update(
     String id, {
     required PostType type,
@@ -139,13 +156,31 @@ class CommunityApi {
     required TextAlign align,
     required PostSize size,
     required bool bold,
+    List<String>? options,
   }) =>
       _guard(() async {
         final res = await _dio.patch<Map<String, dynamic>>(
           '/community/posts/$id',
-          data: _postBody(type: type, text: text, theme: theme, align: align, size: size, bold: bold),
+          data: _postBody(
+            type: type,
+            text: text,
+            theme: theme,
+            align: align,
+            size: size,
+            bold: bold,
+            options: options,
+          ),
         );
         return ScopePost.fromJson(res.data!);
+      });
+
+  /// Votes in a poll, or changes the vote while it is open.
+  Future<ScopePoll> vote(String postId, String optionId) => _guard(() async {
+        final res = await _dio.put<Map<String, dynamic>>(
+          '/community/posts/$postId/vote',
+          data: {'optionId': optionId},
+        );
+        return ScopePoll.fromJson(res.data!['poll'] as Map<String, dynamic>);
       });
 
   Future<void> delete(String id) => _guard(() => _dio.delete<void>('/community/posts/$id'));

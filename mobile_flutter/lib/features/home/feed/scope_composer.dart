@@ -78,7 +78,52 @@ class _ComposerState extends ConsumerState<_Composer> {
     theme: kScopeThemes[_theme],
   );
   final _focus = FocusNode();
+
+  /// The type chips scroll sideways; start far enough along that the chosen
+  /// one (Poll is last) is in view.
+  late final _typeScroll = ScrollController(
+    initialScrollOffset: _type == PostType.poll ? 200 : 0,
+  );
   bool _saving = false;
+
+  /// Poll options (2 to 4) and how long voting stays open.
+  late final List<TextEditingController> _opts = [
+    for (final o in widget.editing?.poll?.options ?? const <PollOption>[])
+      TextEditingController(text: o.text),
+  ];
+  int _pollDays = kPollDefaultDays;
+
+  bool get _isPoll => _type == PostType.poll;
+
+  /// Once anyone has voted the options are fixed, or the results would stop
+  /// meaning what they say.
+  bool get _optionsLocked => (widget.editing?.poll?.totalVotes ?? 0) > 0;
+
+  void _onTextChanged() => setState(() {
+        _serverFlagged = const [];
+        _serverContact = false;
+        _error = null;
+      });
+
+  TextEditingController _addOption([String text = '']) {
+    final c = TextEditingController(text: text)..addListener(_onTextChanged);
+    _opts.add(c);
+    return c;
+  }
+
+  List<String> get _filledOptions =>
+      [for (final c in _opts) if (c.text.trim().isNotEmpty) c.text.trim()];
+
+  /// The post text and, for a poll, each option, checked one at a time.
+  List<String> get _allTexts => [_c.text, if (_isPoll) for (final c in _opts) c.text];
+
+  bool get _optionsValid {
+    if (!_isPoll) return true;
+    final filled = _filledOptions;
+    return filled.length >= kPollMinOptions &&
+        filled.length == _opts.length &&
+        filled.map((o) => o.toLowerCase()).toSet().length == filled.length;
+  }
 
   /// Words the server rejected on the last try (cleared when the text changes).
   List<String> _serverFlagged = const [];
@@ -90,27 +135,35 @@ class _ComposerState extends ConsumerState<_Composer> {
   @override
   void initState() {
     super.initState();
-    _c.addListener(() => setState(() {
-          _serverFlagged = const [];
-          _serverContact = false;
-          _error = null;
-        }));
+    _c.addListener(_onTextChanged);
+    for (final c in _opts) {
+      c.addListener(_onTextChanged);
+    }
+    while (_opts.length < kPollMinOptions) {
+      _addOption();
+    }
   }
 
   @override
   void dispose() {
     _c.dispose();
+    for (final c in _opts) {
+      c.dispose();
+    }
     _focus.dispose();
+    _typeScroll.dispose();
     super.dispose();
   }
 
   List<String> _flagged(BlockedWordsMatcher? matcher) {
-    final local = matcher?.find(_c.text) ?? const <String>[];
+    final local = [for (final t in _allTexts) ...?matcher?.find(t)];
     return {...local, if (!_serverContact) ..._serverFlagged}.toList();
   }
 
-  List<String> _contactFlagged() =>
-      {...findContactInfo(_c.text), if (_serverContact) ..._serverFlagged}.toList();
+  List<String> _contactFlagged() => {
+        for (final t in _allTexts) ...findContactInfo(t),
+        if (_serverContact) ..._serverFlagged,
+      }.toList();
 
   void _highlight() {
     final sel = _c.selection;
@@ -144,9 +197,25 @@ class _ComposerState extends ConsumerState<_Composer> {
       final e = widget.editing;
       final post = e == null
           ? await api.create(
-              type: _type, text: text, theme: _theme, align: _align, size: _size, bold: _bold)
-          : await api.update(e.id,
-              type: _type, text: text, theme: _theme, align: _align, size: _size, bold: _bold);
+              type: _type,
+              text: text,
+              theme: _theme,
+              align: _align,
+              size: _size,
+              bold: _bold,
+              options: _isPoll ? _filledOptions : null,
+              pollDays: _isPoll ? _pollDays : null,
+            )
+          : await api.update(
+              e.id,
+              type: _type,
+              text: text,
+              theme: _theme,
+              align: _align,
+              size: _size,
+              bold: _bold,
+              options: _isPoll && !_optionsLocked ? _filledOptions : null,
+            );
       if (mounted) Navigator.of(context).pop(post);
     } on CommunityException catch (err) {
       if (!mounted) return;
@@ -159,6 +228,111 @@ class _ComposerState extends ConsumerState<_Composer> {
     }
   }
 
+  /// Options, "add option" and how long the poll stays open.
+  Widget _pollEditor() {
+    final locked = _optionsLocked;
+    final editing = widget.editing != null;
+    return Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Options',
+            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: AppColors.textSecondary),
+          ),
+          const SizedBox(height: 8),
+          if (locked)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.primaryLight,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Text(
+                "Options can't change once people have voted:\n"
+                '${[for (final o in widget.editing!.poll!.options) '• ${o.text}'].join('\n')}',
+                style: const TextStyle(fontSize: 13, height: 1.4, color: AppColors.textPrimary),
+              ),
+            )
+          else ...[
+            for (var i = 0; i < _opts.length; i++)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _opts[i],
+                        maxLength: kPollOptionMaxChars,
+                        textInputAction: TextInputAction.next,
+                        decoration: InputDecoration(
+                          isDense: true,
+                          counterText: '',
+                          hintText: 'Option ${i + 1}',
+                          contentPadding:
+                              const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                        ),
+                      ),
+                    ),
+                    if (_opts.length > kPollMinOptions)
+                      IconButton(
+                        tooltip: 'Remove option',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => setState(() => _opts.removeAt(i).dispose()),
+                        icon: const Icon(Icons.close_rounded, color: AppColors.textSecondary),
+                      ),
+                  ],
+                ),
+              ),
+            if (_opts.length < kPollMaxOptions)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () => setState(_addOption),
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text('Add option'),
+                ),
+              ),
+          ],
+          if (!editing) ...[
+            const SizedBox(height: 8),
+            const Text(
+              'Voting stays open for',
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final d in kPollDays)
+                  ChoiceChip(
+                    label: Text(d == 1 ? '1 day' : '$d days'),
+                    selected: _pollDays == d,
+                    onSelected: (_) => setState(() => _pollDays = d),
+                    showCheckmark: false,
+                    selectedColor: AppColors.primary,
+                    backgroundColor: AppColors.primaryLight,
+                    side: BorderSide.none,
+                    labelStyle: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: _pollDays == d ? Colors.white : AppColors.textSecondary,
+                    ),
+                  ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 4),
+          const Text(
+            'Votes are anonymous. People can change their vote until the poll ends.',
+            style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final inset = MediaQuery.of(context).viewInsets.bottom;
@@ -168,6 +342,7 @@ class _ComposerState extends ConsumerState<_Composer> {
     final flagged = _flagged(matcher);
     final contacts = _contactFlagged();
     final ready = _c.text.trim().isNotEmpty &&
+        _optionsValid &&
         flagged.isEmpty &&
         contacts.isEmpty &&
         !_saving;
@@ -203,17 +378,21 @@ class _ComposerState extends ConsumerState<_Composer> {
             SizedBox(
               height: 40,
               child: ListView.separated(
+                controller: _typeScroll,
                 scrollDirection: Axis.horizontal,
                 itemCount: PostType.values.length,
                 separatorBuilder: (_, __) => const SizedBox(width: 8),
                 itemBuilder: (_, i) {
                   final ty = PostType.values[i];
                   final on = ty == _type;
+                  // A poll can't become another kind of post, or the other way round.
+                  final e = widget.editing;
+                  final locked = e != null && (ty == PostType.poll) != (e.type == PostType.poll);
                   return ChoiceChip(
                     avatar: Icon(ty.icon, size: 16, color: on ? Colors.white : AppColors.textSecondary),
                     label: Text(ty.label),
                     selected: on,
-                    onSelected: (_) => setState(() => _type = ty),
+                    onSelected: locked ? null : (_) => setState(() => _type = ty),
                     showCheckmark: false,
                     selectedColor: AppColors.primary,
                     backgroundColor: AppColors.primaryLight,
@@ -269,6 +448,7 @@ class _ComposerState extends ConsumerState<_Composer> {
                 ),
               ),
             ),
+            if (_isPoll) _pollEditor(),
             if (flagged.isNotEmpty) ...[
               const SizedBox(height: 10),
               BlockedWordsBanner(words: flagged),

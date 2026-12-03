@@ -161,6 +161,7 @@ class _PromptCard extends StatelessWidget {
     PostType.ask: (Color(0xFFEDE7FF), Color(0xFF4A3F9A)),
     PostType.tip: (Color(0xFFFFE9D6), Color(0xFFB5521B)),
     PostType.story: (Color(0xFFE2F5EC), Color(0xFF1F7A56)),
+    PostType.poll: (Color(0xFFE3F0FB), Color(0xFF1F5FA8)),
   };
 
   @override
