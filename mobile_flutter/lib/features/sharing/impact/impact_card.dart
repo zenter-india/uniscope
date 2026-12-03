@@ -168,14 +168,15 @@ String formatRupeesIndian(num rupees) {
 const double _kW = 1080;
 const double _kH = 1920;
 
-// The Transparent card is a compact one of its own: 1080×1380, the Signature
-// design (headline with its teal bar, the four numbers with their dividers,
-// "Refer now & Unlock exclusive rewards" and the code pill) with the logo on its
-// white tile centred below, and without the empty gap the full card keeps for
-// a photo. Every position below is the Signature one with that gap taken out;
-// this is how far the whole block moved up.
-const double _kTH = 1380;
-const double _kTDy = -727;
+// The Photo and Transparent looks share one block of details, left-aligned:
+// the headline, the four numbers, "Refer now & Unlock exclusive rewards", the
+// code pill and the logo on its white tile at the bottom-left. Its positions are
+// the Signature ones moved up by a fixed amount, since the logo is no longer at
+// the top. On the 9:16 Photo card that is _kPhotoDy; the Transparent card is a
+// compact one of its own (1080×_kTH) with the whole block moved further up.
+const double _kPhotoDy = -200;
+const double _kTDy = -521;
+const double _kTH = 1585;
 const _kNavy = Color(0xFF001A46);
 const _kTeal = Color(0xFF4C9E97);
 
@@ -404,11 +405,59 @@ class ImpactCard extends StatelessWidget {
   }
 
   /// The Transparent look: a card of just the details, with its own compact
-  /// layout on a 1080×1380 canvas. The preview draws it on a chequerboard; what
+  /// layout on a 1080×1585 canvas. The preview draws it on a chequerboard; what
   /// is saved or shared (the boundary around the details) has nothing behind it,
   /// so it can be added over any photo in Instagram and the like.
   Widget _transparentContent(double u) {
+    return Stack(
+      children: [
+        // Only the preview shows the chequerboard: it is outside the boundary
+        // below, so it is never part of what is saved or shared.
+        Positioned.fill(
+          child: CustomPaint(painter: _CheckerPainter(dark: true)),
+        ),
+        Positioned.fill(
+          child: RepaintBoundary(
+            key: detailsBoundaryKey,
+            child: SizedBox.expand(
+              child: Stack(children: _detailsBlock(u, dy: _kTDy)),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// The details shared by the Photo and Transparent looks, left-aligned, with
+  /// the logo on its white tile at the bottom-left. [dy] moves the whole block
+  /// up from its Signature positions.
+  List<Widget> _detailsBlock(double u, {required double dy}) {
     final look = _look;
+    // White text (the see-through card always, the Photo look when chosen) gets
+    // a dark shadow so it reads on a bright photo; navy text gets a light glow.
+    final white = style == ImpactStyle.transparent || whiteText;
+    final shadows = white
+        ? [
+            Shadow(
+              color: const Color(0x8C000000),
+              blurRadius: 16 * u,
+              offset: Offset(0, 3 * u),
+            ),
+            Shadow(
+              color: const Color(0x59000000),
+              blurRadius: 4 * u,
+              offset: Offset(0, 1 * u),
+            ),
+          ]
+        : [
+            Shadow(
+              color: look.textShadow ?? const Color(0x66FFFFFF),
+              blurRadius: 14 * u,
+              offset: Offset(0, 3 * u),
+            ),
+          ];
+    // Dividers a little stronger on a photo, to show on bright ones.
+    final rule = white ? const Color(0xA6FFFFFF) : look.rule;
 
     Widget text(
       String s, {
@@ -419,19 +468,17 @@ class ImpactCard extends StatelessWidget {
       required double width,
       FontWeight weight = FontWeight.w400,
       double boxHeight = 110,
-      double letterSpacing = 0,
-      Alignment align = Alignment.center,
     }) {
       return Positioned(
         left: x * u,
-        top: (yCenter - boxHeight / 2) * u,
+        top: (yCenter + dy - boxHeight / 2) * u,
         width: width * u,
         height: boxHeight * u,
         child: Align(
-          alignment: align,
+          alignment: Alignment.centerLeft,
           child: FittedBox(
             fit: BoxFit.scaleDown,
-            alignment: align,
+            alignment: Alignment.centerLeft,
             child: Text(
               s,
               maxLines: 1,
@@ -440,21 +487,7 @@ class ImpactCard extends StatelessWidget {
                 color: color,
                 fontWeight: weight,
                 height: 1.1,
-                letterSpacing: letterSpacing * u,
-                // A wide soft shadow and a tight one, so the thin white text
-                // still reads on a bright photo.
-                shadows: [
-                  Shadow(
-                    color: const Color(0x8C000000),
-                    blurRadius: 16 * u,
-                    offset: Offset(0, 3 * u),
-                  ),
-                  Shadow(
-                    color: const Color(0x59000000),
-                    blurRadius: 4 * u,
-                    offset: Offset(0, 1 * u),
-                  ),
-                ],
+                shadows: shadows,
               ),
             ),
           ),
@@ -462,111 +495,81 @@ class ImpactCard extends StatelessWidget {
       );
     }
 
-    // y on the Signature canvas -> y on this one (the lower block moves up).
-    double y(double v) => v + _kTDy;
-    const left = Alignment.centerLeft;
-    // Dividers a little stronger than on a photo card, to show on bright photos.
-    const rule = Color(0xA6FFFFFF);
+    double y(double v) => v + dy;
 
-    final details = <Widget>[
-      // Headline, with the teal bar beside it.
-      Positioned(
-        left: 80 * u,
-        top: y(787) * u,
-        width: 10 * u,
-        height: 175 * u,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: look.bar,
-            borderRadius: BorderRadius.circular(5 * u),
-          ),
-        ),
-      ),
+    return <Widget>[
       text(
         'Your experience.',
-        x: 122,
-        yCenter: y(835),
+        x: 80,
+        yCenter: 620,
         fontSize: 78,
         color: look.headline,
         weight: FontWeight.w800,
-        width: 880,
-        align: left,
+        width: 920,
       ),
       text(
         'Someone’s Future.',
-        x: 122,
-        yCenter: y(920),
+        x: 80,
+        yCenter: 706,
         fontSize: 78,
         color: look.headline,
         weight: FontWeight.w800,
-        width: 880,
-        align: left,
+        width: 920,
       ),
 
-      // The four numbers, two columns, with their dividers.
+      // The four numbers, two columns.
       for (var i = 0; i < 4; i++) ...[
         text(
           data.stats[i].label,
-          x: i.isEven ? 80 : 603,
-          yCenter: y(i < 2 ? 1038 : 1253),
+          x: i.isEven ? 80 : 602,
+          yCenter: i < 2 ? 848 : 1163,
           fontSize: 44,
           color: look.label,
           weight: FontWeight.w500,
-          width: i.isEven ? 470 : 397,
+          width: i.isEven ? 480 : 398,
           boxHeight: 60,
-          align: left,
         ),
         text(
           data.stats[i].value,
-          x: i.isEven ? 80 : 603,
-          yCenter: y(i < 2 ? 1120 : 1335),
+          x: i.isEven ? 80 : 602,
+          yCenter: i < 2 ? 930 : 1245,
           fontSize: 104,
           color: look.value,
           weight: FontWeight.w800,
-          width: i.isEven ? 470 : 397,
+          width: i.isEven ? 480 : 398,
           boxHeight: 130,
-          align: left,
         ),
       ],
-      for (final top in [1010.0, 1226.0])
-        Positioned(
-          left: 562 * u,
-          top: y(top) * u,
-          width: (2 * u).clamp(1, 3),
-          height: 162 * u,
-          child: const ColoredBox(color: rule),
-        ),
-      for (final top in [1199.0, 1414.0])
-        Positioned(
-          left: 80 * u,
-          top: y(top) * u,
-          width: 920 * u,
-          height: (2 * u).clamp(1, 4),
-          child: const ColoredBox(color: rule),
-        ),
+
+      // The line above the referral block.
+      Positioned(
+        left: 80 * u,
+        top: y(1414) * u,
+        width: 920 * u,
+        height: (2 * u).clamp(1, 4),
+        child: ColoredBox(color: rule),
+      ),
 
       // "Refer now & Unlock exclusive rewards" with the slashes.
       text(
         'Refer now &',
         x: 80,
-        yCenter: y(1490),
+        yCenter: 1490,
         fontSize: 48,
         color: look.referText,
         weight: FontWeight.w700,
         width: 700,
         boxHeight: 64,
-        align: left,
       ),
       text(
         'Unlock exclusive rewards',
         x: 80,
-        yCenter: y(1548),
+        yCenter: 1548,
         fontSize: 48,
         color: look.referText,
         weight: FontWeight.w700,
         width: 800,
         boxHeight: 64,
-        align: left,
       ),
       Positioned(
         left: 925 * u,
@@ -593,13 +596,12 @@ class ImpactCard extends StatelessWidget {
       text(
         'My referral code',
         x: 118,
-        yCenter: y(1670),
+        yCenter: 1670,
         fontSize: 34,
         color: look.referText,
         weight: FontWeight.w500,
         width: 580,
         boxHeight: 50,
-        align: left,
       ),
       Positioned(
         left: 720 * u,
@@ -639,11 +641,11 @@ class ImpactCard extends StatelessWidget {
         ),
       ),
 
-      // Logo on its white tile (so it shows on any photo), centred below the
-      // referral pill.
+      // Logo on its white tile (so it shows on any photo), at the bottom-left
+      // under the referral pill.
       Positioned(
-        left: 390 * u,
-        top: (y(1729) + 60) * u,
+        left: 80 * u,
+        top: (y(1728) + 60) * u,
         width: 300 * u,
         height: 262 * u,
         child: DecoratedBox(
@@ -661,22 +663,6 @@ class ImpactCard extends StatelessWidget {
         ),
       ),
     ];
-
-    return Stack(
-      children: [
-        // Only the preview shows the chequerboard: it is outside the boundary
-        // below, so it is never part of what is saved or shared.
-        Positioned.fill(
-          child: CustomPaint(painter: _CheckerPainter(dark: true)),
-        ),
-        Positioned.fill(
-          child: RepaintBoundary(
-            key: detailsBoundaryKey,
-            child: SizedBox.expand(child: Stack(children: details)),
-          ),
-        ),
-      ],
-    );
   }
 
   Widget _content(double u) {
@@ -737,190 +723,192 @@ class ImpactCard extends StatelessWidget {
 
     // Everything on the card except its background. On the Transparent look
     // this whole group can be moved and resized, and drawn on its own.
-    final foreground = <Widget>[
-      // Logo (+ short bar under it).
-      if (look.chipLogo)
-        Positioned(
-          left: 80 * u,
-          top: 104 * u,
-          width: 344 * u,
-          height: 299 * u,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(28 * u),
-            ),
-            child: Center(
-              child: Image.asset(
-                'assets/logo/uniscope_logo_tight.png',
+    final foreground = isPhoto
+        ? _detailsBlock(u, dy: _kPhotoDy)
+        : <Widget>[
+            // Logo (+ short bar under it).
+            if (look.chipLogo)
+              Positioned(
+                left: 80 * u,
+                top: 104 * u,
+                width: 344 * u,
+                height: 299 * u,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(28 * u),
+                  ),
+                  child: Center(
+                    child: Image.asset(
+                      'assets/logo/uniscope_logo_tight.png',
+                      width: logoW * u,
+                      height: logoH * u,
+                    ),
+                  ),
+                ),
+              )
+            else
+              Positioned(
+                left: 80 * u,
+                top: 128 * u,
                 width: logoW * u,
                 height: logoH * u,
+                child: Image.asset('assets/logo/uniscope_logo_tight.png'),
+              ),
+            Positioned(
+              left: 80 * u,
+              top: look.barY * u,
+              width: 72 * u,
+              height: 8 * u,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: look.bar,
+                  borderRadius: BorderRadius.circular(4 * u),
+                ),
               ),
             ),
-          ),
-        )
-      else
-        Positioned(
-          left: 80 * u,
-          top: 128 * u,
-          width: logoW * u,
-          height: logoH * u,
-          child: Image.asset('assets/logo/uniscope_logo_tight.png'),
-        ),
-      Positioned(
-        left: 80 * u,
-        top: look.barY * u,
-        width: 72 * u,
-        height: 8 * u,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: look.bar,
-            borderRadius: BorderRadius.circular(4 * u),
-          ),
-        ),
-      ),
 
-      // Headline.
-      text(
-        'Your experience.',
-        x: 80,
-        yCenter: look.headlineY[0],
-        fontSize: 78,
-        color: look.headline,
-        weight: FontWeight.w800,
-      ),
-      text(
-        'Someone’s Future.',
-        x: 80,
-        yCenter: look.headlineY[1],
-        fontSize: 78,
-        color: look.headline,
-        weight: FontWeight.w800,
-      ),
+            // Headline.
+            text(
+              'Your experience.',
+              x: 80,
+              yCenter: look.headlineY[0],
+              fontSize: 78,
+              color: look.headline,
+              weight: FontWeight.w800,
+            ),
+            text(
+              'Someone’s Future.',
+              x: 80,
+              yCenter: look.headlineY[1],
+              fontSize: 78,
+              color: look.headline,
+              weight: FontWeight.w800,
+            ),
 
-      // 2×2 numbers.
-      for (var i = 0; i < 4; i++) ...[
-        text(
-          data.stats[i].label,
-          x: i.isEven ? 80 : 602,
-          yCenter: look.labelY[i ~/ 2],
-          fontSize: 44,
-          color: look.label,
-          width: i.isEven ? 480 : 398,
-          boxHeight: 60,
-        ),
-        text(
-          data.stats[i].value,
-          x: i.isEven ? 80 : 602,
-          yCenter: look.valueY[i ~/ 2],
-          fontSize: 104,
-          color: look.value,
-          weight: FontWeight.w800,
-          width: i.isEven ? 480 : 398,
-          boxHeight: 130,
-        ),
-      ],
+            // 2×2 numbers.
+            for (var i = 0; i < 4; i++) ...[
+              text(
+                data.stats[i].label,
+                x: i.isEven ? 80 : 602,
+                yCenter: look.labelY[i ~/ 2],
+                fontSize: 44,
+                color: look.label,
+                width: i.isEven ? 480 : 398,
+                boxHeight: 60,
+              ),
+              text(
+                data.stats[i].value,
+                x: i.isEven ? 80 : 602,
+                yCenter: look.valueY[i ~/ 2],
+                fontSize: 104,
+                color: look.value,
+                weight: FontWeight.w800,
+                width: i.isEven ? 480 : 398,
+                boxHeight: 130,
+              ),
+            ],
 
-      // Rule above the referral block.
-      Positioned(
-        left: 80 * u,
-        top: 1414 * u,
-        width: 920 * u,
-        height: (2 * u).clamp(1, 4),
-        child: ColoredBox(color: look.rule),
-      ),
+            // Rule above the referral block.
+            Positioned(
+              left: 80 * u,
+              top: 1414 * u,
+              width: 920 * u,
+              height: (2 * u).clamp(1, 4),
+              child: ColoredBox(color: look.rule),
+            ),
 
-      // "Refer now & Unlock exclusive rewards" + slashes.
-      text(
-        'Refer now &',
-        x: 80,
-        yCenter: 1490,
-        fontSize: 48,
-        color: look.referText,
-        weight: FontWeight.w700,
-        width: 700,
-        boxHeight: 64,
-      ),
-      text(
-        'Unlock exclusive rewards',
-        x: 80,
-        yCenter: 1548,
-        fontSize: 48,
-        color: look.referText,
-        weight: FontWeight.w700,
-        width: 800,
-        boxHeight: 64,
-      ),
-      Positioned(
-        left: 925 * u,
-        top: 1465 * u,
-        width: 90 * u,
-        height: 52 * u,
-        child: CustomPaint(painter: _SlashPainter(look.slash, u)),
-      ),
+            // "Refer now & Unlock exclusive rewards" + slashes.
+            text(
+              'Refer now &',
+              x: 80,
+              yCenter: 1490,
+              fontSize: 48,
+              color: look.referText,
+              weight: FontWeight.w700,
+              width: 700,
+              boxHeight: 64,
+            ),
+            text(
+              'Unlock exclusive rewards',
+              x: 80,
+              yCenter: 1548,
+              fontSize: 48,
+              color: look.referText,
+              weight: FontWeight.w700,
+              width: 800,
+              boxHeight: 64,
+            ),
+            Positioned(
+              left: 925 * u,
+              top: 1465 * u,
+              width: 90 * u,
+              height: 52 * u,
+              child: CustomPaint(painter: _SlashPainter(look.slash, u)),
+            ),
 
-      // Referral pill.
-      Positioned(
-        left: 80 * u,
-        top: 1613 * u,
-        width: 920 * u,
-        height: 115 * u,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: look.pillFill,
-            border: Border.all(color: look.pillBorder, width: 2.5 * u),
-            borderRadius: BorderRadius.circular(57.5 * u),
-          ),
-        ),
-      ),
-      text(
-        'My referral code',
-        x: 118,
-        yCenter: 1670,
-        fontSize: 34,
-        color: look.referText,
-        weight: FontWeight.w500,
-        width: 580,
-        boxHeight: 50,
-      ),
-      Positioned(
-        left: 720 * u,
-        top: 1636 * u,
-        width: (2 * u).clamp(1, 3),
-        height: 70 * u,
-        child: ColoredBox(color: look.pillDivider),
-      ),
-      Positioned(
-        left: 734 * u,
-        top: 1625 * u,
-        width: 254 * u,
-        height: 93 * u,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: look.chip,
-            borderRadius: BorderRadius.circular(46.5 * u),
-          ),
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: 18 * u),
-            child: Center(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  data.referralCode,
-                  maxLines: 1,
-                  style: TextStyle(
-                    fontSize: 46 * u,
-                    color: look.chipText,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 3 * u,
+            // Referral pill.
+            Positioned(
+              left: 80 * u,
+              top: 1613 * u,
+              width: 920 * u,
+              height: 115 * u,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: look.pillFill,
+                  border: Border.all(color: look.pillBorder, width: 2.5 * u),
+                  borderRadius: BorderRadius.circular(57.5 * u),
+                ),
+              ),
+            ),
+            text(
+              'My referral code',
+              x: 118,
+              yCenter: 1670,
+              fontSize: 34,
+              color: look.referText,
+              weight: FontWeight.w500,
+              width: 580,
+              boxHeight: 50,
+            ),
+            Positioned(
+              left: 720 * u,
+              top: 1636 * u,
+              width: (2 * u).clamp(1, 3),
+              height: 70 * u,
+              child: ColoredBox(color: look.pillDivider),
+            ),
+            Positioned(
+              left: 734 * u,
+              top: 1625 * u,
+              width: 254 * u,
+              height: 93 * u,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: look.chip,
+                  borderRadius: BorderRadius.circular(46.5 * u),
+                ),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 18 * u),
+                  child: Center(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        data.referralCode,
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontSize: 46 * u,
+                          color: look.chipText,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 3 * u,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-        ),
-      ),
-    ];
+          ];
 
     final background = Positioned.fill(
       child: isPhoto
