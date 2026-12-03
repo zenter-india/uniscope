@@ -48,7 +48,8 @@ class _ReferralPromptHostState extends ConsumerState<ReferralPromptHost> {
     // couple of seconds; everyone else after the normal delay.
     var delay = widget.delay;
     if (ref.read(referralJustOnboardedProvider)) {
-      if (kPromptDelayAfterOnboarding < delay) delay = kPromptDelayAfterOnboarding;
+      if (kPromptDelayAfterOnboarding < delay)
+        delay = kPromptDelayAfterOnboarding;
       Future.microtask(() {
         if (!mounted) return;
         // Fresh numbers: the summary must include the code they were just given.
@@ -192,7 +193,7 @@ class _InviteSheet extends StatelessWidget {
                   ),
                   const SizedBox(height: AppSpacing.xs),
                   Text(
-                    'Share your code with a PG mentor you know. When Uniscope verifies them, the reward goes straight to your wallet.',
+                    'Share your code with a PG mentor you know. When Uniscope verifies them, you both get a reward in your wallets.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: AppFont.sm,

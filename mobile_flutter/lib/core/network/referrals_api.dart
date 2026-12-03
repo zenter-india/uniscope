@@ -116,6 +116,12 @@ class ReferralsSummary {
   String get rewardLabel => formatReferralAmount(rewardMinor, rewardInRupees);
   String get earnedLabel => formatReferralAmount(earnedMinor, rewardInRupees);
 
+  /// Who gets what when an invited PG mentor is verified: both people are
+  /// paid. "You both get ₹50", or "You get 5 Uniminutes and they get ₹50".
+  String get everyoneGetsLabel => rewardInRupees
+      ? 'You both get $rewardLabel'
+      : 'You get $rewardLabel and they get ${formatReferralAmount(rewardMinor, true)}';
+
   factory ReferralsSummary.fromJson(Map<String, dynamic> j) {
     final applied = j['applied'] as Map<String, dynamic>?;
     return ReferralsSummary(

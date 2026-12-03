@@ -463,6 +463,17 @@ void main() {
     expect(find.text('PROFILE SETUP'), findsOneWidget);
   });
 
+  test('the "who gets what" line says both people are paid', () {
+    expect(
+      ReferralsSummary.fromJson(_json(rupees: true)).everyoneGetsLabel,
+      'You both get ₹50',
+    );
+    expect(
+      ReferralsSummary.fromJson(_json(rupees: false)).everyoneGetsLabel,
+      'You get 5 Uniminutes and they get ₹50',
+    );
+  });
+
   group('codes from links and Play Store', () {
     test('referral links', () {
       expect(

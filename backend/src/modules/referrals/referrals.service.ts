@@ -665,7 +665,7 @@ export class ReferralsService {
     await this.notifySafe(referrer.id, {
       type: NotificationType.SYSTEM,
       title: 'Someone joined with your code 🎉',
-      body: `A new mentor joined Uniscope with your invite code. You'll get ${reward} once they're verified, if they're a PG mentor.`,
+      body: `A new mentor joined Uniscope with your invite code. Once they're verified, if they're a PG mentor, you'll get ${reward} and they'll get ${rupeesLabel(REFERRAL_REWARD_MINOR)} too.`,
       metadata: { kind: 'referral_joined' },
     });
 
@@ -897,7 +897,7 @@ export class ReferralsService {
       await this.notifySafe(referral.referrer.id, {
         type: NotificationType.SYSTEM,
         title: 'Your reward is close',
-        body: `${referral.invitee.displayName}, who you invited, sent their college ID. You'll get ${this.rewardLabelFor(referral.referrer.role)} once they're verified, if they're a PG mentor.`,
+        body: `${referral.invitee.displayName}, who you invited, sent their college ID. Once they're verified, if they're a PG mentor, you'll get ${this.rewardLabelFor(referral.referrer.role)} and they'll get ${rupeesLabel(REFERRAL_REWARD_MINOR)} too.`,
         metadata: { kind: 'referral_id_sent' },
       });
     } catch (err) {
