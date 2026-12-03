@@ -168,13 +168,14 @@ String formatRupeesIndian(num rupees) {
 const double _kW = 1080;
 const double _kH = 1920;
 
-// The Transparent card is a compact one of its own: 1080×1410, the Signature
-// design (logo, headline with its teal bar, the four numbers with their dividers,
-// "Refer now & Unlock exclusive rewards" and the code pill) without the empty
-// gap between the logo and the headline. Every position below is the Signature
-// one with the gap taken out; this is how far the lower block moved up.
-const double _kTH = 1410;
-const double _kTDy = -380;
+// The Transparent card is a compact one of its own: 1080×1380, the Signature
+// design (headline with its teal bar, the four numbers with their dividers,
+// "Refer now & Unlock exclusive rewards" and the code pill) with the logo on its
+// white tile centred below, and without the empty gap the full card keeps for
+// a photo. Every position below is the Signature one with that gap taken out;
+// this is how far the whole block moved up.
+const double _kTH = 1380;
+const double _kTDy = -727;
 const _kNavy = Color(0xFF001A46);
 const _kTeal = Color(0xFF4C9E97);
 
@@ -403,7 +404,7 @@ class ImpactCard extends StatelessWidget {
   }
 
   /// The Transparent look: a card of just the details, with its own compact
-  /// layout on a 1080×1410 canvas. The preview draws it on a chequerboard; what
+  /// layout on a 1080×1380 canvas. The preview draws it on a chequerboard; what
   /// is saved or shared (the boundary around the details) has nothing behind it,
   /// so it can be added over any photo in Instagram and the like.
   Widget _transparentContent(double u) {
@@ -468,40 +469,6 @@ class ImpactCard extends StatelessWidget {
     const rule = Color(0xA6FFFFFF);
 
     final details = <Widget>[
-      // Logo on its white tile (so it shows on any photo), with the teal bar
-      // under it.
-      Positioned(
-        left: 80 * u,
-        top: 56 * u,
-        width: 300 * u,
-        height: 262 * u,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(24 * u),
-          ),
-          child: Center(
-            child: Image.asset(
-              'assets/logo/uniscope_logo_tight.png',
-              width: 250 * u,
-              height: 185 * u,
-            ),
-          ),
-        ),
-      ),
-      Positioned(
-        left: 80 * u,
-        top: 340 * u,
-        width: 72 * u,
-        height: 8 * u,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: look.bar,
-            borderRadius: BorderRadius.circular(4 * u),
-          ),
-        ),
-      ),
-
       // Headline, with the teal bar beside it.
       Positioned(
         left: 80 * u,
@@ -667,6 +634,28 @@ class ImpactCard extends StatelessWidget {
                   ),
                 ),
               ),
+            ),
+          ),
+        ),
+      ),
+
+      // Logo on its white tile (so it shows on any photo), centred below the
+      // referral pill.
+      Positioned(
+        left: 390 * u,
+        top: (y(1729) + 60) * u,
+        width: 300 * u,
+        height: 262 * u,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(24 * u),
+          ),
+          child: Center(
+            child: Image.asset(
+              'assets/logo/uniscope_logo_tight.png',
+              width: 250 * u,
+              height: 185 * u,
             ),
           ),
         ),
