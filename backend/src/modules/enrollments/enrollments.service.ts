@@ -24,7 +24,10 @@ import { SlackNotifierService } from '../../common/slack/slack-notifier.service.
 import { PrismaService } from '../../database/prisma/prisma.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { CustomDegreesService } from '../profile-options/custom-degrees.service.js';
-import { specializationKey } from '../profile-options/specialization-name.js';
+import {
+  preferredSpelling,
+  specializationKey,
+} from '../profile-options/specialization-name.js';
 import { SpecializationSuggestionsService } from '../profile-options/specialization-suggestions.service.js';
 import { SUPABASE_BUCKETS, SUPABASE_CLIENT } from '../../supabase/index.js';
 import { ReferralsService } from '../referrals/referrals.service.js';
@@ -724,10 +727,14 @@ export class EnrollmentsService {
         where: { name: programName, university: { stream } },
         select: { specializations: true },
       });
-      const canonical = siblingPrograms
-        .flatMap((p) => p.specializations)
-        .find((s) => specializationKey(s) === typedKey);
-      if (!canonical) return; // not a recognized value -- leave the curated dataset alone
+      const spellings = new Map<string, number>();
+      for (const s of siblingPrograms.flatMap((p) => p.specializations)) {
+        if (specializationKey(s) === typedKey) {
+          spellings.set(s, (spellings.get(s) ?? 0) + 1);
+        }
+      }
+      if (spellings.size === 0) return; // not a recognized value -- leave the curated dataset alone
+      const canonical = preferredSpelling(spellings);
 
       await this.prisma.program.update({
         where: { id: program.id },
