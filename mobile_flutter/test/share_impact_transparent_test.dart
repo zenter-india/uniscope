@@ -567,7 +567,7 @@ void main() {
     });
 
     testWidgets(
-      'saves a 1080x1410 PNG that is see-through around the details',
+      'saves a 1080x1380 PNG that is see-through around the details',
       (tester) async {
         await _phone(tester);
         Uint8List? saved;
@@ -579,17 +579,21 @@ void main() {
         expect(png.sublist(0, 4), [0x89, 0x50, 0x4E, 0x47]);
         final picture = await _decode(tester, png);
         expect(picture.width, 1080);
-        expect(picture.height, 1410);
+        expect(picture.height, 1380);
         // Nothing behind the details: the corners and the middle gaps are
         // see-through (the chequerboard is only in the preview).
         expect(picture.alphaAt(2, 2), 0);
-        expect(picture.alphaAt(1077, 1407), 0);
-        // Right of the logo, above the headline: nothing there.
-        expect(picture.alphaAt(1000, 250), 0);
+        expect(picture.alphaAt(1077, 1377), 0);
+        // Top: nothing above the headline, so no logo up there.
+        expect(picture.alphaAt(200, 30), 0);
+        expect(picture.alphaAt(1000, 40), 0);
+        // The logo sits on its white tile, centred below the referral pill.
+        expect(picture.alphaAt(540, 1193), 255);
+        expect(picture.alphaAt(200, 1193), 0);
         // The details are there, inside the picture and centred.
         final box = picture.visible!;
         expect(box.top, greaterThan(0));
-        expect(box.bottom, lessThan(1409));
+        expect(box.bottom, lessThan(1379));
         expect((box.left + box.right) / 2, closeTo(540, 40));
       },
     );
@@ -623,7 +627,7 @@ void main() {
 
       final picture = await _decode(tester, await _save(tester, () => saved));
       // The first number ("₹12,500") sits in this box.
-      final ink = picture.inkIn(80, 675, 560, 805);
+      final ink = picture.inkIn(80, 330, 560, 460);
       expect(ink.white, greaterThan(100));
       expect(ink.dark, 0);
     });
@@ -649,7 +653,7 @@ void main() {
         expect(find.textContaining('White typography'), findsNothing);
 
         final picture = await _decode(tester, await _save(tester, () => saved));
-        final ink = picture.inkIn(80, 675, 560, 805);
+        final ink = picture.inkIn(80, 330, 560, 460);
         expect(ink.white, greaterThan(100));
         expect(ink.dark, 0);
       },
