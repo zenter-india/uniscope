@@ -13,7 +13,7 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../../database/prisma/prisma.service.js';
 import { tidyDegreeName } from './custom-degrees.service.js';
-import { specializationKey } from './specialization-name.js';
+import { preferredSpelling, specializationKey } from './specialization-name.js';
 import type {
   ReviewSpecializationSuggestionDto,
   SubmitSpecializationSuggestionDto,
@@ -107,10 +107,11 @@ export class SpecializationSuggestionsService {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * The spelling most colleges already use for this specialization under the
-   * degree (ties: the alphabetically first), or `name` itself when it is new.
-   * Only variants in capitals, spacing, punctuation or "&"/"and" are matched
-   * (see `specializationKey`).
+   * The spelling already used for this specialization under the degree — the
+   * prefixed one if there is one, else the most common (see `preferredSpelling`)
+   * — or `name` itself when it is new. Variants in capitals, spacing,
+   * punctuation, "&"/"and" or a degree prefix are matched (see
+   * `specializationKey`).
    */
   private async existingSpelling(
     db: Prisma.TransactionClient | PrismaService,
@@ -130,10 +131,7 @@ export class SpecializationSuggestionsService {
         counts.set(spelled, (counts.get(spelled) ?? 0) + 1);
       }
     }
-    if (counts.size === 0) return name;
-    return [...counts.entries()].sort(
-      (a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
-    )[0][0];
+    return counts.size === 0 ? name : preferredSpelling(counts);
   }
 
   /** Follows "merged into" links to the college that is actually listed. */
@@ -247,10 +245,8 @@ export class SpecializationSuggestionsService {
 
     return [...byKey.values()]
       .map(({ spellings, colleges }) => ({
-        // The spelling most colleges use (ties: the alphabetically first).
-        name: [...spellings.entries()].sort(
-          (a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
-        )[0][0],
+        // The prefixed spelling, else the one most colleges use.
+        name: preferredSpelling(spellings),
         colleges,
       }))
       .sort((a, b) => a.name.localeCompare(b.name));

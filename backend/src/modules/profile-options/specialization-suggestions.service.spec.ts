@@ -127,6 +127,17 @@ describe('SpecializationSuggestionsService.submit', () => {
     expect(prisma.specializationSuggestion.upsert).not.toHaveBeenCalled();
   });
 
+  it('does nothing when the college lists it with its degree prefix', async () => {
+    const prisma = makePrisma();
+    prisma.program.findUnique.mockResolvedValue({
+      specializations: ['DM - Cardiology'],
+    });
+    await expect(
+      svc(prisma).submit('u1', { ...dto, name: 'Cardiology' }),
+    ).resolves.toEqual({ status: 'ALREADY_LISTED' });
+    expect(prisma.specializationSuggestion.upsert).not.toHaveBeenCalled();
+  });
+
   it('follows a merged-away college to the one that is listed', async () => {
     const prisma = makePrisma();
     prisma.university.findUnique
@@ -243,6 +254,24 @@ describe('SpecializationSuggestionsService.review — approve', () => {
         isActive: true,
       },
     });
+  });
+
+  it('saves the prefixed spelling when approving a bare name', async () => {
+    const prisma = approvePrisma({ id: 'p1', specializations: ['Anatomy'] });
+    prisma.specializationSuggestion.findUnique
+      .mockResolvedValueOnce(pendingRow)
+      .mockResolvedValueOnce(null);
+    prisma.program.findMany.mockResolvedValue([
+      { specializations: ['DM - Cardiology'] },
+      { specializations: ['DM - Cardiology', 'Cardiology'] },
+    ]);
+    await svc(prisma).review('s1', 'admin1', {
+      status: 'APPROVED',
+      name: 'Cardiology',
+    });
+    expect(prisma.program.update.mock.calls[0][0].data.specializations).toEqual(
+      ['Anatomy', 'DM - Cardiology'],
+    );
   });
 
   it('adds nothing when the college already lists a variant of it', async () => {
@@ -370,6 +399,17 @@ describe('SpecializationSuggestionsService.optionsForDegree', () => {
     ]);
     await expect(svc(prisma).optionsForDegree('MD/MS')).resolves.toEqual([
       { name: 'MS - Obstetrics & Gynaecology', colleges: 3 },
+    ]);
+  });
+
+  it('shows a bare name and its prefixed form as one entry, prefixed', async () => {
+    const prisma = programsDouble([
+      { specializations: ['Cardiology'] },
+      { specializations: ['Cardiology'] },
+      { specializations: ['DM - Cardiology'] },
+    ]);
+    await expect(svc(prisma).optionsForDegree('DM/MCH')).resolves.toEqual([
+      { name: 'DM - Cardiology', colleges: 3 },
     ]);
   });
 
