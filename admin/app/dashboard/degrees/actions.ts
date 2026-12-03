@@ -29,17 +29,6 @@ export async function loadCustomDegrees(
   return backendFetch<Page>(`/admin/custom-degrees?${params.toString()}`);
 }
 
-/** Courses a stream already offers (built-in + approved), A-Z. */
-export async function loadExistingDegrees(stream: string): Promise<string[]> {
-  try {
-    return await backendFetch<string[]>(
-      `/admin/custom-degrees/existing?stream=${encodeURIComponent(stream)}`,
-    );
-  } catch {
-    return [];
-  }
-}
-
 export type ReviewResult =
   | { ok: true; degree: CustomDegree }
   | { ok: false; error: string };

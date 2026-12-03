@@ -8,7 +8,6 @@ import { CustomDegree, CustomDegreeStatus } from '@prisma/client';
 import { PrismaService } from '../../database/prisma/prisma.service.js';
 import type { ReviewCustomDegreeDto } from './dto/review-custom-degree.dto.js';
 import type { SubmitCustomDegreeDto } from './dto/submit-custom-degree.dto.js';
-import { builtInDegrees } from '../enrollments/lead-custom-options.js';
 import {
   CUSTOM_DEGREE_QUEUE_STREAM,
   CUSTOM_DEGREE_STREAMS,
@@ -104,18 +103,6 @@ export class CustomDegreesService {
       select: { name: true },
     });
     return rows.map((r) => r.name);
-  }
-
-  /** What a stream already offers: the built-in choices plus the approved
-   * custom ones (A–Z, each once). Lets an admin spot a typed course that is
-   * already in the list. */
-  async listExistingForAdmin(stream: string): Promise<string[]> {
-    if (!CUSTOM_DEGREE_STREAMS.includes(stream)) return [];
-    const approved = await this.listApprovedNames(stream);
-    const seen = new Set<string>();
-    return [...builtInDegrees(stream), ...approved]
-      .filter((n) => !seen.has(n.toLowerCase()) && seen.add(n.toLowerCase()))
-      .sort((a, b) => a.localeCompare(b));
   }
 
   async findAllForAdmin(query: {

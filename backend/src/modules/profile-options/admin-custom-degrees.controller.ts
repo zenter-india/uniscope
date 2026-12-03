@@ -41,13 +41,6 @@ export class AdminCustomDegreesController {
     });
   }
 
-  /** Existing courses of one stream (built-in + approved), for the admin's
-   * "already in the list?" dropdown. */
-  @Get('existing')
-  existing(@Query('stream') stream?: string) {
-    return this.degrees.listExistingForAdmin(stream ?? '');
-  }
-
   @Patch(':id')
   review(
     @Param('id') id: string,
