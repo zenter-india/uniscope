@@ -83,7 +83,7 @@ class ReferHomeCard extends ConsumerWidget {
                       Text(
                         started
                             ? '${summary.earnedLabel} earned · ${summary.invitedCount} invited · ${summary.waitingCount} waiting'
-                            : 'Share your code. It goes straight to your wallet once they are verified.',
+                            : 'Share your code. ${summary.everyoneGetsLabel} once they are verified.',
                         style: const TextStyle(
                           fontSize: AppFont.xs,
                           color: Colors.white,

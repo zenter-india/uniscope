@@ -156,7 +156,7 @@ export default async function ReferralDetailPage({
                 <Link href="/dashboard/verification" className="font-medium underline">
                   Verification
                 </Link>
-                , as long as they are a PG mentor.
+                , as long as they are a PG mentor. {r.invitee.displayName} also gets a ₹50 welcome bonus in their wallet.
               </Card>
             )}
           </div>

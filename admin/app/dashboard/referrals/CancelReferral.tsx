@@ -33,7 +33,7 @@ export function CancelReferral({
       return;
     }
     const warning = paidLabel
-      ? `Cancel this referral and take ${paidLabel} back from the referrer's wallet? They will be notified.`
+      ? `Cancel this referral and take ${paidLabel} back from the referrer's wallet, and the ₹50 welcome bonus back from the invited mentor's wallet (if they got it)? Both will be notified.`
       : 'Cancel this referral? It will never be paid.';
     if (!window.confirm(warning)) return;
     setError(null);
@@ -48,7 +48,7 @@ export function CancelReferral({
       <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">Cancel referral</p>
       <p className="text-xs text-zinc-500 dark:text-zinc-400">
         {paidLabel
-          ? `The ${paidLabel} already paid will be taken back from the referrer's wallet, and they'll be told.`
+          ? `The ${paidLabel} already paid will be taken back from the referrer's wallet, and the ₹50 welcome bonus from the invited mentor's wallet (if they got it). Both will be told.`
           : 'It will be marked cancelled and never paid.'}
       </p>
       <Textarea

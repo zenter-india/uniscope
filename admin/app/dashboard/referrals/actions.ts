@@ -6,7 +6,7 @@ import { backendFetch } from '../../../lib/backend';
 type Result = { ok: true } | { ok: false; error: string };
 
 /** Cancel a referral (fraud, duplicate account…). If its reward was already
- * paid, the backend takes it back from the referrer's wallet and tells them.
+ * paid, the backend takes it back from the referrer's wallet (and the invited mentor's ₹50 welcome bonus) and tells them.
  * Returns the failure reason instead of throwing so the admin sees it. */
 export async function cancelReferral(id: string, note: string): Promise<Result> {
   try {
