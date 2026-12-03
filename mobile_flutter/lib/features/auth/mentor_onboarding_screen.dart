@@ -11,6 +11,7 @@ import '../../core/network/profile_options_api.dart';
 import '../../core/network/universities_api.dart';
 import '../../core/network/users_api.dart';
 import '../../core/network/verification_api.dart';
+import '../../core/referrals/referral_nudges.dart';
 import '../../core/theme/app_theme.dart';
 import '../../state/auth_controller.dart';
 import '../../widgets/app_widgets.dart';
@@ -367,6 +368,7 @@ class _MentorOnboardingScreenState extends ConsumerState<MentorOnboardingScreen>
   void _skip() {
     if (!mounted) return;
     ref.read(authControllerProvider.notifier).clearNeedsOnboarding();
+    ref.read(referralJustOnboardedProvider.notifier).mark();
     context.go('/home');
   }
 
@@ -464,23 +466,30 @@ class _MentorOnboardingScreenState extends ConsumerState<MentorOnboardingScreen>
   }
 
   /// A degree typed under "Others" that isn't a known/approved one yet goes to
-  /// an admin; once approved it shows up as a chip for everyone next time.
+  /// an admin; once approved it shows up as a chip for everyone next time. If
+  /// the mentor typed a stream of their own, it is sent under "Others" with
+  /// that stream name, and the admin picks the real stream.
   /// Fire-and-forget: never blocks or fails onboarding.
   void _queueCustomDegree() {
     if (_degree != 'Others' || _degreeFromList) return;
+    final stream = _stream;
+    if (stream == null) return;
     final text = _degreeOtherController.text;
     if (!isNewCustomDegree(
-      stream: _stream,
+      stream: stream,
       text: text,
-      base: degreesForStream(_stream),
+      base: degreesForStream(stream),
       approved: _approvedDegrees(),
     )) {
       return;
     }
+    final typedStream = stream == 'Others'
+        ? _streamOtherController.text.trim()
+        : null;
     unawaited(
       ref
           .read(profileOptionsApiProvider)
-          .submitDegree(stream: _stream!, name: text)
+          .submitDegree(stream: stream, name: text, requestedStream: typedStream)
           .catchError((Object _) {}),
     );
   }
@@ -575,6 +584,7 @@ class _MentorOnboardingScreenState extends ConsumerState<MentorOnboardingScreen>
     if (_verificationSubmitted) {
       return _SubmittedScreen(onContinue: () {
         ref.read(authControllerProvider.notifier).clearNeedsOnboarding();
+        ref.read(referralJustOnboardedProvider.notifier).mark();
         context.go('/home');
       });
     }

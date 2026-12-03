@@ -40,6 +40,7 @@ import { MentorsModule } from './modules/mentors/mentors.module.js';
 import { SessionsModule } from './modules/sessions/sessions.module.js';
 import { WalletModule } from './modules/wallet/wallet.module.js';
 import { VerificationModule } from './modules/verification/verification.module.js';
+import { ReferralsModule } from './modules/referrals/referrals.module.js';
 import { ReviewsModule } from './modules/reviews/reviews.module.js';
 import { ChatModule } from './modules/chat/chat.module.js';
 import { ReportsModule } from './modules/reports/reports.module.js';
@@ -62,6 +63,7 @@ import { ProfileOptionsModule } from './modules/profile-options/profile-options.
 import { SettingsModule } from './modules/settings/settings.module.js';
 import { AdminAccountsModule } from './modules/admin-accounts/admin-accounts.module.js';
 import { IntegrationsModule } from './modules/integrations/integrations.module.js';
+import { RemindersModule } from './modules/reminders/reminders.module.js';
 
 @Module({
   imports: [
@@ -124,6 +126,7 @@ import { IntegrationsModule } from './modules/integrations/integrations.module.j
     SessionsModule,
     WalletModule,
     VerificationModule,
+    ReferralsModule,
     ReviewsModule,
     ChatModule,
     ReportsModule,
@@ -146,6 +149,7 @@ import { IntegrationsModule } from './modules/integrations/integrations.module.j
     SettingsModule,
     AdminAccountsModule,
     IntegrationsModule,
+    RemindersModule,
   ],
   controllers: [AppController],
   providers: [

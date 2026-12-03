@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -10,6 +11,7 @@ import '../features/auth/otp_screen.dart';
 import '../features/auth/profile_setup_screen.dart';
 import '../features/auth/role_selection_screen.dart';
 import '../features/auth/splash_screen.dart';
+import '../features/sharing/share_test_screen.dart';
 import '../features/auth/welcome_screen.dart';
 import '../features/calls/call_overlay.dart';
 import '../features/common/legal_page_screen.dart';
@@ -26,6 +28,9 @@ import '../features/profile/blocked_users_screen.dart';
 import '../features/profile/edit_profile_screen.dart';
 import '../features/profile/profile_home_screen.dart';
 import '../features/profile/settings_screen.dart';
+import '../features/referrals/invite_code_screen.dart';
+import '../features/referrals/my_referrals_screen.dart';
+import '../features/referrals/refer_earn_screen.dart';
 import '../features/sessions/session_chat_screen.dart';
 import '../features/sessions/session_list_screen.dart';
 import '../features/sessions/support_chat_screen.dart';
@@ -54,6 +59,7 @@ const _preAuthRoutes = {'/welcome', '/login', '/otp', '/legal'};
 // letting them fall through to Home mid-signup (see AuthState docs).
 const _onboardingRoutes = {
   '/role-selection',
+  '/invite-code',
   '/profile-setup',
   '/aspirant-onboarding',
   '/mentor-onboarding',
@@ -293,6 +299,14 @@ final _profileRoute = GoRoute(
     GoRoute(path: 'edit', builder: (_, __) => const EditProfileScreen()),
     GoRoute(path: 'avatar', builder: (_, __) => const AvatarCustomizerScreen()),
     GoRoute(path: 'settings', builder: (_, __) => const SettingsScreen()),
+    // UNI-43 Refer & Earn.
+    GoRoute(
+      path: 'referrals',
+      builder: (_, __) => const ReferEarnScreen(),
+      routes: [
+        GoRoute(path: 'list', builder: (_, __) => const MyReferralsScreen()),
+      ],
+    ),
     GoRoute(
       path: 'blocked-users',
       builder: (_, __) => const BlockedUsersScreen(),
@@ -329,6 +343,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       final auth = ref.read(authControllerProvider);
       final loc = state.matchedLocation;
 
+      // Local-only test bench for the sharing features (debug builds only).
+      if (kDebugMode && loc == '/dev/share-test') return null;
+
       if (!auth.isHydrated) {
         return loc == '/' ? null : '/';
       }
@@ -361,6 +378,11 @@ final routerProvider = Provider<GoRouter>((ref) {
     },
     routes: [
       GoRoute(path: '/', builder: (_, __) => const UniscopeSplashScreen()),
+      if (kDebugMode)
+        GoRoute(
+          path: '/dev/share-test',
+          builder: (_, __) => const ShareTestScreen(),
+        ),
 
       // Help & Support landing — reached from every "Need Help?" entry
       // point. Both are top-level (not shell-nested) so they can be pushed
@@ -399,6 +421,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/role-selection',
         builder: (_, __) => const RoleSelectionScreen(),
+      ),
+      GoRoute(
+        path: '/invite-code',
+        builder: (_, __) => const InviteCodeScreen(),
       ),
       GoRoute(
         path: '/profile-setup',

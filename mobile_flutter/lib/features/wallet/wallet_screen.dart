@@ -17,8 +17,10 @@ import '../../core/theme/app_theme.dart';
 import '../../state/auth_controller.dart';
 import '../../widgets/app_widgets.dart';
 import '../common/legal_links.dart';
+import '../sharing/impact/share_impact_screen.dart';
 import '../sessions/call_time_windows.dart' show clockLabel;
 import 'recharge_on_website_dialog.dart';
+import '../referrals/refer_banner.dart';
 
 const _kGroupMonths = [
   'Jan',
@@ -485,8 +487,9 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
     if (confirmed != true) return;
 
     setState(() => _withdrawing = true);
+    PayoutRequest? requested;
     try {
-      await ref.read(payoutsApiProvider).requestPayout();
+      requested = await ref.read(payoutsApiProvider).requestPayout();
       ref.invalidate(walletBalanceProvider);
       ref.invalidate(walletLedgerProvider);
       ref.invalidate(mentorPayoutsProvider);
@@ -503,6 +506,14 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
       showAppSnackBar(context, message);
     } finally {
       if (mounted) setState(() => _withdrawing = false);
+    }
+
+    // UNI-42: right after the request goes through, offer "Share your
+    // impact" (the mentor's lifetime numbers on a shareable card).
+    if (requested != null && mounted) {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(builder: (_) => const ShareImpactScreen()),
+      );
     }
   }
 
@@ -1051,6 +1062,8 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
                   orElse: () => const SizedBox.shrink(),
                 ),
               const SizedBox(height: AppSpacing.lg),
+              // UNI-43 Refer & Earn.
+              const ReferBanner(margin: EdgeInsets.only(bottom: AppSpacing.lg)),
               const SectionHeader(title: 'Recent activity'),
               const SizedBox(height: AppSpacing.sm),
               ledgerAsync.when(
@@ -1231,6 +1244,8 @@ class _LedgerRow extends StatelessWidget {
         return 'Withdrawal';
       case 'ADJUSTMENT':
         return 'Balance adjustment';
+      case 'REFERRAL_REWARD':
+        return 'Referral reward';
       default:
         return entry.type;
     }
@@ -1267,6 +1282,12 @@ class _LedgerRow extends StatelessWidget {
     }
     if (entry.callSlotMinutes != null) {
       return '${entry.callSlotMinutes} min · $time';
+    }
+    if (entry.type == 'REFERRAL_REWARD') {
+      // Backend note: "Referral reward: <alias> was verified" or
+      // "…made their first recharge" — show the part after the prefix.
+      final m = RegExp(r'Referral reward: (.+)').firstMatch(entry.note ?? '');
+      if (m != null) return '${m.group(1)} · $time';
     }
     return time;
   }

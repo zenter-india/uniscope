@@ -474,8 +474,10 @@ bool shouldSuggestCollegeSpecialization({
 final _degreeNamePattern = RegExp(r"^[\p{L}\p{N} .,&()'/+-]+$", unicode: true);
 
 /// Whether [text], typed under "Others" for [stream], is a degree worth
-/// sending to an admin: a shared stream, a plausible name, and not already
-/// one of the chips (built-in or approved).
+/// sending to an admin: a plausible name, and not already one of the chips
+/// (built-in or approved). [stream] is one of the shared streams, or "Others"
+/// when the person typed a stream of their own (an admin then picks the real
+/// stream before it is shown to anyone).
 bool isNewCustomDegree({
   required String? stream,
   required String text,
@@ -483,7 +485,10 @@ bool isNewCustomDegree({
   required List<String> approved,
 }) {
   final name = text.trim().replaceAll(RegExp(r'\s+'), ' ');
-  if (stream == null || !kCustomDegreeStreams.contains(stream)) return false;
+  if (stream == null) return false;
+  if (stream != 'Others' && !kCustomDegreeStreams.contains(stream)) {
+    return false;
+  }
   if (name.length < 2 || name.length > 50) return false;
   if (!_degreeNamePattern.hasMatch(name)) return false;
   if (name.toLowerCase() == 'others' || name.toLowerCase() == 'other') {

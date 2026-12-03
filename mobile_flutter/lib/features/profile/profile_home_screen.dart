@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/network/college_wishlist_api.dart';
+import '../../core/referrals/referral_nudges.dart';
+import '../../core/sharing/share_impact_nudge.dart';
 import '../../core/network/university_reviews_api.dart'
     show hasReviewedUniversityProvider;
 import '../../core/network/users_api.dart';
@@ -13,6 +15,7 @@ import '../../core/network/wishlist_api.dart';
 import '../../core/theme/app_theme.dart';
 import '../../state/auth_controller.dart';
 import '../../widgets/app_widgets.dart';
+import '../sharing/impact/share_impact_screen.dart';
 import '../universities/university_review_screen.dart'
     show CollegeReviewPromptBanner, openUniversityReview;
 
@@ -171,6 +174,14 @@ class ProfileHomeScreen extends ConsumerWidget {
                                 fontWeight: AppFont.medium,
                               ),
                             ),
+                            // UNI-43: the unique ID is the referral code.
+                            const Text(
+                              'This is your referral code',
+                              style: TextStyle(
+                                fontSize: AppFont.xs,
+                                color: AppColors.textMuted,
+                              ),
+                            ),
                           ],
                           if (isMentor &&
                               (myProfileAsync.asData?.value.gender ?? '')
@@ -251,6 +262,19 @@ class ProfileHomeScreen extends ConsumerWidget {
                               label: 'Your Reviews',
                               onTap: () => context.push('/profile/reviews'),
                             ),
+                          if (isMentor)
+                            _MenuRow(
+                              icon: Icons.ios_share_rounded,
+                              label: 'Share your impact',
+                              tag: ref.watch(shareImpactIsNewProvider)
+                                  ? 'NEW'
+                                  : null,
+                              onTap: () => Navigator.of(context).push<void>(
+                                MaterialPageRoute(
+                                  builder: (_) => const ShareImpactScreen(),
+                                ),
+                              ),
+                            ),
                           // Only a VERIFIED mentor has a real, id-checked
                           // universityId (see VerificationService.review's
                           // link) — that's also exactly the same eligibility
@@ -267,11 +291,12 @@ class ProfileHomeScreen extends ConsumerWidget {
                               builder: (context) {
                                 final universityId =
                                     myProfileAsync.asData?.value.universityId;
-                                final canReview = isVerified &&
-                                    universityId != null;
+                                final canReview =
+                                    isVerified && universityId != null;
                                 // A review is write-once — once posted the row
                                 // reads "Reviewed" and does nothing.
-                                final alreadyReviewed = canReview &&
+                                final alreadyReviewed =
+                                    canReview &&
                                     (ref
                                             .watch(
                                               hasReviewedUniversityProvider(
@@ -299,7 +324,8 @@ class ProfileHomeScreen extends ConsumerWidget {
                                           context,
                                           ref,
                                           universityId: universityId,
-                                          universityName: myProfileAsync
+                                          universityName:
+                                              myProfileAsync
                                                   .asData
                                                   ?.value
                                                   .universityName ??
@@ -308,7 +334,7 @@ class ProfileHomeScreen extends ConsumerWidget {
                                         )
                                       : !isVerified
                                       ? () =>
-                                          context.go('/profile/verification')
+                                            context.go('/profile/verification')
                                       : () => showAppSnackBar(
                                           context,
                                           'No college is linked to your account — message support to get this fixed.',
@@ -326,6 +352,19 @@ class ProfileHomeScreen extends ConsumerWidget {
                               label: 'Wallet',
                               onTap: () => context.go('/wallet'),
                             ),
+                          // UNI-43 Refer & Earn — both roles, on the main
+                          // Profile menu (not inside Settings).
+                          _MenuRow(
+                            icon: Icons.card_giftcard_rounded,
+                            label: 'Refer and earn',
+                            subtitle: isMentor
+                                ? 'Earn ₹50 for every PG mentor you invite'
+                                : 'Earn 5 Uniminutes for every PG mentor you invite',
+                            tag: ref.watch(referralIsNewProvider)
+                                ? 'NEW'
+                                : null,
+                            onTap: () => context.push('/profile/referrals'),
+                          ),
                           _MenuRow(
                             icon: Icons.settings_rounded,
                             label: 'Settings',
@@ -478,22 +517,23 @@ class _MentorAvailabilityCardState
     final reviewGateOpen =
         isVerified && needsCollegeReview && !hasReviewedCollege;
 
-    Future<void> openReview() => openUniversityReview(
-      context,
-      ref,
-      universityId: profile!.universityId!,
-      universityName: profile.universityName ?? 'Your college',
-      asMentorOwnCollege: true,
-    ).then((_) {
-      // myProfileProvider alone isn't enough — hasReviewedUniversityProvider
-      // is a separate autoDispose.family cache keyed by universityId, and
-      // rebuilding this widget from a fresh profile doesn't itself refetch
-      // an already-resolved family entry. Without this, "review submitted"
-      // could still read back as "not reviewed" and leave the gate stuck
-      // open in the very same session that just cleared it.
-      ref.invalidate(myProfileProvider);
-      ref.invalidate(hasReviewedUniversityProvider);
-    });
+    Future<void> openReview() =>
+        openUniversityReview(
+          context,
+          ref,
+          universityId: profile!.universityId!,
+          universityName: profile.universityName ?? 'Your college',
+          asMentorOwnCollege: true,
+        ).then((_) {
+          // myProfileProvider alone isn't enough — hasReviewedUniversityProvider
+          // is a separate autoDispose.family cache keyed by universityId, and
+          // rebuilding this widget from a fresh profile doesn't itself refetch
+          // an already-resolved family entry. Without this, "review submitted"
+          // could still read back as "not reviewed" and leave the gate stuck
+          // open in the very same session that just cleared it.
+          ref.invalidate(myProfileProvider);
+          ref.invalidate(hasReviewedUniversityProvider);
+        });
 
     return AppCard(
       child: Column(
@@ -642,12 +682,16 @@ class _MenuRow extends StatelessWidget {
     this.isLast = false,
     this.subtitle,
     this.locked = false,
+    this.tag,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
   final bool isLast;
+
+  /// A small highlighted tag before the chevron, e.g. "NEW".
+  final String? tag;
 
   /// Shown under the label — e.g. "Verify your account first" while [locked].
   final String? subtitle;
@@ -716,6 +760,25 @@ class _MenuRow extends StatelessWidget {
                 ],
               ),
             ),
+            if (tag != null) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: AppColors.accent,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  tag!,
+                  style: const TextStyle(
+                    fontSize: 10,
+                    fontWeight: AppFont.bold,
+                    letterSpacing: 0.8,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+            ],
             Icon(
               locked ? Icons.lock_outline_rounded : Icons.chevron_right_rounded,
               size: locked ? 18 : 22,

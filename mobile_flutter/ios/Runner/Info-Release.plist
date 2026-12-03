@@ -32,6 +32,8 @@
 	<string>Uniscope needs microphone access for audio calls with mentors.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Uniscope needs photo access to upload your verification document.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Uniscope saves your share card image to your photos.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Uniscope needs camera access to take a photo of your ID for mentor verification.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
@@ -116,5 +118,8 @@
 		     declaration with no real VoIP-push usage behind it. -->
 		<string>audio</string>
 	</array>
+	<!-- UNI-43: referral links go to app_links, not go_router. -->
+	<key>FlutterDeepLinkingEnabled</key>
+	<false/>
 </dict>
 </plist>

@@ -17,6 +17,7 @@ import '../universities/university_review_screen.dart'
     show CollegeReviewPromptBanner;
 import '../sessions/session_status.dart';
 import 'mentor_home_screen.dart' show mentorDashboardStatsProvider;
+import '../referrals/refer_home_card.dart';
 
 /// Mentor's Home tab — kept as the original rich overview (greeting,
 /// Today's Overview stats, Recent Sessions, Reviews, support banner), per
@@ -168,6 +169,11 @@ class MentorLandingScreen extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const CollegeReviewPromptBanner(),
+                    // UNI-43 Refer & Earn — near the top, so it is seen the
+                    // moment Home opens.
+                    const ReferHomeCard(
+                      margin: EdgeInsets.only(bottom: AppSpacing.lg),
+                    ),
                     const Text(
                       "Today's Overview",
                       style: TextStyle(

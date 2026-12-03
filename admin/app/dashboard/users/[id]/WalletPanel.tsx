@@ -12,6 +12,7 @@ const TYPE_LABELS: Record<string, string> = {
   REFUND: 'Refund',
   HOLD_RELEASE: 'Hold released',
   ADJUSTMENT: 'Admin adjustment',
+  REFERRAL_REWARD: 'Referral reward',
   PAYOUT: 'Payout',
 };
 

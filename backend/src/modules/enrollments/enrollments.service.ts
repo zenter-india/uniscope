@@ -6,6 +6,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import {
@@ -23,8 +24,13 @@ import { SlackNotifierService } from '../../common/slack/slack-notifier.service.
 import { PrismaService } from '../../database/prisma/prisma.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { CustomDegreesService } from '../profile-options/custom-degrees.service.js';
+import {
+  preferredSpelling,
+  specializationKey,
+} from '../profile-options/specialization-name.js';
 import { SpecializationSuggestionsService } from '../profile-options/specialization-suggestions.service.js';
 import { SUPABASE_BUCKETS, SUPABASE_CLIENT } from '../../supabase/index.js';
+import { ReferralsService } from '../referrals/referrals.service.js';
 import { UniversitiesService } from '../universities/universities.service.js';
 import { UsersService } from '../users/users.service.js';
 import {
@@ -40,6 +46,7 @@ import {
   accountExportColumns,
   accountStepOf,
   describeAccountFailure,
+  describeAccountStep,
   lastLine,
   type AccountStep,
 } from './lead-account-failure.js';
@@ -76,6 +83,9 @@ export class EnrollmentsService {
     private readonly universitiesService: UniversitiesService,
     private readonly customDegrees: CustomDegreesService,
     private readonly specializationSuggestions: SpecializationSuggestionsService,
+    // UNI-43: applies the referral code typed on the website mentor form.
+    // Last, and optional, so existing tests that build this service still work.
+    @Optional() private readonly referrals?: ReferralsService,
   ) {}
 
   /** Same phoneHash derivation as AuthService.verifyOtp's production
@@ -205,6 +215,24 @@ export class EnrollmentsService {
         realName: dto.fullName,
         profile,
       });
+
+    // UNI-43: a referral code typed on the mentor sign-up form. Only for a
+    // brand-new mentor account; a bad or unusable code never blocks sign-up.
+    const referralCode = (dto as { referralCode?: string }).referralCode;
+    if (
+      isNewUser &&
+      user.role === UserRole.MENTOR &&
+      referralCode &&
+      this.referrals
+    ) {
+      await this.referrals
+        .applyForNewAccount(user.id, referralCode)
+        .catch((err) =>
+          this.logger.warn(
+            `Referral code from the website form was not applied for ${user.id}: ${err}`,
+          ),
+        );
+    }
 
     // The alias they typed was already used, so they got the next free one
     // ("John" -> "John1"). Tell them, so a changed name is never a surprise.
@@ -541,6 +569,36 @@ export class EnrollmentsService {
     }
   }
 
+  /**
+   * Tells the team in Slack that a website sign-up did not finish becoming an
+   * account, with where it stopped and why. Slack otherwise only says that a new
+   * lead arrived, which is true whether or not the account was created, so
+   * without this a failure is visible only on the admin Account creation page.
+   * It runs inside the catch that keeps the public form working, so it must
+   * never throw, and it is not sent for an admin's retry (the admin is already
+   * looking).
+   */
+  private async alertAccountNotCreated(
+    role: 'aspirant' | 'mentor',
+    dto: BaseLeadDto,
+    err: unknown,
+  ): Promise<void> {
+    try {
+      let phone = dto.phone;
+      try {
+        phone = this.normalizePhone(dto.phone);
+      } catch {
+        // Shown as typed: the number itself may be why the account failed.
+      }
+      const step = describeAccountStep(accountStepOf(err));
+      await this.slack.send(
+        `:warning: A website sign-up did not finish becoming an account: ${role} ${dto.fullName.trim()} (${phone}).${step ? ` Stopped at: ${step}.` : ''} ${describeAccountFailure(err)} Details are under Account creation in the admin panel.`,
+      );
+    } catch (alertErr) {
+      this.logger.warn(`Slack alert for a failed account failed: ${alertErr}`);
+    }
+  }
+
   async createAspirantLead(
     dto: CreateAspirantLeadDto,
   ): Promise<EnrollmentLeadAcknowledgement> {
@@ -594,6 +652,7 @@ export class EnrollmentsService {
       );
       if (!accountCreated) {
         await this.recordAccountFailure(ack.id, err);
+        await this.alertAccountNotCreated('aspirant', dto, err);
       }
     }
 
@@ -690,8 +749,9 @@ export class EnrollmentsService {
       });
       if (!program) return;
 
+      const typedKey = specializationKey(specialization);
       const alreadyMapped = program.specializations.some(
-        (s) => s.toLowerCase() === specialization.toLowerCase(),
+        (s) => specializationKey(s) === typedKey,
       );
       if (alreadyMapped) return;
 
@@ -699,10 +759,14 @@ export class EnrollmentsService {
         where: { name: programName, university: { stream } },
         select: { specializations: true },
       });
-      const canonical = siblingPrograms
-        .flatMap((p) => p.specializations)
-        .find((s) => s.toLowerCase() === specialization.toLowerCase());
-      if (!canonical) return; // not a recognized value -- leave the curated dataset alone
+      const spellings = new Map<string, number>();
+      for (const s of siblingPrograms.flatMap((p) => p.specializations)) {
+        if (specializationKey(s) === typedKey) {
+          spellings.set(s, (spellings.get(s) ?? 0) + 1);
+        }
+      }
+      if (spellings.size === 0) return; // not a recognized value -- leave the curated dataset alone
+      const canonical = preferredSpelling(spellings);
 
       await this.prisma.program.update({
         where: { id: program.id },
@@ -819,6 +883,7 @@ export class EnrollmentsService {
       );
       if (!accountCreated) {
         await this.recordAccountFailure(ack.id, err);
+        await this.alertAccountNotCreated('mentor', dto, err);
       }
     }
 

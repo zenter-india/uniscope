@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/network/profile_options_api.dart';
 import '../../core/network/universities_api.dart';
 import '../../core/network/users_api.dart';
+import '../../core/referrals/referral_nudges.dart';
 import '../../core/theme/app_theme.dart';
 import '../../state/auth_controller.dart';
 import '../../widgets/app_widgets.dart';
@@ -357,6 +358,7 @@ class _AspirantOnboardingScreenState
       }
       if (!mounted) return;
       ref.read(authControllerProvider.notifier).clearNeedsOnboarding();
+      ref.read(referralJustOnboardedProvider.notifier).mark();
       context.go('/home');
     } catch (e) {
       if (!mounted) return;
@@ -386,22 +388,29 @@ class _AspirantOnboardingScreenState
 
   /// A qualification typed under "Others" that isn't a known/approved one yet
   /// goes to an admin; once approved it shows up as a chip for everyone next
-  /// time. Fire-and-forget: never blocks or fails onboarding.
+  /// time. If the aspirant typed a field of interest of their own, it is sent
+  /// under "Others" with that name, and the admin picks the real stream.
+  /// Fire-and-forget: never blocks or fails onboarding.
   void _queueCustomQualification() {
     if (_qualification != 'Others' || _qualificationFromList) return;
+    final stream = _stream;
+    if (stream == null) return;
     final text = _qualificationOtherController.text;
     if (!isNewCustomDegree(
-      stream: _stream,
+      stream: stream,
       text: text,
       base: _baseQualifications,
       approved: _approvedDegrees(),
     )) {
       return;
     }
+    final typedStream = stream == 'Others'
+        ? _streamOtherController.text.trim()
+        : null;
     unawaited(
       ref
           .read(profileOptionsApiProvider)
-          .submitDegree(stream: _stream!, name: text)
+          .submitDegree(stream: stream, name: text, requestedStream: typedStream)
           .catchError((Object _) {}),
     );
   }

@@ -11,6 +11,8 @@ export interface CustomDegree {
   status: CustomDegreeStatus;
   /** How many times people have typed this exact degree. */
   submissionCount: number;
+  /** Only when the stream is "Others": the stream name the person typed. */
+  requestedStream: string | null;
   createdAt: string;
   reviewedAt: string | null;
 }
@@ -32,18 +34,24 @@ export type ReviewResult =
   | { ok: false; error: string };
 
 /** Approve / reject / put back to pending. `name` optionally fixes the
- * spelling or casing at the same time (what users then see as the chip). */
+ * spelling or casing at the same time (what users then see as the chip), and
+ * `stream` sets the one stream the degree is shown under. */
 export async function reviewCustomDegree(
   id: string,
   status: CustomDegreeStatus,
   name?: string,
+  stream?: string,
 ): Promise<ReviewResult> {
   try {
     const degree = await backendFetch<CustomDegree>(
       `/admin/custom-degrees/${encodeURIComponent(id)}`,
       {
         method: 'PATCH',
-        body: JSON.stringify({ status, ...(name ? { name } : {}) }),
+        body: JSON.stringify({
+          status,
+          ...(name ? { name } : {}),
+          ...(stream ? { stream } : {}),
+        }),
       },
     );
     return { ok: true, degree };

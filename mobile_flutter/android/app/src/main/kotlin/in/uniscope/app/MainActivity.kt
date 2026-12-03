@@ -12,6 +12,8 @@ import android.provider.Settings
 import android.view.WindowManager
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import com.android.installreferrer.api.InstallReferrerClient
+import com.android.installreferrer.api.InstallReferrerStateListener
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -28,6 +30,9 @@ import io.flutter.plugin.common.MethodChannel
  * - `uniscope/call`: start/stop the ongoing-call foreground service, keep the
  *   screen awake during a call, and deliver the "End call" tap from the
  *   notification back to Flutter.
+ * - `uniscope/referral` (UNI-43): the https://uniscope.in/r/CODE link that
+ *   opened the app (App Links), plus Google Play's install referrer, which
+ *   carries the invite code from the website's Play Store link.
  */
 class MainActivity : FlutterActivity() {
     private val permissionsChannelName = "uniscope/permissions"
@@ -38,6 +43,7 @@ class MainActivity : FlutterActivity() {
     private var pendingMicResult: MethodChannel.Result? = null
 
     private var callChannel: MethodChannel? = null
+    private var referralChannel: MethodChannel? = null
 
     // Turns the screen off while the phone is held to the ear during a call
     // (cheek-tap protection). The OS drives it from the proximity sensor —
@@ -140,8 +146,64 @@ class MainActivity : FlutterActivity() {
             }
         }
 
+        // UNI-43 Refer & Earn.
+        referralChannel = MethodChannel(messenger, "uniscope/referral").also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    // The referral link this launch started from, if any.
+                    "getInitialLink" -> result.success(referralLinkFrom(intent))
+                    "getInstallReferrer" -> readInstallReferrer(result)
+                    else -> result.notImplemented()
+                }
+            }
+        }
+
         // A cold start via the notification's "End call" action.
         maybeReportEndFromNotification(intent)
+    }
+
+    /** Only https links on our own domain under /r/ — anything else is ignored. */
+    private fun referralLinkFrom(intent: Intent?): String? {
+        val data = intent?.data ?: return null
+        if (intent.action != Intent.ACTION_VIEW || data.scheme != "https") return null
+        val host = data.host ?: return null
+        if (host != "uniscope.in" && host != "www.uniscope.in") return null
+        return if (data.path?.startsWith("/r/") == true) data.toString() else null
+    }
+
+    /** Google Play's install referrer (string or null), answered exactly once. */
+    private fun readInstallReferrer(result: MethodChannel.Result) {
+        var answered = false
+        fun answer(value: String?) {
+            if (answered) return
+            answered = true
+            runOnUiThread { result.success(value) }
+        }
+        val client = try {
+            InstallReferrerClient.newBuilder(this).build()
+        } catch (_: Exception) {
+            answer(null)
+            return
+        }
+        try {
+            client.startConnection(object : InstallReferrerStateListener {
+                override fun onInstallReferrerSetupFinished(responseCode: Int) {
+                    val value = if (responseCode == InstallReferrerClient.InstallReferrerResponse.OK) {
+                        try { client.installReferrer.installReferrer } catch (_: Exception) { null }
+                    } else {
+                        null // not installed from Play, or Play unavailable
+                    }
+                    try { client.endConnection() } catch (_: Exception) {}
+                    answer(value)
+                }
+
+                override fun onInstallReferrerServiceDisconnected() {
+                    answer(null)
+                }
+            })
+        } catch (_: Exception) {
+            answer(null)
+        }
     }
 
     private fun playWarningBeep() {
@@ -180,6 +242,8 @@ class MainActivity : FlutterActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         maybeReportEndFromNotification(intent)
+        // App already running and a referral link was tapped.
+        referralLinkFrom(intent)?.let { referralChannel?.invokeMethod("onLink", it) }
     }
 
     private fun maybeReportEndFromNotification(intent: Intent?) {

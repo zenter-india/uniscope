@@ -19,6 +19,9 @@ export interface SettingDef {
   default: number;
   min: number;
   max: number;
+  /** Still read by the code (with its default), but not shown on the admin
+   * Settings page. */
+  hidden?: boolean;
 }
 
 export const SETTINGS_REGISTRY: SettingDef[] = [
@@ -41,6 +44,83 @@ export const SETTINGS_REGISTRY: SettingDef[] = [
     default: 48,
     min: 1,
     max: 336,
+  },
+  // ---- UNI-43 Refer & Earn ----
+  {
+    key: 'referralsEnabled',
+    label: 'Refer & Earn on (1) / paused (0)',
+    description:
+      'Paused stops anyone adding a new invite code. Referrals that already exist still pay out as normal.',
+    unit: '',
+    default: 1,
+    min: 0,
+    max: 1,
+    hidden: true,
+  },
+  {
+    key: 'referralMonthlyLimit',
+    label: 'Referral rewards per person per month',
+    description:
+      'Most rewards one person can earn in a calendar month. 0 = no limit. Extra qualifying referrals are marked "Limit reached" and not paid.',
+    unit: 'rewards',
+    default: 0,
+    min: 0,
+    max: 1000,
+    hidden: true,
+  },
+  {
+    key: 'referralNudgeDays',
+    label: 'Remind invited mentors after',
+    description:
+      'An invited mentor who has not sent their college ID by then gets one reminder to finish verification.',
+    unit: 'days',
+    default: 2,
+    min: 1,
+    max: 30,
+    hidden: true,
+  },
+  // ---- Reminders (see RemindersService) ----
+  // Things unread/unanswered for over 7 days are treated as stale and never
+  // reminded about.
+  {
+    key: 'messageReminderAfterHours',
+    label: 'Unread message reminder: send after',
+    description:
+      'Someone who has had an unread chat message for this many hours gets one notification saying how many messages are waiting. 0 turns this reminder off.',
+    unit: 'hours',
+    default: 24,
+    min: 0,
+    max: 168,
+  },
+  {
+    key: 'messageReminderRepeatHours',
+    label: 'Unread message reminder: repeat every',
+    description:
+      'While the messages are still unread, send the reminder again this often. 0 = send it only once. Messages unread for more than 7 days are not reminded about.',
+    unit: 'hours',
+    default: 0,
+    min: 0,
+    max: 168,
+  },
+  {
+    key: 'callReminderAfterHours',
+    label: 'Waiting call request reminder: send after',
+    description:
+      'A mentor who has had a call request waiting for a reply for this many hours gets one notification saying how many are waiting. 0 turns this reminder off.',
+    unit: 'hours',
+    default: 24,
+    min: 0,
+    max: 168,
+  },
+  {
+    key: 'callReminderRepeatHours',
+    label: 'Waiting call request reminder: repeat every',
+    description:
+      'While the request is still waiting, send the reminder again this often. 0 = send it only once. Requests waiting for more than 7 days are not reminded about.',
+    unit: 'hours',
+    default: 0,
+    min: 0,
+    max: 168,
   },
 ];
 

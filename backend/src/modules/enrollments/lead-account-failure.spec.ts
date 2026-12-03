@@ -129,9 +129,11 @@ describe('the "no account" rules', () => {
 function setup() {
   const update = jest.fn().mockResolvedValue({});
   const provision = jest.fn().mockResolvedValue('user1');
+  const send = jest.fn().mockResolvedValue(undefined);
   const svc = Object.assign(Object.create(EnrollmentsService.prototype), {
     prisma: { enrollmentLead: { update } },
     logger: { error: jest.fn(), warn: jest.fn() },
+    slack: { send },
     assertPhoneAvailable: jest.fn().mockResolvedValue(undefined),
     resolveUniversityId: jest.fn().mockResolvedValue(null),
     upsertLead: jest
@@ -140,7 +142,7 @@ function setup() {
     provisionAccountFromLead: provision,
     queueTypedChoices: jest.fn().mockResolvedValue(undefined),
   }) as EnrollmentsService;
-  return { svc, update, provision };
+  return { svc, update, provision, send };
 }
 
 const aspirantDto = {
@@ -730,5 +732,128 @@ describe('exporting the sign-ups without an account', () => {
       'Not recorded',
       '',
     ]);
+  });
+});
+
+describe('the Slack alert for a sign-up that did not finish', () => {
+  const clash = new Error(
+    'Unique constraint failed on the constraint: `users_display_name_lower_key`',
+  );
+
+  it('tells the team who it was, where it stopped and why, for an aspirant', async () => {
+    const { svc, send, provision } = setup();
+    provision.mockRejectedValue(new AccountStepError('account', clash));
+
+    await svc.createAspirantLead(aspirantDto);
+
+    expect(send).toHaveBeenCalledTimes(1);
+    const text = send.mock.calls[0][0] as string;
+    expect(text).toContain('aspirant Asha (+919876543210)');
+    expect(text).toContain('Stopped at: Creating the account.');
+    expect(text).toContain('The alias is already in use by another account.');
+    expect(text).toContain('Account creation in the admin panel');
+  });
+
+  it('does the same for a mentor, with the step it stopped at', async () => {
+    const { svc, send, provision } = setup();
+    (svc as any).upsertLead = jest
+      .fn()
+      .mockResolvedValue({ id: 'lead2', role: 'MENTOR', status: 'NEW' });
+    provision.mockRejectedValue(
+      new AccountStepError('document', new Error('Timed out')),
+    );
+
+    await svc.createMentorLead(mentorDto);
+
+    expect(send).toHaveBeenCalledTimes(1);
+    const text = send.mock.calls[0][0] as string;
+    expect(text).toContain('mentor Ravi (+919876543210)');
+    expect(text).toContain('Stopped at: Sending the college ID for review.');
+    expect(text).toContain('Timed out.');
+  });
+
+  it('still alerts when the error carries no step, without a "Stopped at"', async () => {
+    const { svc, send, provision } = setup();
+    provision.mockRejectedValue(new Error('Something broke'));
+
+    await svc.createAspirantLead(aspirantDto);
+
+    const text = send.mock.calls[0][0] as string;
+    expect(text).toContain('Something broke.');
+    expect(text).not.toContain('Stopped at');
+  });
+
+  it('shows the number as typed when it cannot be read', async () => {
+    const { svc, send } = setup();
+
+    await svc.createAspirantLead({
+      ...aspirantDto,
+      phone: 'not-a-number',
+    });
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0][0] as string).toContain('(not-a-number)');
+  });
+
+  it('sends nothing when the account was created', async () => {
+    const { svc, send } = setup();
+
+    await svc.createAspirantLead(aspirantDto);
+    await svc.createMentorLead(mentorDto);
+
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing when only a step after the account failed', async () => {
+    const { svc, send } = setup();
+    (svc as any).queueTypedChoices = jest
+      .fn()
+      .mockRejectedValue(new Error('queue down'));
+
+    await svc.createAspirantLead(aspirantDto);
+    await svc.createMentorLead(mentorDto);
+
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('keeps answering the form when Slack itself fails', async () => {
+    const { svc, send, provision } = setup();
+    provision.mockRejectedValue(new AccountStepError('account', clash));
+    send.mockRejectedValue(new Error('slack down'));
+
+    await expect(svc.createAspirantLead(aspirantDto)).resolves.toMatchObject({
+      id: 'lead1',
+    });
+  });
+
+  it('is not sent when an admin retries and it fails again', async () => {
+    const send = jest.fn().mockResolvedValue(undefined);
+    const svc = Object.assign(Object.create(EnrollmentsService.prototype), {
+      prisma: {
+        enrollmentLead: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: 'lead1',
+            role: 'ASPIRANT',
+            phone: '+919876543210',
+            fullName: 'Asha',
+            alias: 'Asha',
+            convertedUserId: null,
+            languages: [],
+            availableDays: [],
+            yearInfoPrivate: false,
+          }),
+          update: jest.fn().mockResolvedValue({}),
+        },
+      },
+      logger: { error: jest.fn(), warn: jest.fn() },
+      slack: { send },
+      provisionAccountFromLead: jest
+        .fn()
+        .mockRejectedValue(new AccountStepError('account', clash)),
+    }) as EnrollmentsService;
+
+    await expect(svc.retryAccount('lead1')).rejects.toThrow();
+
+    expect(send).not.toHaveBeenCalled();
   });
 });
