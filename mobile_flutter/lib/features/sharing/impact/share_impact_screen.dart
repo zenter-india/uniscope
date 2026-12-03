@@ -393,107 +393,117 @@ class _ShareImpactScreenState extends ConsumerState<ShareImpactScreen> {
                         },
                       ),
                       const SizedBox(height: 16),
-                      _Panel(
-                        children: [
-                          // The see-through card is always white, so the
-                          // switch is for the other looks only.
-                          if (_style != ImpactStyle.transparent)
-                            SwitchListTile(
-                              dense: true,
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                              ),
-                              title: const Text.rich(
-                                style: _rowStyle,
-                                TextSpan(
-                                  text: 'White typography',
-                                  children: [
-                                    TextSpan(
-                                      text: ' (for dark photos)',
-                                      style: TextStyle(
-                                        color: AppColors.textSecondary,
-                                        fontWeight: AppFont.regular,
+                      // Signature, Minimal and Dark have no options of their own.
+                      if (_style == ImpactStyle.photo ||
+                          _style == ImpactStyle.transparent) ...[
+                        _Panel(
+                          children: [
+                            // Only the Photo look has a text colour to choose: the
+                            // other looks have fixed colours, and the see-through
+                            // card is always white.
+                            if (_style == ImpactStyle.photo)
+                              SwitchListTile(
+                                dense: true,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                ),
+                                title: const Text.rich(
+                                  style: _rowStyle,
+                                  TextSpan(
+                                    text: 'White typography',
+                                    children: [
+                                      TextSpan(
+                                        text: ' (for dark photos)',
+                                        style: TextStyle(
+                                          color: AppColors.textSecondary,
+                                          fontWeight: AppFont.regular,
+                                        ),
                                       ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
+                                ),
+                                value: _whiteText,
+                                activeTrackColor: _kBrandGreen,
+                                onChanged: (v) =>
+                                    setState(() => _whiteText = v),
+                              ),
+                            // The photo belongs to the Photo look only.
+                            if (_style == ImpactStyle.photo) ...[
+                              const Divider(height: 1),
+                              ListTile(
+                                dense: true,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                ),
+                                title: const Text.rich(
+                                  style: _rowStyle,
+                                  TextSpan(
+                                    text: 'Background photo',
+                                    children: [
+                                      TextSpan(
+                                        text: ' · add or reposition',
+                                        style: TextStyle(
+                                          color: AppColors.textSecondary,
+                                          fontWeight: AppFont.regular,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                trailing: const Icon(
+                                  Icons.chevron_right_rounded,
+                                ),
+                                onTap: () => _photoOptions(data),
+                              ),
+                            ],
+                            // Photo look: move and resize the details on it.
+                            if (_style == ImpactStyle.photo) ...[
+                              const Divider(height: 1),
+                              ListTile(
+                                dense: true,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                ),
+                                title: const Text.rich(
+                                  style: _rowStyle,
+                                  TextSpan(
+                                    text: 'Details',
+                                    children: [
+                                      TextSpan(
+                                        text: ' · drag and resize',
+                                        style: TextStyle(
+                                          color: AppColors.textSecondary,
+                                          fontWeight: AppFont.regular,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                trailing: const Icon(
+                                  Icons.chevron_right_rounded,
+                                ),
+                                onTap: () => _placeDetails(data),
+                              ),
+                            ],
+                            // Transparent look: what it is and how to use it.
+                            if (_style == ImpactStyle.transparent)
+                              const Padding(
+                                padding: EdgeInsets.fromLTRB(14, 10, 14, 12),
+                                child: Text(
+                                  'Saves a see-through picture of just the '
+                                  'details. Add it over any photo in Instagram, '
+                                  'WhatsApp status and more. Some gallery apps '
+                                  'show it on black.',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.textSecondary,
+                                  ),
                                 ),
                               ),
-                              value: _whiteText,
-                              activeTrackColor: _kBrandGreen,
-                              onChanged: (v) => setState(() => _whiteText = v),
-                            ),
-                          // The photo belongs to the Photo look only.
-                          if (_style == ImpactStyle.photo) ...[
-                            const Divider(height: 1),
-                            ListTile(
-                              dense: true,
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                              ),
-                              title: const Text.rich(
-                                style: _rowStyle,
-                                TextSpan(
-                                  text: 'Background photo',
-                                  children: [
-                                    TextSpan(
-                                      text: ' · add or reposition',
-                                      style: TextStyle(
-                                        color: AppColors.textSecondary,
-                                        fontWeight: AppFont.regular,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              trailing: const Icon(Icons.chevron_right_rounded),
-                              onTap: () => _photoOptions(data),
-                            ),
                           ],
-                          // Photo look: move and resize the details on it.
-                          if (_style == ImpactStyle.photo) ...[
-                            const Divider(height: 1),
-                            ListTile(
-                              dense: true,
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                              ),
-                              title: const Text.rich(
-                                style: _rowStyle,
-                                TextSpan(
-                                  text: 'Details',
-                                  children: [
-                                    TextSpan(
-                                      text: ' · drag and resize',
-                                      style: TextStyle(
-                                        color: AppColors.textSecondary,
-                                        fontWeight: AppFont.regular,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              trailing: const Icon(Icons.chevron_right_rounded),
-                              onTap: () => _placeDetails(data),
-                            ),
-                          ],
-                          // Transparent look: what it is and how to use it.
-                          if (_style == ImpactStyle.transparent)
-                            const Padding(
-                              padding: EdgeInsets.fromLTRB(14, 10, 14, 12),
-                              child: Text(
-                                'Saves a see-through picture of just the '
-                                'details. Add it over any photo in Instagram, '
-                                'WhatsApp status and more. Some gallery apps '
-                                'show it on black.',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: AppColors.textSecondary,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
                       _Panel(
                         children: [
                           Padding(

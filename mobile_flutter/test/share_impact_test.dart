@@ -205,7 +205,8 @@ void main() {
       // There is no earnings switch: the card always shows what was earned.
       expect(find.text('Show earnings'), findsNothing);
       expect(find.text('Earned'), findsOneWidget);
-      expect(find.textContaining('White typography'), findsOneWidget);
+      // The text colour switch belongs to the Photo look only.
+      expect(find.textContaining('White typography'), findsNothing);
       // The photo belongs to the Photo look only.
       expect(find.textContaining('Background photo'), findsNothing);
       expect(find.text('Your referral code'), findsOneWidget);
