@@ -24,6 +24,7 @@ import { SlackNotifierService } from '../../common/slack/slack-notifier.service.
 import { PrismaService } from '../../database/prisma/prisma.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { CustomDegreesService } from '../profile-options/custom-degrees.service.js';
+import { specializationKey } from '../profile-options/specialization-name.js';
 import { SpecializationSuggestionsService } from '../profile-options/specialization-suggestions.service.js';
 import { SUPABASE_BUCKETS, SUPABASE_CLIENT } from '../../supabase/index.js';
 import { ReferralsService } from '../referrals/referrals.service.js';
@@ -713,8 +714,9 @@ export class EnrollmentsService {
       });
       if (!program) return;
 
+      const typedKey = specializationKey(specialization);
       const alreadyMapped = program.specializations.some(
-        (s) => s.toLowerCase() === specialization.toLowerCase(),
+        (s) => specializationKey(s) === typedKey,
       );
       if (alreadyMapped) return;
 
@@ -724,7 +726,7 @@ export class EnrollmentsService {
       });
       const canonical = siblingPrograms
         .flatMap((p) => p.specializations)
-        .find((s) => s.toLowerCase() === specialization.toLowerCase());
+        .find((s) => specializationKey(s) === typedKey);
       if (!canonical) return; // not a recognized value -- leave the curated dataset alone
 
       await this.prisma.program.update({

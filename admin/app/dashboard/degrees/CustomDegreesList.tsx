@@ -23,6 +23,22 @@ const STATUS_LABEL: Record<CustomDegreeStatus, string> = {
   REJECTED: 'Rejected',
 };
 
+// The app's own streams — a degree is shown under exactly one of these.
+// Matches CUSTOM_DEGREE_STREAMS in the backend ("Others" is only the parking
+// place for a degree someone typed under a stream of their own).
+const STREAMS = [
+  'Medical',
+  'Dental',
+  'Engineering',
+  'Arts & Humanities',
+  'Commerce & Business',
+  'Law',
+  'Design',
+];
+
+/** A degree whose stream is still "Others" has no real stream yet. */
+const isParked = (stream: string) => !STREAMS.includes(stream);
+
 export function CustomDegreesList({
   status,
   initialItems,
@@ -48,17 +64,29 @@ export function CustomDegreesList({
 function DegreeCard({ degree }: { degree: CustomDegree }) {
   const [row, setRow] = useState(degree);
   const [name, setName] = useState(degree.name);
+  // Empty while the degree is still parked under "Others" — the admin must pick.
+  const [stream, setStream] = useState(isParked(degree.stream) ? '' : degree.stream);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
+  const streamChanged = stream !== '' && stream !== row.stream;
+  const changed = name.trim() !== row.name || streamChanged;
+
   const apply = (status: CustomDegreeStatus) => {
     setError(null);
+    if (status === 'APPROVED' && stream === '') {
+      const message = 'Choose the stream this degree belongs to first.';
+      setError(message);
+      toast.error(message);
+      return;
+    }
     startTransition(async () => {
       const trimmed = name.trim();
       const res = await reviewCustomDegree(
         row.id,
         status,
         trimmed && trimmed !== row.name ? trimmed : undefined,
+        streamChanged ? stream : undefined,
       );
       if (!res.ok) {
         setError(res.error);
@@ -67,9 +95,10 @@ function DegreeCard({ degree }: { degree: CustomDegree }) {
       }
       setRow(res.degree);
       setName(res.degree.name);
+      setStream(isParked(res.degree.stream) ? '' : res.degree.stream);
       toast.success(
         status === 'APPROVED'
-          ? `"${res.degree.name}" approved — it will show for everyone next time.`
+          ? `"${res.degree.name}" approved under ${res.degree.stream} — it will show for everyone next time.`
           : status === 'REJECTED'
             ? `"${res.degree.name}" rejected.`
             : `"${res.degree.name}" moved back to pending.`,
@@ -81,7 +110,12 @@ function DegreeCard({ degree }: { degree: CustomDegree }) {
     <Card className="p-4">
       <div className="flex flex-wrap items-center gap-2">
         <Badge tone={STATUS_TONE[row.status]}>{STATUS_LABEL[row.status]}</Badge>
-        <Badge>{row.stream}</Badge>
+        <Badge>{isParked(row.stream) ? 'Stream not chosen yet' : row.stream}</Badge>
+        {row.requestedStream && (
+          <span className="text-xs text-zinc-500 dark:text-zinc-400">
+            they typed the stream: <strong>{row.requestedStream}</strong>
+          </span>
+        )}
         <span className="text-xs text-zinc-500 dark:text-zinc-400">
           typed {row.submissionCount} time{row.submissionCount === 1 ? '' : 's'}
         </span>
@@ -99,6 +133,23 @@ function DegreeCard({ degree }: { degree: CustomDegree }) {
           aria-label="Degree name shown to users"
           className={`${fieldClass} sm:max-w-sm`}
         />
+        <select
+          value={stream}
+          onChange={(e) => setStream(e.target.value)}
+          aria-label="Stream this degree is shown under"
+          className={`${fieldClass} sm:max-w-[14rem]`}
+        >
+          {stream === '' && (
+            <option value="" disabled>
+              Choose a stream…
+            </option>
+          )}
+          {STREAMS.map((s) => (
+            <option key={s} value={s}>
+              {s}
+            </option>
+          ))}
+        </select>
         <div className="flex flex-wrap gap-2">
           {row.status !== 'APPROVED' && (
             <Button
@@ -110,9 +161,9 @@ function DegreeCard({ degree }: { degree: CustomDegree }) {
               {isPending ? 'Saving…' : 'Approve'}
             </Button>
           )}
-          {row.status === 'APPROVED' && name.trim() !== row.name && (
+          {row.status === 'APPROVED' && changed && (
             <Button size="sm" variant="primary" onClick={() => apply('APPROVED')} disabled={isPending}>
-              Save new name
+              Save changes
             </Button>
           )}
           {row.status !== 'REJECTED' && (

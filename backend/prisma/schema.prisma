@@ -974,6 +974,9 @@ model CustomDegree {
   /// User id of the first person who typed it. Plain column (no relation) so
   /// a deleted/anonymised user never blocks or cascades into this list.
   firstSubmittedBy String?            @map("first_submitted_by")
+  /// Only on an entry parked under stream "Others": the stream name the person
+  /// typed themselves. A hint for the admin, who picks the real stream.
+  requestedStream  String?            @map("requested_stream") @db.VarChar(60)
   reviewedBy       String?            @map("reviewed_by")
   reviewedAt       DateTime?          @map("reviewed_at") @db.Timestamptz
   createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz

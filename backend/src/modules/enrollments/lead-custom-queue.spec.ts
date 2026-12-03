@@ -30,8 +30,22 @@ describe('customDegreeToQueue — which typed courses go to an admin', () => {
     expect(customDegreeToQueue('Law', 'x')).toBeNull();
   });
 
-  it('ignores a free-typed stream and odd characters', () => {
-    expect(customDegreeToQueue('Culinary Arts', 'Pastry Diploma')).toBeNull();
+  it('parks a course under "Others" when the person typed their own stream', () => {
+    expect(customDegreeToQueue('Culinary Arts', 'Pastry Diploma')).toEqual({
+      stream: 'Others',
+      name: 'Pastry Diploma',
+      requestedStream: 'Culinary Arts',
+    });
+    // No usable typed stream: still queued, just without the hint.
+    expect(customDegreeToQueue('Others', 'Pastry Diploma')).toEqual({
+      stream: 'Others',
+      name: 'Pastry Diploma',
+    });
+    // Built-in choices are still skipped for a typed stream.
+    expect(customDegreeToQueue('Culinary Arts', 'UG')).toBeNull();
+  });
+
+  it('ignores a missing stream and odd characters', () => {
     expect(customDegreeToQueue(undefined, 'Pastry Diploma')).toBeNull();
     expect(customDegreeToQueue('Law', 'LLB <script>')).toBeNull();
     expect(customDegreeToQueue('Law', 'a'.repeat(51))).toBeNull();

@@ -22,13 +22,23 @@ class ProfileOptionsApi {
 
   /// Queues a degree the user typed under "Others" for admin approval. The
   /// same degree typed again only counts one more request on the server.
+  ///
+  /// When the person typed a stream of their own, send [stream] "Others" and
+  /// the typed name as [requestedStream]: an admin then picks the real stream
+  /// before the degree is shown to anyone.
   Future<void> submitDegree({
     required String stream,
     required String name,
+    String? requestedStream,
   }) async {
+    final typedStream = requestedStream?.trim() ?? '';
     await _dio.post<void>(
       '/profile-options/degrees',
-      data: {'stream': stream, 'name': name.trim()},
+      data: {
+        'stream': stream,
+        'name': name.trim(),
+        if (typedStream.isNotEmpty) 'requestedStream': typedStream,
+      },
     );
   }
 
