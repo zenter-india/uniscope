@@ -14,6 +14,7 @@ import {
   MENTORSHIP_TIMINGS,
   LANGUAGES,
 } from "../lib/options";
+import { mergeSpecializations } from "../lib/specialization-names";
 import { useMultiStep } from "../lib/useMultiStep";
 import { ALIAS_TAKEN_MESSAGE, useAliasCheck } from "../lib/useAliasCheck";
 import { PHONE_TAKEN_MESSAGE, usePhoneCheck } from "../lib/usePhoneCheck";
@@ -587,7 +588,7 @@ export function AspirantForm({ onExit }: { onExit: () => void }) {
                 // to fewer options while the fetch is still in flight.
                 <SearchableCombobox
                   value={form.specialization}
-                  options={Array.from(new Set([...MEDICAL_SPECIALIZATIONS, ...streamWideSpecializations])).sort()}
+                  options={mergeSpecializations(MEDICAL_SPECIALIZATIONS as unknown as string[], streamWideSpecializations)}
                   placeholder="Select or type to search…"
                   onChange={(v) => set("specialization", v)}
                 />
