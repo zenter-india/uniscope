@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/network/referrals_api.dart' show referralsProvider;
 import '../../core/referrals/referral_nudges.dart';
+import '../../core/sharing/share_impact_nudge.dart';
 import '../../core/theme/app_theme.dart';
 import '../../widgets/app_widgets.dart';
 import '../promotions/promotion_popup.dart';
@@ -38,15 +39,13 @@ class MainShell extends ConsumerWidget {
     // tab's icon. Watching this here means the badge stays live even while
     // the user is on a completely different tab.
     final sessions = ref.watch(sessionsListProvider).asData?.value ?? const [];
-    final totalUnread = sessions.fold<int>(
-      0,
-      (sum, s) => sum + s.unreadCount,
-    );
-    // UNI-43: a small dot on the Profile tab (where Refer and earn lives)
-    // until the user has opened Refer and earn once. Also keeps the summary
+    final totalUnread = sessions.fold<int>(0, (sum, s) => sum + s.unreadCount);
+    // UNI-43/UNI-42: a small dot on the Profile tab (where Refer and earn and
+    // Share your impact live) until the user has opened each once. Also keeps the summary
     // loaded for the whole shell, so Home, Wallet and the prompt share it.
     ref.watch(referralsProvider);
-    final referIsNew = ref.watch(referralIsNewProvider);
+    final referIsNew =
+        ref.watch(referralIsNewProvider) || ref.watch(shareImpactIsNewProvider);
 
     return Scaffold(
       body: navigationShell,
@@ -166,9 +165,7 @@ class _TabButton extends StatelessWidget {
                   vertical: 5,
                 ),
                 decoration: BoxDecoration(
-                  color: focused
-                      ? AppColors.primaryLight
-                      : Colors.transparent,
+                  color: focused ? AppColors.primaryLight : Colors.transparent,
                   borderRadius: BorderRadius.circular(AppRadius.full),
                 ),
                 child: Icon(
