@@ -24,22 +24,15 @@ const _rowStyle = TextStyle(
   color: AppColors.textPrimary,
 );
 
-/// The four numbers on the card. With "Show earnings" off, the money figure is
-/// swapped for the mentor's rating (or sessions if they have none yet) so the
-/// card still has four cells.
+/// The four numbers on the card: lifetime earnings, lives impacted, minutes
+/// mentored and chats.
 ImpactCardData buildImpactCardData(
   MentorDashboardStats stats, {
   required String referralCode,
-  required bool showEarnings,
 }) {
-  final first = showEarnings
-      ? ImpactStat('Earned', formatRupeesIndian(stats.totalEarningsMinor / 100))
-      : stats.rating != null
-      ? ImpactStat('Rating', '${stats.rating!.toStringAsFixed(1)} ★')
-      : ImpactStat('Sessions', '${stats.totalSessionsCount}');
   return ImpactCardData(
     stats: [
-      first,
+      ImpactStat('Earned', formatRupeesIndian(stats.totalEarningsMinor / 100)),
       ImpactStat('Lives impacted', '${stats.studentsHelpedCount}'),
       ImpactStat('Minutes mentored', '${stats.totalMinutesConsulted}'),
       ImpactStat('Chats', '${stats.chatsCount}'),
@@ -103,7 +96,6 @@ class _ShareImpactScreenState extends ConsumerState<ShareImpactScreen> {
   // Just the details of the Transparent look, with nothing behind them.
   final _detailsKey = GlobalKey();
   ImpactStyle _style = ImpactStyle.signature;
-  bool _showEarnings = true;
   bool _whiteText = false;
   Uint8List? _photoBytes;
   PhotoAdjust _adjust = const PhotoAdjust();
@@ -324,11 +316,7 @@ class _ShareImpactScreenState extends ConsumerState<ShareImpactScreen> {
           onAction: () => ref.invalidate(mentorDashboardStatsProvider),
         ),
         data: (stats) {
-          final data = buildImpactCardData(
-            stats,
-            referralCode: code,
-            showEarnings: _showEarnings,
-          );
+          final data = buildImpactCardData(stats, referralCode: code);
           return Column(
             children: [
               Expanded(
@@ -407,23 +395,9 @@ class _ShareImpactScreenState extends ConsumerState<ShareImpactScreen> {
                       const SizedBox(height: 16),
                       _Panel(
                         children: [
-                          SwitchListTile(
-                            dense: true,
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                            ),
-                            title: const Text(
-                              'Show earnings',
-                              style: _rowStyle,
-                            ),
-                            value: _showEarnings,
-                            activeTrackColor: _kBrandGreen,
-                            onChanged: (v) => setState(() => _showEarnings = v),
-                          ),
                           // The see-through card is always white, so the
                           // switch is for the other looks only.
-                          if (_style != ImpactStyle.transparent) ...[
-                            const Divider(height: 1),
+                          if (_style != ImpactStyle.transparent)
                             SwitchListTile(
                               dense: true,
                               contentPadding: const EdgeInsets.symmetric(
@@ -448,7 +422,6 @@ class _ShareImpactScreenState extends ConsumerState<ShareImpactScreen> {
                               activeTrackColor: _kBrandGreen,
                               onChanged: (v) => setState(() => _whiteText = v),
                             ),
-                          ],
                           // The photo belongs to the Photo look only.
                           if (_style == ImpactStyle.photo) ...[
                             const Divider(height: 1),
@@ -504,8 +477,7 @@ class _ShareImpactScreenState extends ConsumerState<ShareImpactScreen> {
                             ),
                           ],
                           // Transparent look: what it is and how to use it.
-                          if (_style == ImpactStyle.transparent) ...[
-                            const Divider(height: 1),
+                          if (_style == ImpactStyle.transparent)
                             const Padding(
                               padding: EdgeInsets.fromLTRB(14, 10, 14, 12),
                               child: Text(
@@ -519,7 +491,6 @@ class _ShareImpactScreenState extends ConsumerState<ShareImpactScreen> {
                                 ),
                               ),
                             ),
-                          ],
                         ],
                       ),
                       const SizedBox(height: 12),
