@@ -190,7 +190,7 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.text('You and the mentor get ₹50 each.'), findsOneWidget);
+    expect(find.text('You and the mentor both get ₹50 each.'), findsOneWidget);
     expect(find.text('Aspirants cannot join with a code.'), findsNothing);
     expect(
       find.textContaining('Aspirants cannot join with a code'),
