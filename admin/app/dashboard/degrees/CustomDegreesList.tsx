@@ -1,11 +1,12 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useEffect, useState, useTransition } from 'react';
 import { InfiniteList } from '../../../components/InfiniteList';
 import { Badge, Button, Card, fieldClass } from '../../../components/ui';
 import { toast } from '../../../lib/toast';
 import {
   loadCustomDegrees,
+  loadExistingDegrees,
   reviewCustomDegree,
   type CustomDegree,
   type CustomDegreeStatus,
@@ -67,10 +68,31 @@ function DegreeCard({ degree }: { degree: CustomDegree }) {
   // Empty while the degree is still parked under "Others" — the admin must pick.
   const [stream, setStream] = useState(isParked(degree.stream) ? '' : degree.stream);
   const [error, setError] = useState<string | null>(null);
+  // Courses the chosen stream already has, and the one the admin says this is.
+  const [fetched, setFetched] = useState<{ stream: string; names: string[] } | null>(null);
+  const [sameAs, setSameAs] = useState('');
   const [isPending, startTransition] = useTransition();
+
+  useEffect(() => {
+    if (stream === '' || row.status === 'APPROVED') return;
+    let live = true;
+    loadExistingDegrees(stream).then((names) => {
+      if (live) setFetched({ stream, names });
+    });
+    return () => {
+      live = false;
+    };
+  }, [stream, row.status]);
+  const existing =
+    fetched && fetched.stream === stream && row.status !== 'APPROVED' ? fetched.names : [];
 
   const streamChanged = stream !== '' && stream !== row.stream;
   const changed = name.trim() !== row.name || streamChanged;
+
+  const pickExisting = (value: string) => {
+    setSameAs(value);
+    if (value) setName(value);
+  };
 
   const apply = (status: CustomDegreeStatus) => {
     setError(null);
@@ -85,7 +107,8 @@ function DegreeCard({ degree }: { degree: CustomDegree }) {
       const res = await reviewCustomDegree(
         row.id,
         status,
-        trimmed && trimmed !== row.name ? trimmed : undefined,
+        // A duplicate keeps its own spelling; only a real rename is sent.
+        !sameAs && trimmed && trimmed !== row.name ? trimmed : undefined,
         streamChanged ? stream : undefined,
       );
       if (!res.ok) {
@@ -135,7 +158,10 @@ function DegreeCard({ degree }: { degree: CustomDegree }) {
         />
         <select
           value={stream}
-          onChange={(e) => setStream(e.target.value)}
+          onChange={(e) => {
+            setStream(e.target.value);
+            setSameAs('');
+          }}
           aria-label="Stream this degree is shown under"
           className={`${fieldClass} sm:max-w-[14rem]`}
         >
@@ -150,8 +176,28 @@ function DegreeCard({ degree }: { degree: CustomDegree }) {
             </option>
           ))}
         </select>
+        {row.status !== 'APPROVED' && existing.length > 0 && (
+          <select
+            value={sameAs}
+            onChange={(e) => pickExisting(e.target.value)}
+            aria-label="Already in the list? Pick the existing course"
+            className={`${fieldClass} sm:max-w-[14rem]`}
+          >
+            <option value="">Already in the list?</option>
+            {existing.map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+        )}
         <div className="flex flex-wrap gap-2">
-          {row.status !== 'APPROVED' && (
+          {sameAs && row.status !== 'REJECTED' && (
+            <Button size="sm" variant="danger" onClick={() => apply('REJECTED')} disabled={isPending}>
+              {isPending ? 'Saving…' : 'Duplicate of existing'}
+            </Button>
+          )}
+          {!sameAs && row.status !== 'APPROVED' && (
             <Button
               size="sm"
               variant="successSolid"
@@ -166,7 +212,7 @@ function DegreeCard({ degree }: { degree: CustomDegree }) {
               Save changes
             </Button>
           )}
-          {row.status !== 'REJECTED' && (
+          {!sameAs && row.status !== 'REJECTED' && (
             <Button size="sm" variant="danger" onClick={() => apply('REJECTED')} disabled={isPending}>
               Reject
             </Button>
