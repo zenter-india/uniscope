@@ -36,6 +36,14 @@ const DEFAULT_DEGREES = ['UG', 'PG', 'Doctorate', 'Others'] as const;
 /** Offered first on the aspirant form's qualification list, in every stream. */
 const ALWAYS_STANDARD = ['Higher Secondary (12th)'] as const;
 
+/** The built-in degree choices for a stream, without the catch-all "Others". */
+export function builtInDegrees(stream: string): string[] {
+  return [
+    ...(STANDARD_DEGREES_BY_STREAM[stream] ?? DEFAULT_DEGREES),
+    ...ALWAYS_STANDARD,
+  ].filter((d) => d.toLowerCase() !== 'others');
+}
+
 /** Collapses whitespace like the approval services do, so "B.  Pharm" and
  * "b.pharm" are one entry. */
 export function tidyTypedName(raw: string): string {
