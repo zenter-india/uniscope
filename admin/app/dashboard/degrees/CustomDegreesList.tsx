@@ -69,22 +69,22 @@ function DegreeCard({ degree }: { degree: CustomDegree }) {
   const [stream, setStream] = useState(isParked(degree.stream) ? '' : degree.stream);
   const [error, setError] = useState<string | null>(null);
   // Courses the chosen stream already has, and the one the admin says this is.
-  const [existing, setExisting] = useState<string[]>([]);
+  const [fetched, setFetched] = useState<{ stream: string; names: string[] } | null>(null);
   const [sameAs, setSameAs] = useState('');
   const [isPending, startTransition] = useTransition();
 
   useEffect(() => {
-    setSameAs('');
-    if (stream === '' || row.status === 'APPROVED') {
-      setExisting([]);
-      return;
-    }
+    if (stream === '' || row.status === 'APPROVED') return;
     let live = true;
-    loadExistingDegrees(stream).then((names) => live && setExisting(names));
+    loadExistingDegrees(stream).then((names) => {
+      if (live) setFetched({ stream, names });
+    });
     return () => {
       live = false;
     };
   }, [stream, row.status]);
+  const existing =
+    fetched && fetched.stream === stream && row.status !== 'APPROVED' ? fetched.names : [];
 
   const streamChanged = stream !== '' && stream !== row.stream;
   const changed = name.trim() !== row.name || streamChanged;
@@ -158,7 +158,10 @@ function DegreeCard({ degree }: { degree: CustomDegree }) {
         />
         <select
           value={stream}
-          onChange={(e) => setStream(e.target.value)}
+          onChange={(e) => {
+            setStream(e.target.value);
+            setSameAs('');
+          }}
           aria-label="Stream this degree is shown under"
           className={`${fieldClass} sm:max-w-[14rem]`}
         >
