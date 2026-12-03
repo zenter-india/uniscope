@@ -111,11 +111,7 @@ void main() {
 
   group('buildImpactCardData', () {
     test('uses the lifetime numbers, with earnings in rupees', () {
-      final d = buildImpactCardData(
-        _stats(),
-        referralCode: 'UNS123',
-        showEarnings: true,
-      );
+      final d = buildImpactCardData(_stats(), referralCode: 'UNS123');
       expect(d.stats.map((s) => '${s.label}=${s.value}'), [
         'Earned=₹12,500',
         'Lives impacted=28',
@@ -123,27 +119,6 @@ void main() {
         'Chats=256',
       ]);
       expect(d.referralCode, 'UNS123');
-    });
-
-    test('with earnings hidden the money cell shows the rating instead', () {
-      final d = buildImpactCardData(
-        _stats(),
-        referralCode: 'X',
-        showEarnings: false,
-      );
-      expect(d.stats.first.label, 'Rating');
-      expect(d.stats.first.value, '4.8 ★');
-      expect(d.stats.map((s) => s.value).join(), isNot(contains('₹')));
-    });
-
-    test('with earnings hidden and no rating yet it shows sessions', () {
-      final d = buildImpactCardData(
-        _stats(rating: null),
-        referralCode: 'X',
-        showEarnings: false,
-      );
-      expect(d.stats.first.label, 'Sessions');
-      expect(d.stats.first.value, '40');
     });
   });
 
@@ -227,7 +202,9 @@ void main() {
       for (final s in ImpactStyle.values) {
         expect(find.text(s.label), findsOneWidget);
       }
-      expect(find.text('Show earnings'), findsOneWidget);
+      // There is no earnings switch: the card always shows what was earned.
+      expect(find.text('Show earnings'), findsNothing);
+      expect(find.text('Earned'), findsOneWidget);
       expect(find.textContaining('White typography'), findsOneWidget);
       // The photo belongs to the Photo look only.
       expect(find.textContaining('Background photo'), findsNothing);
@@ -260,19 +237,6 @@ void main() {
       await tester.tap(find.text('Signature'));
       await tester.pumpAndSettle();
       expect(_card(tester).style, ImpactStyle.signature);
-    });
-
-    testWidgets('Show earnings off removes the rupee figure from the card', (
-      tester,
-    ) async {
-      await _phone(tester);
-      await tester.pumpWidget(_screen());
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.text('Show earnings'));
-      await tester.pumpAndSettle();
-      expect(find.text('₹12,500'), findsNothing);
-      expect(find.text('Rating'), findsOneWidget);
     });
 
     testWidgets('Photo asks for a photo first, then shows it behind the card', (
