@@ -179,12 +179,18 @@ void main() {
       200,
       scrollable: find.byType(Scrollable).first,
     );
-    await t.tap(find.text('How it works and rules'));
-    await t.pumpAndSettle();
+    // The steps are open from the start (no tap needed).
     expect(
-      find.text('You get ₹50 when Uniscope verifies them.'),
+      find.text('Share your referral code with a PG mentor.'),
       findsOneWidget,
     );
+    expect(
+      find.text(
+        'Once the PG mentor joins with your referral code and gets verified with their profile.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('You and the mentor get ₹50 each.'), findsOneWidget);
     expect(find.text('Aspirants can’t join with a code.'), findsNothing);
     expect(
       find.textContaining('Aspirants can’t join with a code'),
@@ -201,6 +207,16 @@ void main() {
     );
     expect(find.text('10 Uniminutes'), findsOneWidget); // Earned
     expect(find.text('Invite a PG mentor, earn 5 Uniminutes'), findsOneWidget);
+    // An aspirant is paid in Uniminutes; the new mentor still gets Rs 50.
+    await t.scrollUntilVisible(
+      find.text('You get 5 Uniminutes and the mentor gets ₹50.'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(
+      find.text('You get 5 Uniminutes and the mentor gets ₹50.'),
+      findsOneWidget,
+    );
     expect(
       find.textContaining(
         '5 Uniminutes when a PG mentor you invite is verified',

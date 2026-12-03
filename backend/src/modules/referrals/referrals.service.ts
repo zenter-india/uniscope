@@ -769,7 +769,9 @@ export class ReferralsService {
     const referral = await this.prisma.referral.findUnique({
       where: { id: referralId },
       include: {
-        invitee: { select: { displayName: true } },
+        invitee: {
+          select: { displayName: true, wallet: { select: { id: true } } },
+        },
         referrer: {
           select: {
             id: true,
@@ -823,6 +825,25 @@ export class ReferralsService {
       idempotencyKey: `referral:${referral.id}`,
       note: `Referral reward: ${referral.invitee.displayName} ${ledgerReason}`,
     });
+
+    // The invited mentor gets the same amount (both get Rs 50). Paid before the
+    // referral is marked REWARDED, and with its own idempotency key, so a retry
+    // after a failure here pays whoever is still owed and nobody twice.
+    let inviteeCredited = false;
+    if (referral.invitee.wallet) {
+      inviteeCredited = await this.wallet.applyLedgerEntry({
+        walletId: referral.invitee.wallet.id,
+        type: LedgerEntryType.REFERRAL_REWARD,
+        amountMinor: amount,
+        idempotencyKey: `referral-invitee:${referral.id}`,
+        note: 'Welcome bonus: you joined with an invite code',
+      });
+    } else {
+      this.logger.warn(
+        `Referral ${referral.id}: invited mentor has no wallet — welcome bonus not paid`,
+      );
+    }
+
     await this.prisma.referral.update({
       where: { id: referral.id },
       data: {
@@ -831,6 +852,14 @@ export class ReferralsService {
         rewardedAt: new Date(),
       },
     });
+    if (inviteeCredited) {
+      await this.notifySafe(referral.inviteeId, {
+        type: NotificationType.PAYMENT,
+        title: 'Welcome bonus',
+        body: `${rupeesLabel(amount)} added to your wallet for joining Uniscope with an invite code.`,
+        metadata: { kind: 'referral_welcome_bonus' },
+      });
+    }
     if (credited) {
       await this.notifySafe(referral.referrer.id, {
         type: NotificationType.PAYMENT,
@@ -936,6 +965,7 @@ export class ReferralsService {
         referrer: {
           select: { id: true, role: true, wallet: { select: { id: true } } },
         },
+        invitee: { select: { wallet: { select: { id: true } } } },
       },
     });
     if (!referral) throw new NotFoundException('Referral not found');
@@ -961,6 +991,26 @@ export class ReferralsService {
         note: `Referral reward reversed by admin: ${reason}`,
       });
     }
+    // The invited mentor's welcome bonus is taken back too, if it was paid.
+    let inviteeReversed = false;
+    if (
+      referral.status === ReferralStatus.REWARDED &&
+      referral.invitee.wallet
+    ) {
+      const bonus = await this.prisma.ledgerEntry.findUnique({
+        where: { idempotencyKey: `referral-invitee:${referral.id}` },
+        select: { amountMinor: true },
+      });
+      if (bonus) {
+        inviteeReversed = await this.wallet.applyLedgerEntry({
+          walletId: referral.invitee.wallet.id,
+          type: LedgerEntryType.ADJUSTMENT,
+          amountMinor: -bonus.amountMinor,
+          idempotencyKey: `referral-invitee-reversal:${referral.id}`,
+          note: `Welcome bonus reversed by admin: ${reason}`,
+        });
+      }
+    }
     await this.prisma.referral.update({
       where: { id },
       data: {
@@ -976,6 +1026,14 @@ export class ReferralsService {
         title: 'Referral reward reversed',
         body: `${this.rewardLabelFor(referral.referrer.role, referral.rewardMinor!)} was removed from your wallet because a referral didn't meet the rules. Contact support if you think this is a mistake.`,
         metadata: { kind: 'referral_reversed' },
+      });
+    }
+    if (inviteeReversed) {
+      await this.notifySafe(referral.inviteeId, {
+        type: NotificationType.PAYMENT,
+        title: 'Welcome bonus reversed',
+        body: `${rupeesLabel(REFERRAL_REWARD_MINOR)} was removed from your wallet because a referral didn't meet the rules. Contact support if you think this is a mistake.`,
+        metadata: { kind: 'referral_welcome_bonus_reversed' },
       });
     }
     return this.adminDetail(id);
