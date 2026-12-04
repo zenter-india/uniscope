@@ -57,7 +57,6 @@ const NAV_SECTIONS: {
 
 /** Which count each menu entry shows. */
 const BADGE_KEY: Record<string, keyof NavBadges> = {
-  '/dashboard/leads': 'leads',
   '/dashboard/leads/account-creation': 'accountCreation',
   '/dashboard/verification': 'verification',
   '/dashboard/moderation': 'moderation',
@@ -65,7 +64,6 @@ const BADGE_KEY: Record<string, keyof NavBadges> = {
   '/dashboard/degrees': 'degrees',
   '/dashboard/support': 'support',
   '/dashboard/specializations': 'specializations',
-  '/dashboard/data-import': 'dataImport',
 };
 
 const BADGE_REFRESH_MS = 60_000;

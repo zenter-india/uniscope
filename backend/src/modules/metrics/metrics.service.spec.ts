@@ -33,6 +33,7 @@ function prismaWithNewUsers(count: number) {
     university: { count: jest.fn().mockResolvedValue(0) },
     enrollmentLead: { count: jest.fn().mockResolvedValue(0) },
     report: { count: jest.fn().mockResolvedValue(0) },
+    verificationRequest: { count: jest.fn().mockResolvedValue(0) },
   } as unknown as PrismaService;
 }
 
