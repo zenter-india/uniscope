@@ -36,7 +36,6 @@ export async function globalSearch(q: string): Promise<GlobalSearchResult> {
 }
 
 export interface NavBadges {
-  leads: number;
   accountCreation: number;
   verification: number;
   moderation: number;
@@ -44,7 +43,6 @@ export interface NavBadges {
   degrees: number;
   support: number;
   specializations: number;
-  dataImport: number;
 }
 
 /** How many items wait on an admin in each side-menu entry. Null when the

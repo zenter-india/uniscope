@@ -109,7 +109,6 @@ export interface DashboardMetrics {
 
 /** Items waiting on an admin, per side-menu entry. */
 export interface NavBadges {
-  leads: number;
   accountCreation: number;
   verification: number;
   moderation: number;
@@ -117,7 +116,6 @@ export interface NavBadges {
   degrees: number;
   support: number;
   specializations: number;
-  dataImport: number;
 }
 
 @Injectable()
@@ -127,7 +125,6 @@ export class MetricsService {
   /** Cheap counts only (no row scans) for the admin side-menu badges. */
   async getNavBadges(): Promise<NavBadges> {
     const [
-      leads,
       accountCreation,
       verification,
       moderation,
@@ -136,11 +133,7 @@ export class MetricsService {
       supportChannels,
       technicalReports,
       specializations,
-      dataImport,
     ] = await Promise.all([
-        this.prisma.enrollmentLead.count({
-          where: { status: EnrollmentLeadStatus.NEW },
-        }),
         this.prisma.enrollmentLead.count({ where: LEAD_ACCOUNT_FAILED }),
         this.prisma.user.count({
           where: { verificationStatus: { in: IN_REVIEW } },
@@ -165,16 +158,11 @@ export class MetricsService {
         this.prisma.specializationSuggestion.count({
           where: { status: 'PENDING' },
         }),
-        // Captured and diffed, but not yet applied by an admin.
-        this.prisma.dataImportJob.count({
-          where: { status: 'COMPLETED', appliedAt: null },
-        }),
       ]);
     const awaitingReply = supportChannels.filter(
       (c) => c.messages[0] && c.messages[0].senderId !== SUPPORT_ACCOUNT_ID,
     ).length;
     return {
-      leads,
       accountCreation,
       verification,
       moderation,
@@ -182,7 +170,6 @@ export class MetricsService {
       degrees,
       support: awaitingReply + technicalReports,
       specializations,
-      dataImport,
     };
   }
 
