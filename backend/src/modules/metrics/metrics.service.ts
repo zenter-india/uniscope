@@ -135,8 +135,11 @@ export class MetricsService {
       specializations,
     ] = await Promise.all([
         this.prisma.enrollmentLead.count({ where: LEAD_ACCOUNT_FAILED }),
-        this.prisma.user.count({
-          where: { verificationStatus: { in: IN_REVIEW } },
+        // Count the requests the Verification page lists (same status filter
+        // as VerificationService.findQueue), not users whose status flag says
+        // "in review" - a user can carry that flag with no request to show.
+        this.prisma.verificationRequest.count({
+          where: { status: { in: IN_REVIEW } },
         }),
         this.prisma.report.count({ where: { status: 'OPEN' } }),
         this.prisma.payoutRequest.count({
