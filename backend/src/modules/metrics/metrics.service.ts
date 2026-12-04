@@ -300,8 +300,10 @@ export class MetricsService {
         where: { status: EnrollmentLeadStatus.NEW },
       }),
       this.prisma.enrollmentLead.count({ where: LEAD_ACCOUNT_FAILED }),
-      this.prisma.user.count({
-        where: { verificationStatus: { in: IN_REVIEW } },
+      // Requests on the Verification page (see getNavBadges), not users an
+      // admin has locked with the UNDER_REVIEW flag.
+      this.prisma.verificationRequest.count({
+        where: { status: { in: IN_REVIEW } },
       }),
       this.prisma.report.count({ where: { status: 'OPEN' } }),
       this.prisma.payoutRequest.count({
