@@ -18,6 +18,11 @@ import { MetricsService } from './metrics.service.js';
 export class MetricsController {
   constructor(private readonly metricsService: MetricsService) {}
 
+  @Get('badges')
+  badges() {
+    return this.metricsService.getNavBadges();
+  }
+
   @Get()
   overview(@Query() query: MetricsQueryDto) {
     // A custom range (from + to) wins over the preset `days`.

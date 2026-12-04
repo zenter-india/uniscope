@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import {
+  ChatChannelType,
   EnrollmentLeadStatus,
   LedgerEntryType,
   PayoutStatus,
@@ -8,6 +9,7 @@ import {
   VerificationStatus,
 } from '@prisma/client';
 import { PrismaService } from '../../database/prisma/prisma.service.js';
+import { SUPPORT_ACCOUNT_ID } from '../chat/chat.service.js';
 import { LEAD_ACCOUNT_FAILED } from '../enrollments/lead-account-failure.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -105,9 +107,84 @@ export interface DashboardMetrics {
   };
 }
 
+/** Items waiting on an admin, per side-menu entry. */
+export interface NavBadges {
+  leads: number;
+  accountCreation: number;
+  verification: number;
+  moderation: number;
+  payouts: number;
+  degrees: number;
+  support: number;
+  specializations: number;
+  dataImport: number;
+}
+
 @Injectable()
 export class MetricsService {
   constructor(private readonly prisma: PrismaService) {}
+
+  /** Cheap counts only (no row scans) for the admin side-menu badges. */
+  async getNavBadges(): Promise<NavBadges> {
+    const [
+      leads,
+      accountCreation,
+      verification,
+      moderation,
+      payouts,
+      degrees,
+      supportChannels,
+      technicalReports,
+      specializations,
+      dataImport,
+    ] = await Promise.all([
+        this.prisma.enrollmentLead.count({
+          where: { status: EnrollmentLeadStatus.NEW },
+        }),
+        this.prisma.enrollmentLead.count({ where: LEAD_ACCOUNT_FAILED }),
+        this.prisma.user.count({
+          where: { verificationStatus: { in: IN_REVIEW } },
+        }),
+        this.prisma.report.count({ where: { status: 'OPEN' } }),
+        this.prisma.payoutRequest.count({
+          where: { status: { in: OPEN_PAYOUTS } },
+        }),
+        this.prisma.customDegree.count({ where: { status: 'PENDING' } }),
+        // Support threads whose newest message is from the user, not staff.
+        this.prisma.chatChannel.findMany({
+          where: { type: ChatChannelType.SUPPORT, supportUserId: { not: null } },
+          select: {
+            messages: {
+              orderBy: { createdAt: 'desc' },
+              take: 1,
+              select: { senderId: true },
+            },
+          },
+        }),
+        this.prisma.technicalReport.count({ where: { status: 'OPEN' } }),
+        this.prisma.specializationSuggestion.count({
+          where: { status: 'PENDING' },
+        }),
+        // Captured and diffed, but not yet applied by an admin.
+        this.prisma.dataImportJob.count({
+          where: { status: 'COMPLETED', appliedAt: null },
+        }),
+      ]);
+    const awaitingReply = supportChannels.filter(
+      (c) => c.messages[0] && c.messages[0].senderId !== SUPPORT_ACCOUNT_ID,
+    ).length;
+    return {
+      leads,
+      accountCreation,
+      verification,
+      moderation,
+      payouts,
+      degrees,
+      support: awaitingReply + technicalReports,
+      specializations,
+      dataImport,
+    };
+  }
 
   /** Rolling window ending now: 1 = last 24 hours, 7/30/90 = last N days. */
   async getOverview(days: number): Promise<DashboardMetrics> {
