@@ -342,17 +342,28 @@ class _StatsCard extends StatelessWidget {
     Widget stat(String label, String value, {bool strong = false}) => Expanded(
       child: Column(
         children: [
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: strong ? AppFont.xl : AppFont.lg,
-              fontWeight: AppFont.bold,
-              color: strong ? AppColors.primary : AppColors.textPrimary,
+          // One line, centred, shrinks if needed: "0 Uniminutes" (aspirant)
+          // is much longer than "₹0" (mentor) and used to wrap mid-word.
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                value,
+                maxLines: 1,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: strong ? AppFont.xl : AppFont.lg,
+                  fontWeight: AppFont.bold,
+                  color: strong ? AppColors.primary : AppColors.textPrimary,
+                ),
+              ),
             ),
           ),
           const SizedBox(height: 2),
           Text(
             label,
+            textAlign: TextAlign.center,
             style: const TextStyle(
               fontSize: AppFont.xs,
               color: AppColors.textSecondary,
