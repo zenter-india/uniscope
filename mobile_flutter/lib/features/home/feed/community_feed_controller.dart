@@ -121,10 +121,12 @@ class CommunityFeedController extends Notifier<CommunityFeedState> {
     );
   }
 
-  /// The single "Spark" reaction: tapping it again takes it back. Returns
-  /// an error message when the server refused, null on success.
-  Future<String?> toggleSpark(ScopePost p) async {
-    final next = p.myReaction != null ? null : Reaction.helpful;
+  /// Reacts to a post with [next], or takes the reaction back when [next] is
+  /// null. Choosing a different reaction replaces the old one; a tap on the
+  /// reaction button passes Spark, or null if one is already set. Returns an
+  /// error message when the server refused, null on success.
+  Future<String?> react(ScopePost p, Reaction? next) async {
+    if (next == p.myReaction) return null;
     final counts = Map<Reaction, int>.from(p.counts);
     if (p.myReaction != null) {
       counts[p.myReaction!] = (counts[p.myReaction!] ?? 1) - 1;

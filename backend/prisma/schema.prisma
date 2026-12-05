@@ -978,10 +978,15 @@ enum CommunityContentStatus {
   DELETED
 }
 
+/// HELPFUL is the "Spark" reaction (the default tap). INSPIRING is an older
+/// reaction that is no longer offered; existing ones still count.
 enum CommunityReaction {
   HELPFUL
   SAME_HERE
   INSPIRING
+  INSIGHTFUL
+  SUPPORT
+  CELEBRATE
 }
 
 enum CommunityReportStatus {

@@ -121,33 +121,77 @@ PostType postTypeFromWire(String? s) => PostType.values.firstWhere(
       orElse: () => PostType.insight,
     );
 
-/// Reactions. Deliberately not a plain "like": each one says why the post mattered.
-enum Reaction { helpful, sameHere, inspiring }
+/// Reactions. Deliberately not a plain "like": each one says why the post
+/// mattered. Tapping reacts with Spark (the default); pressing and holding
+/// opens the row of [kPickerReactions] to choose another.
+/// [inspiring] is an older reaction that is no longer offered; existing ones
+/// still count and show as a Spark.
+enum Reaction { helpful, insightful, support, celebrate, sameHere, inspiring }
+
+/// The reactions offered in the picker, in order.
+const kPickerReactions = [
+  Reaction.helpful,
+  Reaction.insightful,
+  Reaction.support,
+  Reaction.celebrate,
+  Reaction.sameHere,
+];
 
 extension ReactionX on Reaction {
   String get label => switch (this) {
         Reaction.helpful => 'Spark',
+        Reaction.insightful => 'Insightful',
+        Reaction.support => 'Support',
+        Reaction.celebrate => 'Celebrate',
         Reaction.sameHere => 'Same here',
-        Reaction.inspiring => 'Inspiring',
+        Reaction.inspiring => 'Spark',
       };
 
   String get wire => switch (this) {
         Reaction.helpful => 'HELPFUL',
+        Reaction.insightful => 'INSIGHTFUL',
+        Reaction.support => 'SUPPORT',
+        Reaction.celebrate => 'CELEBRATE',
         Reaction.sameHere => 'SAME_HERE',
         Reaction.inspiring => 'INSPIRING',
       };
 
   IconData get icon => switch (this) {
-        Reaction.helpful => Icons.auto_awesome_outlined,
+        Reaction.helpful || Reaction.inspiring => Icons.auto_awesome_outlined,
+        Reaction.insightful => Icons.lightbulb_outline_rounded,
+        Reaction.support => Icons.volunteer_activism_outlined,
+        Reaction.celebrate => Icons.celebration_outlined,
         Reaction.sameHere => Icons.waving_hand_outlined,
-        Reaction.inspiring => Icons.auto_awesome_outlined,
       };
 
   IconData get iconOn => switch (this) {
-        Reaction.helpful => Icons.auto_awesome,
+        Reaction.helpful || Reaction.inspiring => Icons.auto_awesome,
+        Reaction.insightful => Icons.lightbulb_rounded,
+        Reaction.support => Icons.volunteer_activism_rounded,
+        Reaction.celebrate => Icons.celebration_rounded,
         Reaction.sameHere => Icons.waving_hand_rounded,
-        Reaction.inspiring => Icons.auto_awesome_rounded,
       };
+
+  /// The reaction's colour (icon when chosen, and its circle in the picker).
+  Color get color => switch (this) {
+        Reaction.helpful || Reaction.inspiring => const Color(0xFFB7791F),
+        Reaction.insightful => const Color(0xFFD99A00),
+        Reaction.support => const Color(0xFF7C5CBF),
+        Reaction.celebrate => const Color(0xFF2F9E5B),
+        Reaction.sameHere => const Color(0xFF2B7BB9),
+      };
+
+  /// A soft background for the chip and the picker circle.
+  Color get tint => switch (this) {
+        Reaction.helpful || Reaction.inspiring => const Color(0xFFFFF4D6),
+        Reaction.insightful => const Color(0xFFFFF0C2),
+        Reaction.support => const Color(0xFFEFE8FB),
+        Reaction.celebrate => const Color(0xFFE2F5EA),
+        Reaction.sameHere => const Color(0xFFE3F0FB),
+      };
+
+  /// What the chip and the stacked summary show: a legacy Inspiring counts as Spark.
+  Reaction get shown => this == Reaction.inspiring ? Reaction.helpful : this;
 }
 
 Reaction? reactionFromWire(String? s) {
@@ -309,6 +353,21 @@ class ScopePost {
   final ScopePoll? poll;
 
   int count(Reaction r) => counts[r] ?? 0;
+
+  /// Every reaction on the post, whichever kind.
+  int get totalReactions => counts.values.fold(0, (sum, n) => sum + n);
+
+  /// The kinds of reaction people used, most used first (at most [max]).
+  /// An older Inspiring counts as Spark.
+  List<Reaction> topReactions([int max = 3]) {
+    final byKind = <Reaction, int>{};
+    counts.forEach((r, n) {
+      if (n > 0) byKind[r.shown] = (byKind[r.shown] ?? 0) + n;
+    });
+    final kinds = byKind.keys.toList()
+      ..sort((a, b) => byKind[b]!.compareTo(byKind[a]!));
+    return kinds.take(max).toList();
+  }
 
   ScopeTheme get scopeTheme => kScopeThemes[theme % kScopeThemes.length];
 

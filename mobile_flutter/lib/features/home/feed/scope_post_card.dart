@@ -201,7 +201,7 @@ class ScopePostCard extends StatelessWidget {
   const ScopePostCard({
     super.key,
     required this.post,
-    required this.onSpark,
+    required this.onReact,
     required this.onSave,
     required this.onShare,
     required this.onComments,
@@ -212,7 +212,8 @@ class ScopePostCard extends StatelessWidget {
   });
 
   final ScopePost post;
-  final VoidCallback onSpark;
+  /// The viewer's new reaction (null takes it back).
+  final void Function(Reaction? reaction) onReact;
   final VoidCallback onSave;
   final VoidCallback onShare;
   final VoidCallback onComments;
@@ -351,16 +352,11 @@ class ScopePostCard extends StatelessWidget {
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: [
-                      // One reaction, "Spark" (stored as HELPFUL). Its count includes any older
-                      // Same here / Inspiring reactions.
+                      // Tap = Spark (tap again to take it back); press and hold
+                      // to pick another reaction.
                       Padding(
                         padding: const EdgeInsets.only(right: 6),
-                        child: _ReactionChip(
-                          reaction: Reaction.helpful,
-                          count: Reaction.values.fold(0, (sum, r) => sum + post.count(r)),
-                          on: post.myReaction != null,
-                          onTap: onSpark,
-                        ),
+                        child: _ReactionChip(post: post, onReact: onReact),
                       ),
                       _CountChip(
                         icon: Icons.chat_bubble_outline_rounded,
@@ -630,55 +626,230 @@ class _CountChip extends StatelessWidget {
   }
 }
 
+/// The reaction button. Tap reacts with Spark (or takes the reaction back);
+/// press and hold (or right-click) opens the picker. Once chosen, the button
+/// shows the viewer's own reaction, and next to it the kinds people used and
+/// the total.
 class _ReactionChip extends StatelessWidget {
-  const _ReactionChip({
-    required this.reaction,
-    required this.count,
-    required this.on,
-    required this.onTap,
-  });
+  const _ReactionChip({required this.post, required this.onReact});
 
-  final Reaction reaction;
-  final int count;
-  final bool on;
-  final VoidCallback onTap;
+  final ScopePost post;
+  final void Function(Reaction? reaction) onReact;
+
+  Future<void> _pick(BuildContext context) async {
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null) return;
+    final mine = post.myReaction?.shown;
+    final chosen = await showReactionPicker(
+      context,
+      box.localToGlobal(Offset.zero) & box.size,
+      current: mine,
+    );
+    if (chosen == null) return;
+    onReact(chosen == mine ? null : chosen);
+  }
 
   @override
   Widget build(BuildContext context) {
-    // A sparked post glows gold, so it reads as something special, not a
-    // plain like.
-    final fg = on ? const Color(0xFFB7791F) : AppColors.textSecondary;
-    return Tooltip(
-      message: reaction.label,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(99),
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-          decoration: BoxDecoration(
-            color: on ? const Color(0xFFFFF4D6) : Colors.transparent,
-            borderRadius: BorderRadius.circular(99),
-            border: Border.all(color: on ? const Color(0xFFF2C94C) : AppColors.border),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              AnimatedScale(
-                scale: on ? 1.2 : 1,
-                duration: const Duration(milliseconds: 180),
-                curve: Curves.easeOutBack,
-                child: Icon(on ? reaction.iconOn : reaction.icon, size: 17, color: fg),
+    final mine = post.myReaction?.shown;
+    final fg = mine?.color ?? AppColors.textSecondary;
+    final top = post.topReactions();
+    final total = post.totalReactions;
+    return Builder(
+      builder: (ctx) => Tooltip(
+        message: 'Tap to Spark. Press and hold for more reactions.',
+        child: InkWell(
+          borderRadius: BorderRadius.circular(99),
+          onTap: () => onReact(post.myReaction != null ? null : Reaction.helpful),
+          onLongPress: () => _pick(ctx),
+          onSecondaryTap: () => _pick(ctx),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: BoxDecoration(
+              color: mine?.tint ?? Colors.transparent,
+              borderRadius: BorderRadius.circular(99),
+              border: Border.all(
+                color: mine == null ? AppColors.border : mine.color.withValues(alpha: 0.45),
               ),
-              const SizedBox(width: 5),
-              Text(
-                count > 0 ? '${reaction.label}  $count' : reaction.label,
-                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: fg),
-              ),
-            ],
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AnimatedScale(
+                  scale: mine != null ? 1.2 : 1,
+                  duration: const Duration(milliseconds: 180),
+                  curve: Curves.easeOutBack,
+                  child: Icon(
+                    (mine ?? Reaction.helpful).let((r) => mine != null ? r.iconOn : r.icon),
+                    size: 17,
+                    color: fg,
+                  ),
+                ),
+                const SizedBox(width: 5),
+                Text(
+                  mine?.label ?? 'Spark',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: fg),
+                ),
+                if (total > 0) ...[
+                  const SizedBox(width: 8),
+                  _ReactionStack(kinds: top),
+                  const SizedBox(width: 4),
+                  Text(
+                    '$total',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                      color: mine == null ? AppColors.textSecondary : fg,
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
         ),
       ),
+    );
+  }
+}
+
+extension _Let<T> on T {
+  R let<R>(R Function(T) f) => f(this);
+}
+
+/// Small overlapping circles, one per kind of reaction the post got.
+class _ReactionStack extends StatelessWidget {
+  const _ReactionStack({required this.kinds});
+  final List<Reaction> kinds;
+
+  @override
+  Widget build(BuildContext context) {
+    const size = 18.0;
+    const overlap = 6.0;
+    return SizedBox(
+      width: size + (kinds.length - 1) * (size - overlap),
+      height: size,
+      child: Stack(
+        children: [
+          for (var i = kinds.length - 1; i >= 0; i--)
+            Positioned(
+              left: i * (size - overlap),
+              child: Container(
+                width: size,
+                height: size,
+                decoration: BoxDecoration(
+                  color: kinds[i].tint,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white, width: 1.5),
+                ),
+                child: Icon(kinds[i].iconOn, size: 10, color: kinds[i].color),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Opens the row of reactions just above [anchor] (the reaction button) and
+/// returns the one chosen, or null if dismissed.
+Future<Reaction?> showReactionPicker(
+  BuildContext context,
+  Rect anchor, {
+  Reaction? current,
+}) {
+  return showGeneralDialog<Reaction>(
+    context: context,
+    useRootNavigator: true,
+    barrierDismissible: true,
+    barrierLabel: 'Close reactions',
+    barrierColor: Colors.transparent,
+    transitionDuration: const Duration(milliseconds: 170),
+    pageBuilder: (_, __, ___) => _ReactionPicker(anchor: anchor, current: current),
+    transitionBuilder: (_, anim, __, child) => FadeTransition(
+      opacity: anim,
+      child: ScaleTransition(
+        scale: CurvedAnimation(parent: anim, curve: Curves.easeOutBack),
+        alignment: Alignment.bottomLeft,
+        child: child,
+      ),
+    ),
+  );
+}
+
+class _ReactionPicker extends StatelessWidget {
+  const _ReactionPicker({required this.anchor, this.current});
+  final Rect anchor;
+  final Reaction? current;
+
+  @override
+  Widget build(BuildContext context) {
+    final screen = MediaQuery.of(context).size;
+    const itemW = 58.0;
+    const height = 76.0;
+    final width = kPickerReactions.length * itemW + 16;
+    final left = anchor.left.clamp(8.0, (screen.width - width - 8).clamp(8.0, screen.width));
+    // Above the button; below it when there is no room above.
+    var top = anchor.top - height - 8;
+    if (top < MediaQuery.of(context).padding.top + 8) top = anchor.bottom + 8;
+
+    return Stack(
+      children: [
+        Positioned(
+          left: left,
+          top: top,
+          child: Material(
+            elevation: 10,
+            shadowColor: const Color(0x33102A43),
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(38),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final r in kPickerReactions)
+                    InkWell(
+                      borderRadius: BorderRadius.circular(18),
+                      onTap: () => Navigator.of(context).pop(r),
+                      child: SizedBox(
+                        width: itemW,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 42,
+                              height: 42,
+                              decoration: BoxDecoration(
+                                color: r.tint,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: current == r ? r.color : Colors.transparent,
+                                  width: 2,
+                                ),
+                              ),
+                              child: Icon(r.iconOn, size: 22, color: r.color),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              r.label,
+                              maxLines: 1,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: current == r ? FontWeight.w800 : FontWeight.w600,
+                                color: current == r ? r.color : AppColors.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

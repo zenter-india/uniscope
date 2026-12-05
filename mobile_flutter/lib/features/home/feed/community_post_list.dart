@@ -74,8 +74,8 @@ class _CommunityPostListState extends ConsumerState<CommunityPostList> {
     if (count != null && mounted) _list.setCommentCount(p.id, count);
   }
 
-  Future<void> _spark(ScopePost p) async {
-    final err = await _list.toggleSpark(p);
+  Future<void> _react(ScopePost p, Reaction? r) async {
+    final err = await _list.react(p, r);
     if (err != null && mounted) showAppSnackBar(context, err);
   }
 
@@ -123,7 +123,7 @@ class _CommunityPostListState extends ConsumerState<CommunityPostList> {
             child: ScopePostCard(
               key: ValueKey(p.id),
               post: p,
-              onSpark: () => _spark(p),
+              onReact: (r) => _react(p, r),
               onSave: () => _save(p),
               onShare: () => _share(p),
               onComments: () => _comments(p),
