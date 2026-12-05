@@ -139,6 +139,28 @@ export class CreateCommunityCommentDto {
   @IsString()
   @Length(1, MAX_COMMENT_CHARS)
   text!: string;
+
+  /** Set to reply to a comment (replies are one level deep). */
+  @IsOptional()
+  @IsUUID()
+  parentId?: string;
+}
+
+/** Admin: add a word to block, or clear a built-in word as a false alarm. */
+export class CommunityWordRuleDto {
+  /** One word, letters only (any script), 2 to 40 characters. */
+  @IsString()
+  @Length(2, 40)
+  word!: string;
+
+  @IsIn(['BLOCK', 'ALLOW'])
+  kind!: 'BLOCK' | 'ALLOW';
+}
+
+export class CommunityCheckTextDto {
+  @IsString()
+  @Length(1, 2000)
+  text!: string;
 }
 
 export class CreateCommunityReportDto {

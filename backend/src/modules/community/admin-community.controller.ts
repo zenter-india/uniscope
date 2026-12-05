@@ -22,6 +22,8 @@ import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../../auth/guards/roles.guard.js';
 import { CommunityService } from './community.service.js';
 import {
+  CommunityCheckTextDto,
+  CommunityWordRuleDto,
   CreateCommunityBanDto,
   ResolveCommunityReportDto,
   SetContentStatusDto,
@@ -100,5 +102,27 @@ export class AdminCommunityController {
   @Delete('bans/:userId')
   unban(@Param('userId', ParseUUIDPipe) userId: string) {
     return this.service.adminUnban(userId);
+  }
+
+  /** The built-in word list plus the words admins added or cleared. */
+  @Get('words')
+  words() {
+    return this.service.adminListWords();
+  }
+
+  @Post('words')
+  setWord(@CurrentUser() admin: JwtPayload, @Body() dto: CommunityWordRuleDto) {
+    return this.service.adminSetWord(admin.sub, dto.word, dto.kind);
+  }
+
+  @Delete('words/:word')
+  removeWord(@Param('word') word: string) {
+    return this.service.adminRemoveWord(word);
+  }
+
+  /** Try a piece of text against the filters without posting it. */
+  @Post('words/check')
+  check(@Body() dto: CommunityCheckTextDto) {
+    return this.service.adminCheckText(dto.text);
   }
 }

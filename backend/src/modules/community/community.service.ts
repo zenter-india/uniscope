@@ -5,6 +5,7 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
+  Logger,
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
@@ -13,11 +14,15 @@ import {
   CommunityPostType,
   CommunityReaction,
   CommunityReportStatus,
+  CommunityWordKind,
+  NotificationType,
   Prisma,
   UserRole,
 } from '@prisma/client';
 import { PrismaService } from '../../database/prisma/prisma.service.js';
 import { AvatarService } from '../avatar/avatar.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+import { WordListService } from './moderation/word-list.service.js';
 import {
   CreateCommunityBanDto,
   CreateCommunityCommentDto,
@@ -31,8 +36,18 @@ import {
   ResolveCommunityReportDto,
   UpdateCommunityPostDto,
 } from './dto/community.dto.js';
-import { BLOCKED_WORDS, findBlockedWords } from './moderation/blocked-words.js';
+import { BLOCKED_WORDS } from './moderation/blocked-words.js';
 import { findContactInfo } from './moderation/contact-info.js';
+
+/** A post or comment reported by this many different people is hidden at
+ * once, until an admin looks at it. */
+export const AUTO_HIDE_REPORTERS = 3;
+
+/** hiddenBy value for content hidden by the report threshold, not an admin. */
+export const SYSTEM_HIDER = 'system';
+
+/** Spark counts that earn the author a notification. */
+export const SPARK_MILESTONES = [10, 25, 50, 100, 250, 500];
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 50;
@@ -103,22 +118,37 @@ export interface CommunityPostResponse {
 export interface CommunityCommentResponse {
   id: string;
   postId: string;
+  /** Set on a reply: the top-level comment it sits under. */
+  parentId: string | null;
   text: string;
   createdAt: string;
   author: CommunityAuthor;
   mine: boolean;
   /** The viewer may delete it: their own comment, or any comment on their post. */
   canDelete: boolean;
+  /** A mentor's top-level comment on an Ask post: shown first, as an answer. */
+  isAnswer: boolean;
+  /** Replies to a top-level comment, oldest first (empty on replies). */
+  replies: CommunityCommentResponse[];
 }
 
 const emptyCounts = (): Record<CommunityReaction, number> => ({
   HELPFUL: 0,
   SAME_HERE: 0,
   INSPIRING: 0,
+  INSIGHTFUL: 0,
+  SUPPORT: 0,
+  CELEBRATE: 0,
 });
 
 /** Characters the reader sees (the *highlight* stars are formatting). */
 const visibleLength = (text: string) => text.replace(/\*/g, '').trim().length;
+
+/** The start of a post or comment, for a notification line. */
+const snippet = (text: string, max = 60) => {
+  const plain = text.replace(/\*/g, '').replace(/\s+/g, ' ').trim();
+  return plain.length > max ? `${plain.slice(0, max - 1).trimEnd()}…` : plain;
+};
 
 /**
  * The Home community feed (UNI-41): text-only posts by aspirants and mentors,
@@ -128,10 +158,47 @@ const visibleLength = (text: string) => text.replace(/\*/g, '').trim().length;
  */
 @Injectable()
 export class CommunityService {
+  private readonly logger = new Logger(CommunityService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly avatars: AvatarService,
+    private readonly wordList: WordListService,
+    private readonly notifications: NotificationsService,
   ) {}
+
+  /** Sends an in-app + push notification; a failure never breaks the action
+   * that triggered it. */
+  private notify(
+    userId: string,
+    title: string,
+    body: string,
+    metadata: Record<string, string>,
+  ): void {
+    this.notifications
+      .send({
+        userId,
+        type: NotificationType.SYSTEM,
+        title,
+        body,
+        metadata: { kind: 'community', ...metadata },
+      })
+      .catch((e) => this.logger.warn(`community notification failed: ${e}`));
+  }
+
+  /** Whether either of two people has blocked the other. */
+  private async blockedBetween(a: string, b: string): Promise<boolean> {
+    const row = await this.prisma.blockedUser.findFirst({
+      where: {
+        OR: [
+          { blockerId: a, blockedId: b },
+          { blockerId: b, blockedId: a },
+        ],
+      },
+      select: { blockerId: true },
+    });
+    return !!row;
+  }
 
   // ── Shared helpers ─────────────────────────────────────────────────────
 
@@ -168,8 +235,8 @@ export class CommunityService {
   /** Rejects text with abusive words or contact details. The 422 carries a
    * `reason` ('ABUSE' | 'CONTACT') and the exact strings to remove in
    * `blockedWords`, so the app can point at them. */
-  private rejectAbuse(text: string): void {
-    const words = findBlockedWords(text);
+  private async rejectAbuse(text: string): Promise<void> {
+    const words = await this.wordList.find(text);
     if (words.length > 0) {
       throw new UnprocessableEntityException({
         statusCode: HttpStatus.UNPROCESSABLE_ENTITY,
@@ -239,14 +306,14 @@ export class CommunityService {
     }
   }
 
-  private checkPostText(text: string): string {
+  private async checkPostText(text: string): Promise<string> {
     const trimmed = text.trim();
     const visible = visibleLength(trimmed);
     if (visible === 0) throw new BadRequestException('Write something first.');
     if (visible > MAX_POST_CHARS) {
       throw new BadRequestException(`Keep it under ${MAX_POST_CHARS} characters.`);
     }
-    this.rejectAbuse(trimmed);
+    await this.rejectAbuse(trimmed);
     return trimmed;
   }
 
@@ -263,9 +330,15 @@ export class CommunityService {
         where: { postId: { in: ids } },
         _count: { _all: true },
       }),
+      // Visible comments, and visible replies whose top-level comment is still
+      // up (a reply under a removed comment is no longer shown).
       this.prisma.communityComment.groupBy({
         by: ['postId'],
-        where: { postId: { in: ids }, status: CommunityContentStatus.VISIBLE },
+        where: {
+          postId: { in: ids },
+          status: CommunityContentStatus.VISIBLE,
+          OR: [{ parentId: null }, { parent: { status: CommunityContentStatus.VISIBLE } }],
+        },
         _count: { _all: true },
       }),
       this.prisma.communityPostReaction.findMany({
@@ -354,7 +427,7 @@ export class CommunityService {
   }
 
   /** Trims, checks and returns a poll's options (2 to 4, all different, clean). */
-  private checkPollOptions(raw: string[] | undefined): string[] {
+  private async checkPollOptions(raw: string[] | undefined): Promise<string[]> {
     const options = (raw ?? []).map((o) => o.replace(/\s+/g, ' ').trim());
     if (options.length < POLL_MIN_OPTIONS || options.length > POLL_MAX_OPTIONS) {
       throw new BadRequestException(
@@ -372,7 +445,7 @@ export class CommunityService {
     if (new Set(options.map((o) => o.toLowerCase())).size !== options.length) {
       throw new BadRequestException('Each option must be different.');
     }
-    for (const o of options) this.rejectAbuse(o);
+    for (const o of options) await this.rejectAbuse(o);
     return options;
   }
 
@@ -391,8 +464,25 @@ export class CommunityService {
     return { banned: !!ban };
   }
 
-  blockedWords(): { words: readonly string[] } {
-    return { words: BLOCKED_WORDS };
+  async blockedWords(): Promise<{ words: readonly string[] }> {
+    return { words: await this.wordList.words() };
+  }
+
+  /** One post, as the feed shows it (for a notification tap or a shared link). */
+  async getPost(viewerId: string, id: string): Promise<CommunityPostResponse> {
+    const row = await this.prisma.communityPost.findUnique({
+      where: { id },
+      include: { author: { select: AUTHOR_SELECT } },
+    });
+    if (
+      !row ||
+      row.status !== CommunityContentStatus.VISIBLE ||
+      (row.authorId !== viewerId && (await this.blockedBetween(viewerId, row.authorId)))
+    ) {
+      throw new NotFoundException('This post is no longer available.');
+    }
+    const [res] = await this.toPostResponses([row], viewerId);
+    return res;
   }
 
   async listPosts(
@@ -425,12 +515,12 @@ export class CommunityService {
 
   async createPost(userId: string, dto: CreateCommunityPostDto): Promise<CommunityPostResponse> {
     await this.assertCanWrite(userId);
-    const text = this.checkPostText(dto.text);
+    const text = await this.checkPostText(dto.text);
     const isPoll = dto.type === CommunityPostType.POLL;
     if (!isPoll && (dto.options || dto.pollDays !== undefined)) {
       throw new BadRequestException('Only polls have options.');
     }
-    const options = isPoll ? this.checkPollOptions(dto.options) : [];
+    const options = isPoll ? await this.checkPollOptions(dto.options) : [];
     await this.assertUnderLimit('post', userId);
     const row = await this.prisma.communityPost.create({
       data: {
@@ -462,7 +552,7 @@ export class CommunityService {
     const post = await this.findVisiblePost(id);
     if (post.authorId !== userId) throw new ForbiddenException('You can only edit your own posts.');
     await this.assertCanWrite(userId);
-    const text = dto.text !== undefined ? this.checkPostText(dto.text) : undefined;
+    const text = dto.text !== undefined ? await this.checkPostText(dto.text) : undefined;
 
     const isPoll = post.type === CommunityPostType.POLL;
     if (dto.type && (dto.type === CommunityPostType.POLL) !== isPoll) {
@@ -473,7 +563,7 @@ export class CommunityService {
     let newOptions: string[] | undefined;
     if (dto.options) {
       if (!isPoll) throw new BadRequestException('Only polls have options.');
-      newOptions = this.checkPollOptions(dto.options);
+      newOptions = await this.checkPollOptions(dto.options);
       const votes = await this.prisma.communityPollVote.count({ where: { postId: id } });
       if (votes > 0) {
         throw new ConflictException("The options can't change once people have voted.");
@@ -521,7 +611,13 @@ export class CommunityService {
     postId: string,
     reaction: CommunityReaction | null,
   ): Promise<{ counts: Record<CommunityReaction, number>; myReaction: CommunityReaction | null }> {
-    await this.findVisiblePost(postId);
+    const post = await this.findVisiblePost(postId);
+    const isNew =
+      !!reaction &&
+      !(await this.prisma.communityPostReaction.findUnique({
+        where: { postId_userId: { postId, userId } },
+        select: { postId: true },
+      }));
     if (reaction) {
       await this.prisma.communityPostReaction.upsert({
         where: { postId_userId: { postId, userId } },
@@ -538,6 +634,30 @@ export class CommunityService {
     });
     const counts = emptyCounts();
     for (const g of grouped) counts[g.reaction] = g._count._all;
+
+    // Each milestone is announced once per post: a Spark taken back and given
+    // again can bring the count back to the same number.
+    const total = Object.values(counts).reduce((a, b) => a + b, 0);
+    if (isNew && post.authorId !== userId && SPARK_MILESTONES.includes(total)) {
+      const title = `Your post reached ${total} Sparks`;
+      const already = await this.prisma.notification.findFirst({
+        where: {
+          userId: post.authorId,
+          type: NotificationType.SYSTEM,
+          title,
+          metadata: { path: ['postId'], equals: postId },
+        },
+        select: { id: true },
+      });
+      if (!already) {
+        this.notify(
+          post.authorId,
+          title,
+          `"${snippet(post.text)}" is helping people. Keep sharing.`,
+          { postId },
+        );
+      }
+    }
     return { counts, myReaction: reaction };
   }
 
@@ -584,37 +704,85 @@ export class CommunityService {
 
   // ── Comments ───────────────────────────────────────────────────────────
 
+  private toComment(
+    c: { id: string; postId: string; parentId: string | null; text: string; createdAt: Date; authorId: string; author: AuthorRow },
+    post: { authorId: string; type: CommunityPostType },
+    viewerId: string,
+    replies: CommunityCommentResponse[] = [],
+  ): CommunityCommentResponse {
+    return {
+      id: c.id,
+      postId: c.postId,
+      parentId: c.parentId,
+      text: c.text,
+      createdAt: c.createdAt.toISOString(),
+      author: this.toAuthor(c.author),
+      mine: c.authorId === viewerId,
+      canDelete: c.authorId === viewerId || post.authorId === viewerId,
+      isAnswer:
+        c.parentId === null &&
+        post.type === CommunityPostType.ASK &&
+        c.author.role === UserRole.MENTOR,
+      replies,
+    };
+  }
+
+  /**
+   * A post's comments, a page of top-level comments at a time, each with its
+   * replies. On an Ask post, mentors' comments come first (they are the
+   * answers people are looking for). [cursor] is the number of top-level
+   * comments already loaded.
+   */
   async listComments(
     viewerId: string,
     postId: string,
     cursor?: string,
+    limit?: number,
   ): Promise<{ data: CommunityCommentResponse[]; nextCursor: string | null }> {
     const post = await this.findVisiblePost(postId);
     const blocked = await this.blockedIds(viewerId);
+    const take = Math.min(Math.max(limit ?? COMMENT_PAGE, 1), COMMENT_PAGE);
+    const skip = Math.max(Number.parseInt(cursor ?? '0', 10) || 0, 0);
+    const notBlocked = blocked.length > 0 ? { authorId: { notIn: blocked } } : {};
+
     const rows = await this.prisma.communityComment.findMany({
-      where: {
-        postId,
-        status: CommunityContentStatus.VISIBLE,
-        ...(blocked.length > 0 && { authorId: { notIn: blocked } }),
-      },
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      take: COMMENT_PAGE + 1,
+      where: { postId, parentId: null, status: CommunityContentStatus.VISIBLE, ...notBlocked },
+      orderBy: [
+        // Enum order is ASPIRANT, MENTOR, ADMIN, so "desc" puts mentors first.
+        ...(post.type === CommunityPostType.ASK ? [{ author: { role: 'desc' as const } }] : []),
+        { createdAt: 'asc' as const },
+        { id: 'asc' as const },
+      ],
+      skip,
+      take: take + 1,
       include: { author: { select: AUTHOR_SELECT } },
-      ...(cursor && { cursor: { id: cursor }, skip: 1 }),
     });
-    const hasMore = rows.length > COMMENT_PAGE;
-    const page = hasMore ? rows.slice(0, COMMENT_PAGE) : rows;
+    const hasMore = rows.length > take;
+    const page = hasMore ? rows.slice(0, take) : rows;
+
+    const replyRows =
+      page.length === 0
+        ? []
+        : await this.prisma.communityComment.findMany({
+            where: {
+              parentId: { in: page.map((c) => c.id) },
+              status: CommunityContentStatus.VISIBLE,
+              ...notBlocked,
+            },
+            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+            take: 500,
+            include: { author: { select: AUTHOR_SELECT } },
+          });
+    const repliesOf = new Map<string, CommunityCommentResponse[]>();
+    for (const r of replyRows) {
+      const list = repliesOf.get(r.parentId!) ?? [];
+      list.push(this.toComment(r, post, viewerId));
+      repliesOf.set(r.parentId!, list);
+    }
+
     return {
-      data: page.map((c) => ({
-        id: c.id,
-        postId: c.postId,
-        text: c.text,
-        createdAt: c.createdAt.toISOString(),
-        author: this.toAuthor(c.author),
-        mine: c.authorId === viewerId,
-        canDelete: c.authorId === viewerId || post.authorId === viewerId,
-      })),
-      nextCursor: hasMore ? page[page.length - 1].id : null,
+      data: page.map((c) => this.toComment(c, post, viewerId, repliesOf.get(c.id) ?? [])),
+      nextCursor: hasMore ? String(skip + take) : null,
     };
   }
 
@@ -627,21 +795,54 @@ export class CommunityService {
     await this.assertCanWrite(userId);
     const text = dto.text.trim();
     if (!text) throw new BadRequestException('Write something first.');
-    this.rejectAbuse(text);
+    await this.rejectAbuse(text);
+
+    // Replies are one level deep: a reply to a reply goes under the same
+    // top-level comment, but the person replied to is still notified.
+    let parentId: string | null = null;
+    let repliedTo: string | null = null;
+    if (dto.parentId) {
+      const parent = await this.prisma.communityComment.findUnique({
+        where: { id: dto.parentId },
+        include: { parent: { select: { status: true } } },
+      });
+      if (
+        !parent ||
+        parent.postId !== postId ||
+        parent.status !== CommunityContentStatus.VISIBLE ||
+        (parent.parent && parent.parent.status !== CommunityContentStatus.VISIBLE)
+      ) {
+        throw new NotFoundException('That comment is no longer available.');
+      }
+      parentId = parent.parentId ?? parent.id;
+      repliedTo = parent.authorId;
+    }
+
     await this.assertUnderLimit('comment', userId);
     const c = await this.prisma.communityComment.create({
-      data: { postId, authorId: userId, text },
+      data: { postId, authorId: userId, text, parentId },
       include: { author: { select: AUTHOR_SELECT } },
     });
-    return {
-      id: c.id,
-      postId: c.postId,
-      text: c.text,
-      createdAt: c.createdAt.toISOString(),
-      author: this.toAuthor(c.author),
-      mine: true,
-      canDelete: true,
-    };
+
+    const name = c.author.displayName;
+    const meta = { postId, commentId: c.id };
+    if (repliedTo && repliedTo !== userId && !(await this.blockedBetween(userId, repliedTo))) {
+      this.notify(repliedTo, `${name} replied to your comment`, snippet(text), meta);
+    }
+    if (
+      post.authorId !== userId &&
+      post.authorId !== repliedTo &&
+      !(await this.blockedBetween(userId, post.authorId))
+    ) {
+      this.notify(
+        post.authorId,
+        parentId ? `${name} replied on your post` : `${name} commented on your post`,
+        snippet(text),
+        meta,
+      );
+    }
+
+    return this.toComment(c, post, userId);
   }
 
   async deleteComment(userId: string, id: string): Promise<{ ok: true }> {
@@ -698,7 +899,35 @@ export class CommunityService {
         details: dto.details?.trim() || null,
       },
     });
+    await this.maybeAutoHide(dto.postId, dto.commentId ?? null);
     return { ok: true };
+  }
+
+  /** Hides a post or comment once AUTO_HIDE_REPORTERS different people have
+   * open reports on it. It stays in the admin queue, marked auto-hidden, for
+   * an admin to confirm or bring back. */
+  private async maybeAutoHide(postId: string, commentId: string | null): Promise<void> {
+    const reporters = await this.prisma.communityReport.groupBy({
+      by: ['reporterId'],
+      where: { postId, commentId, status: CommunityReportStatus.OPEN },
+    });
+    if (reporters.length < AUTO_HIDE_REPORTERS) return;
+    const data = {
+      status: CommunityContentStatus.HIDDEN,
+      hiddenBy: SYSTEM_HIDER,
+      hiddenAt: new Date(),
+    };
+    if (commentId) {
+      await this.prisma.communityComment.updateMany({
+        where: { id: commentId, status: CommunityContentStatus.VISIBLE },
+        data,
+      });
+    } else {
+      await this.prisma.communityPost.updateMany({
+        where: { id: postId, status: CommunityContentStatus.VISIBLE },
+        data,
+      });
+    }
   }
 
   // ── Admin ──────────────────────────────────────────────────────────────
@@ -753,6 +982,7 @@ export class CommunityService {
         type: p.type,
         text: p.text,
         status: p.status,
+        autoHidden: p.status === CommunityContentStatus.HIDDEN && p.hiddenBy === SYSTEM_HIDER,
         createdAt: p.createdAt.toISOString(),
         editedAt: p.editedAt?.toISOString() ?? null,
         hiddenAt: p.hiddenAt?.toISOString() ?? null,
@@ -785,8 +1015,10 @@ export class CommunityService {
     return {
       data: rows.map((c) => ({
         id: c.id,
+        parentId: c.parentId,
         text: c.text,
         status: c.status,
+        autoHidden: c.status === CommunityContentStatus.HIDDEN && c.hiddenBy === SYSTEM_HIDER,
         createdAt: c.createdAt.toISOString(),
         author: this.adminAuthor(c.author),
         openReports: c._count.reports,
@@ -834,6 +1066,7 @@ export class CommunityService {
             id: true,
             text: true,
             status: true,
+            hiddenBy: true,
             author: { select: { id: true, displayName: true, uniqueId: true, role: true } },
             pollOptions: { orderBy: { position: 'asc' }, select: { text: true } },
           },
@@ -843,6 +1076,7 @@ export class CommunityService {
             id: true,
             text: true,
             status: true,
+            hiddenBy: true,
             author: { select: { id: true, displayName: true, uniqueId: true, role: true } },
           },
         },
@@ -883,6 +1117,9 @@ export class CommunityService {
                 text: target.text,
                 options,
                 status: target.status,
+                autoHidden:
+                  target.status === CommunityContentStatus.HIDDEN &&
+                  target.hiddenBy === SYSTEM_HIDER,
                 author: {
                   ...this.adminAuthor(target.author),
                   banned: banned.has(target.author.id),
@@ -910,16 +1147,66 @@ export class CommunityService {
           resolvedAt: closing ? new Date() : null,
         },
       });
-      if (!dto.hideContent) return;
       const now = new Date();
+      const autoHidden = {
+        status: CommunityContentStatus.HIDDEN,
+        hiddenBy: SYSTEM_HIDER,
+      };
+
+      if (!dto.hideContent) {
+        if (!closing) return;
+        // Closing reports without hiding means the admin found the content
+        // fine: anything the report threshold hid comes back, and the other
+        // open reports on it are closed the same way.
+        const restore = {
+          status: CommunityContentStatus.VISIBLE,
+          hiddenBy: null,
+          hiddenAt: null,
+        };
+        const restored = report.commentId
+          ? await tx.communityComment.updateMany({
+              where: { id: report.commentId, ...autoHidden },
+              data: restore,
+            })
+          : report.postId
+            ? await tx.communityPost.updateMany({
+                where: { id: report.postId, ...autoHidden },
+                data: restore,
+              })
+            : { count: 0 };
+        if (restored.count > 0) {
+          await tx.communityReport.updateMany({
+            where: {
+              id: { not: id },
+              status: CommunityReportStatus.OPEN,
+              postId: report.postId,
+              commentId: report.commentId,
+            },
+            data: {
+              status: dto.status,
+              resolvedBy: adminId,
+              resolvedAt: now,
+              adminNote: 'Closed when an admin brought the content back.',
+            },
+          });
+        }
+        return;
+      }
+
+      // Hiding: also take over anything the threshold hid, so it shows as
+      // hidden by an admin from now on.
+      const hideWhere = (id: string) => ({
+        id,
+        OR: [{ status: CommunityContentStatus.VISIBLE }, autoHidden],
+      });
       if (report.commentId) {
         await tx.communityComment.updateMany({
-          where: { id: report.commentId, status: CommunityContentStatus.VISIBLE },
+          where: hideWhere(report.commentId),
           data: { status: CommunityContentStatus.HIDDEN, hiddenBy: adminId, hiddenAt: now },
         });
       } else if (report.postId) {
         await tx.communityPost.updateMany({
-          where: { id: report.postId, status: CommunityContentStatus.VISIBLE },
+          where: hideWhere(report.postId),
           data: { status: CommunityContentStatus.HIDDEN, hiddenBy: adminId, hiddenAt: now },
         });
       }
@@ -971,5 +1258,67 @@ export class CommunityService {
   async adminUnban(userId: string) {
     await this.prisma.communityBan.deleteMany({ where: { userId } });
     return { ok: true as const };
+  }
+
+  // ── Admin: the word list ───────────────────────────────────────────────
+
+  async adminListWords() {
+    const rules = await this.prisma.communityWordRule.findMany({
+      orderBy: { createdAt: 'desc' },
+    });
+    const pick = (kind: CommunityWordKind) =>
+      rules
+        .filter((r) => r.kind === kind)
+        .map((r) => ({ word: r.word, createdAt: r.createdAt.toISOString() }));
+    return {
+      builtIn: [...BLOCKED_WORDS].sort(),
+      added: pick(CommunityWordKind.BLOCK),
+      allowed: pick(CommunityWordKind.ALLOW),
+    };
+  }
+
+  /** Adds a word to block, or clears one (ALLOW) so it is no longer blocked. */
+  async adminSetWord(adminId: string, rawWord: string, kind: 'BLOCK' | 'ALLOW') {
+    const word = rawWord.trim().toLowerCase();
+    if (!/^[\p{L}\p{M}]{2,40}$/u.test(word)) {
+      throw new BadRequestException('Use one word, letters only, 2 to 40 characters.');
+    }
+    if (kind === 'ALLOW' && !BLOCKED_WORDS.includes(word)) {
+      const added = await this.prisma.communityWordRule.findUnique({ where: { word } });
+      if (!added) {
+        throw new BadRequestException("That word isn't blocked, so there's nothing to allow.");
+      }
+      // Allowing a word an admin added just removes it.
+      await this.prisma.communityWordRule.delete({ where: { word } });
+    } else if (kind === 'BLOCK' && BLOCKED_WORDS.includes(word)) {
+      // Already built in: blocking it again only needs any ALLOW cleared.
+      await this.prisma.communityWordRule.deleteMany({ where: { word } });
+    } else {
+      await this.prisma.communityWordRule.upsert({
+        where: { word },
+        create: { word, kind, createdBy: adminId },
+        update: { kind, createdBy: adminId },
+      });
+    }
+    this.wordList.invalidate();
+    return this.adminListWords();
+  }
+
+  /** Removes an admin rule: an added word stops being blocked, an allowed
+   * built-in word is blocked again. */
+  async adminRemoveWord(rawWord: string) {
+    await this.prisma.communityWordRule.deleteMany({
+      where: { word: rawWord.trim().toLowerCase() },
+    });
+    this.wordList.invalidate();
+    return this.adminListWords();
+  }
+
+  /** What the filters would say about [text], without posting anything. */
+  async adminCheckText(text: string) {
+    return {
+      blockedWords: await this.wordList.find(text),
+      contacts: findContactInfo(text),
+    };
   }
 }

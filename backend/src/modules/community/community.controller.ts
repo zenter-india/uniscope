@@ -67,6 +67,12 @@ export class CommunityController {
     });
   }
 
+  /** One post (opened from a notification). */
+  @Get('posts/:id')
+  one(@CurrentUser() user: JwtPayload, @Param('id', ParseUUIDPipe) id: string) {
+    return this.service.getPost(user.sub, id);
+  }
+
   @Post('posts')
   create(@CurrentUser() user: JwtPayload, @Body() dto: CreateCommunityPostDto) {
     return this.service.createPost(user.sub, dto);
@@ -119,8 +125,9 @@ export class CommunityController {
     @CurrentUser() user: JwtPayload,
     @Param('id', ParseUUIDPipe) id: string,
     @Query('cursor') cursor?: string,
+    @Query('limit') limit?: string,
   ) {
-    return this.service.listComments(user.sub, id, cursor);
+    return this.service.listComments(user.sub, id, cursor, limit ? Number(limit) : undefined);
   }
 
   @Post('posts/:id/comments')
