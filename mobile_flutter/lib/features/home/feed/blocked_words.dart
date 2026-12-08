@@ -36,7 +36,9 @@ class BlockedWordsMatcher {
         ? '$compact(?:s|es|ed|ing|in|er|ers|z)?'
         : compact;
     if (letters.length < 3) return withEndings;
-    final spaced = letters.map((c) => '(?:${RegExp.escape(c)}|\\*)').join(_spacedGap);
+    final spaced = letters
+        .map((c) => '(?:${RegExp.escape(c)}|\\*)')
+        .join(_spacedGap);
     return '(?:$withEndings|$spaced)';
   }
 

@@ -62,6 +62,7 @@ export function PostCard({ post }: { post: CommunityPostData }) {
       <div className="flex flex-wrap items-center gap-2">
         <Badge tone="info">{post.type.charAt(0) + post.type.slice(1).toLowerCase()}</Badge>
         <Badge tone={STATUS_TONE[status]}>{status.toLowerCase()}</Badge>
+        {post.autoHidden && status === 'HIDDEN' && <Badge tone="warning">auto-hidden after 3 reports</Badge>}
         {post.openReports > 0 && (
           <Badge tone="danger">
             {post.openReports} open report{post.openReports > 1 ? 's' : ''}
@@ -155,9 +156,13 @@ export function PostCard({ post }: { post: CommunityPostData }) {
           {comments.map((c) => (
             <li key={c.id} className="flex items-start gap-3 text-sm">
               <div className="min-w-0 flex-1">
-                <p className="whitespace-pre-wrap text-zinc-800 dark:text-zinc-200">{c.text}</p>
+                <p className="whitespace-pre-wrap text-zinc-800 dark:text-zinc-200">
+                  {c.parentId ? <span className="text-zinc-400">↳ reply · </span> : null}
+                  {c.text}
+                </p>
                 <p className="mt-0.5 text-xs text-zinc-500">
                   {c.author.displayName} · {formatWhen(c.createdAt)} · {c.status.toLowerCase()}
+                  {c.autoHidden && c.status === 'HIDDEN' ? ' (auto-hidden)' : ''}
                   {c.openReports > 0 && <span className="text-red-600"> · {c.openReports} open report(s)</span>}
                 </p>
               </div>

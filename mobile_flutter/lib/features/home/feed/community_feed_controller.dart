@@ -10,10 +10,10 @@ enum FeedFilter { all, saved, mine }
 
 extension FeedFilterX on FeedFilter {
   String get title => switch (this) {
-        FeedFilter.all => 'Community',
-        FeedFilter.saved => 'Saved posts',
-        FeedFilter.mine => 'My posts',
-      };
+    FeedFilter.all => 'Community',
+    FeedFilter.saved => 'Saved posts',
+    FeedFilter.mine => 'My posts',
+  };
 
   /// Whether a freshly written post belongs in this list.
   bool shows(ScopePost p) => this == FeedFilter.all || this == FeedFilter.mine;
@@ -42,14 +42,13 @@ class CommunityFeedState {
     bool? loadingMore,
     String? error,
     bool clearError = false,
-  }) =>
-      CommunityFeedState(
-        posts: posts ?? this.posts,
-        next: clearNext ? null : (next ?? this.next),
-        loading: loading ?? this.loading,
-        loadingMore: loadingMore ?? this.loadingMore,
-        error: clearError ? null : (error ?? this.error),
-      );
+  }) => CommunityFeedState(
+    posts: posts ?? this.posts,
+    next: clearNext ? null : (next ?? this.next),
+    loading: loading ?? this.loading,
+    loadingMore: loadingMore ?? this.loadingMore,
+    error: clearError ? null : (error ?? this.error),
+  );
 }
 
 /// One list of posts (feed, mine or saved), a page at a time, with
@@ -71,7 +70,8 @@ class CommunityFeedController extends Notifier<CommunityFeedState> {
     return const CommunityFeedState(loading: true);
   }
 
-  Future<({List<ScopePost> posts, String? next})> _fetch(String? cursor) => _api.list(
+  Future<({List<ScopePost> posts, String? next})> _fetch(String? cursor) =>
+      _api.list(
         saved: filter == FeedFilter.saved,
         mine: filter == FeedFilter.mine,
         cursor: cursor,
@@ -132,16 +132,20 @@ class CommunityFeedController extends Notifier<CommunityFeedState> {
       counts[p.myReaction!] = (counts[p.myReaction!] ?? 1) - 1;
     }
     if (next != null) counts[next] = (counts[next] ?? 0) + 1;
-    _replace(p.copyWith(counts: counts, myReaction: next, clearReaction: next == null));
+    _replace(
+      p.copyWith(counts: counts, myReaction: next, clearReaction: next == null),
+    );
     try {
       final res = await _api.react(p.id, next);
       final current = state.posts.where((x) => x.id == p.id).firstOrNull;
       if (current != null) {
-        _replace(current.copyWith(
-          counts: res.counts,
-          myReaction: res.mine,
-          clearReaction: res.mine == null,
-        ));
+        _replace(
+          current.copyWith(
+            counts: res.counts,
+            myReaction: res.mine,
+            clearReaction: res.mine == null,
+          ),
+        );
       }
       return null;
     } catch (e) {
@@ -178,7 +182,9 @@ class CommunityFeedController extends Notifier<CommunityFeedState> {
   Future<String?> toggleSave(ScopePost p) async {
     final saved = !p.saved;
     if (!saved && filter == FeedFilter.saved) {
-      state = state.copyWith(posts: state.posts.where((x) => x.id != p.id).toList());
+      state = state.copyWith(
+        posts: state.posts.where((x) => x.id != p.id).toList(),
+      );
     } else {
       _replace(p.copyWith(saved: saved));
     }
@@ -205,7 +211,9 @@ class CommunityFeedController extends Notifier<CommunityFeedState> {
   }
 
   void remove(String id) {
-    state = state.copyWith(posts: state.posts.where((x) => x.id != id).toList());
+    state = state.copyWith(
+      posts: state.posts.where((x) => x.id != id).toList(),
+    );
   }
 
   void setCommentCount(String id, int count) {
@@ -216,5 +224,5 @@ class CommunityFeedController extends Notifier<CommunityFeedState> {
 
 final communityFeedProvider = NotifierProvider.autoDispose
     .family<CommunityFeedController, CommunityFeedState, FeedFilter>(
-  CommunityFeedController.new,
-);
+      CommunityFeedController.new,
+    );

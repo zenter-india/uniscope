@@ -17,6 +17,9 @@ Future<ScopePost?> showScopeComposer(
   required String author,
   PostType initialType = PostType.insight,
   ScopePost? editing,
+
+  /// Replaces the placeholder text (the question of the day, for example).
+  String? hint,
 }) {
   return showModalBottomSheet<ScopePost>(
     context: context,
@@ -27,7 +30,12 @@ Future<ScopePost?> showScopeComposer(
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
     ),
-    builder: (_) => _Composer(author: author, initialType: initialType, editing: editing),
+    builder: (_) => _Composer(
+      author: author,
+      initialType: initialType,
+      editing: editing,
+      hint: hint,
+    ),
   );
 }
 
@@ -44,7 +52,12 @@ class _MarkController extends TextEditingController {
   }) {
     return TextSpan(
       style: style,
-      children: scopeSpans(text, style ?? const TextStyle(), theme, showMarks: true),
+      children: scopeSpans(
+        text,
+        style ?? const TextStyle(),
+        theme,
+        showMarks: true,
+      ),
     );
   }
 }
@@ -52,16 +65,24 @@ class _MarkController extends TextEditingController {
 /// Stops typing past the limit. Stars are formatting, so they do not count.
 class _LimitFormatter extends TextInputFormatter {
   @override
-  TextEditingValue formatEditUpdate(TextEditingValue old, TextEditingValue next) =>
-      visibleLength(next.text) > kMaxPostChars ? old : next;
+  TextEditingValue formatEditUpdate(
+    TextEditingValue old,
+    TextEditingValue next,
+  ) => visibleLength(next.text) > kMaxPostChars ? old : next;
 }
 
 class _Composer extends ConsumerStatefulWidget {
-  const _Composer({required this.author, required this.initialType, required this.editing});
+  const _Composer({
+    required this.author,
+    required this.initialType,
+    required this.editing,
+    this.hint,
+  });
 
   final String author;
   final PostType initialType;
   final ScopePost? editing;
+  final String? hint;
 
   @override
   ConsumerState<_Composer> createState() => _ComposerState();
@@ -69,7 +90,13 @@ class _Composer extends ConsumerStatefulWidget {
 
 class _ComposerState extends ConsumerState<_Composer> {
   late PostType _type = widget.editing?.type ?? widget.initialType;
-  late int _theme = widget.editing?.theme ?? 0;
+  late int _theme = widget.editing != null
+      ? effectiveTheme(_type, widget.editing!.theme)
+      : _type.defaultTheme;
+
+  /// Once the author picks a theme (or is editing a post that has one), changing
+  /// the post type no longer swaps the theme under them.
+  late bool _themePicked = widget.editing != null;
   late TextAlign _align = widget.editing?.align ?? TextAlign.left;
   late PostSize _size = widget.editing?.size ?? PostSize.medium;
   late bool _bold = widget.editing?.bold ?? true;
@@ -100,10 +127,10 @@ class _ComposerState extends ConsumerState<_Composer> {
   bool get _optionsLocked => (widget.editing?.poll?.totalVotes ?? 0) > 0;
 
   void _onTextChanged() => setState(() {
-        _serverFlagged = const [];
-        _serverContact = false;
-        _error = null;
-      });
+    _serverFlagged = const [];
+    _serverContact = false;
+    _error = null;
+  });
 
   TextEditingController _addOption([String text = '']) {
     final c = TextEditingController(text: text)..addListener(_onTextChanged);
@@ -111,11 +138,17 @@ class _ComposerState extends ConsumerState<_Composer> {
     return c;
   }
 
-  List<String> get _filledOptions =>
-      [for (final c in _opts) if (c.text.trim().isNotEmpty) c.text.trim()];
+  List<String> get _filledOptions => [
+    for (final c in _opts)
+      if (c.text.trim().isNotEmpty) c.text.trim(),
+  ];
 
   /// The post text and, for a poll, each option, checked one at a time.
-  List<String> get _allTexts => [_c.text, if (_isPoll) for (final c in _opts) c.text];
+  List<String> get _allTexts => [
+    _c.text,
+    if (_isPoll)
+      for (final c in _opts) c.text,
+  ];
 
   bool get _optionsValid {
     if (!_isPoll) return true;
@@ -161,9 +194,9 @@ class _ComposerState extends ConsumerState<_Composer> {
   }
 
   List<String> _contactFlagged() => {
-        for (final t in _allTexts) ...findContactInfo(t),
-        if (_serverContact) ..._serverFlagged,
-      }.toList();
+    for (final t in _allTexts) ...findContactInfo(t),
+    if (_serverContact) ..._serverFlagged,
+  }.toList();
 
   void _highlight() {
     final sel = _c.selection;
@@ -181,7 +214,10 @@ class _ComposerState extends ConsumerState<_Composer> {
     if (visibleLength(next) > kMaxPostChars) return;
     _c.value = TextEditingValue(
       text: next,
-      selection: TextSelection(baseOffset: sel.start + 1, extentOffset: sel.end + 1),
+      selection: TextSelection(
+        baseOffset: sel.start + 1,
+        extentOffset: sel.end + 1,
+      ),
     );
     _focus.requestFocus();
   }
@@ -239,7 +275,11 @@ class _ComposerState extends ConsumerState<_Composer> {
         children: [
           const Text(
             'Options',
-            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: AppColors.textSecondary),
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w800,
+              color: AppColors.textSecondary,
+            ),
           ),
           const SizedBox(height: 8),
           if (locked)
@@ -253,7 +293,11 @@ class _ComposerState extends ConsumerState<_Composer> {
               child: Text(
                 "Options can't change once people have voted:\n"
                 '${[for (final o in widget.editing!.poll!.options) '• ${o.text}'].join('\n')}',
-                style: const TextStyle(fontSize: 13, height: 1.4, color: AppColors.textPrimary),
+                style: const TextStyle(
+                  fontSize: 13,
+                  height: 1.4,
+                  color: AppColors.textPrimary,
+                ),
               ),
             )
           else ...[
@@ -271,8 +315,10 @@ class _ComposerState extends ConsumerState<_Composer> {
                           isDense: true,
                           counterText: '',
                           hintText: 'Option ${i + 1}',
-                          contentPadding:
-                              const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 13,
+                          ),
                         ),
                       ),
                     ),
@@ -280,8 +326,12 @@ class _ComposerState extends ConsumerState<_Composer> {
                       IconButton(
                         tooltip: 'Remove option',
                         visualDensity: VisualDensity.compact,
-                        onPressed: () => setState(() => _opts.removeAt(i).dispose()),
-                        icon: const Icon(Icons.close_rounded, color: AppColors.textSecondary),
+                        onPressed: () =>
+                            setState(() => _opts.removeAt(i).dispose()),
+                        icon: const Icon(
+                          Icons.close_rounded,
+                          color: AppColors.textSecondary,
+                        ),
                       ),
                   ],
                 ),
@@ -300,7 +350,11 @@ class _ComposerState extends ConsumerState<_Composer> {
             const SizedBox(height: 8),
             const Text(
               'Voting stays open for',
-              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: AppColors.textSecondary),
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w800,
+                color: AppColors.textSecondary,
+              ),
             ),
             const SizedBox(height: 8),
             Wrap(
@@ -317,7 +371,9 @@ class _ComposerState extends ConsumerState<_Composer> {
                     side: BorderSide.none,
                     labelStyle: TextStyle(
                       fontWeight: FontWeight.w700,
-                      color: _pollDays == d ? Colors.white : AppColors.textSecondary,
+                      color: _pollDays == d
+                          ? Colors.white
+                          : AppColors.textSecondary,
                     ),
                   ),
               ],
@@ -341,7 +397,8 @@ class _ComposerState extends ConsumerState<_Composer> {
     final matcher = ref.watch(blockedWordsMatcherProvider).value;
     final flagged = _flagged(matcher);
     final contacts = _contactFlagged();
-    final ready = _c.text.trim().isNotEmpty &&
+    final ready =
+        _c.text.trim().isNotEmpty &&
         _optionsValid &&
         flagged.isEmpty &&
         contacts.isEmpty &&
@@ -387,12 +444,27 @@ class _ComposerState extends ConsumerState<_Composer> {
                   final on = ty == _type;
                   // A poll can't become another kind of post, or the other way round.
                   final e = widget.editing;
-                  final locked = e != null && (ty == PostType.poll) != (e.type == PostType.poll);
+                  final locked =
+                      e != null &&
+                      (ty == PostType.poll) != (e.type == PostType.poll);
                   return ChoiceChip(
-                    avatar: Icon(ty.icon, size: 16, color: on ? Colors.white : AppColors.textSecondary),
+                    avatar: Icon(
+                      ty.icon,
+                      size: 16,
+                      color: on ? Colors.white : AppColors.textSecondary,
+                    ),
                     label: Text(ty.label),
                     selected: on,
-                    onSelected: locked ? null : (_) => setState(() => _type = ty),
+                    onSelected: locked
+                        ? null
+                        : (_) => setState(() {
+                            _type = ty;
+                            // Scope teal belongs to Ask only.
+                            if (!_themePicked ||
+                                (_theme == 0 && ty != PostType.ask)) {
+                              _theme = ty.defaultTheme;
+                            }
+                          }),
                     showCheckmark: false,
                     selectedColor: AppColors.primary,
                     backgroundColor: AppColors.primaryLight,
@@ -428,7 +500,7 @@ class _ComposerState extends ConsumerState<_Composer> {
                 textAlign: _align,
                 cursorColor: t.ink,
                 inputFormatters: [_LimitFormatter()],
-                style: scopeTextStyle(t, _size, _bold),
+                style: scopeTextStyle(t, _size, _bold, type: _type),
                 decoration: InputDecoration(
                   isCollapsed: true,
                   filled: false,
@@ -438,7 +510,7 @@ class _ComposerState extends ConsumerState<_Composer> {
                   enabledBorder: InputBorder.none,
                   focusedBorder: InputBorder.none,
                   disabledBorder: InputBorder.none,
-                  hintText: _type.hint,
+                  hintText: widget.hint ?? _type.hint,
                   hintStyle: TextStyle(
                     fontSize: 18,
                     height: 1.3,
@@ -459,14 +531,22 @@ class _ComposerState extends ConsumerState<_Composer> {
             ],
             if (_error != null) ...[
               const SizedBox(height: 10),
-              Text(_error!, style: const TextStyle(color: AppColors.error, fontSize: 13)),
+              Text(
+                _error!,
+                style: const TextStyle(color: AppColors.error, fontSize: 13),
+              ),
             ],
             const SizedBox(height: 12),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
-                  _Tool(icon: Icons.border_color_rounded, label: 'Highlight', on: false, onTap: _highlight),
+                  _Tool(
+                    icon: Icons.border_color_rounded,
+                    label: 'Highlight',
+                    on: false,
+                    onTap: _highlight,
+                  ),
                   _Tool(
                     icon: Icons.format_align_left_rounded,
                     on: _align == TextAlign.left,
@@ -483,27 +563,43 @@ class _ComposerState extends ConsumerState<_Composer> {
                     onTap: () => setState(() => _bold = !_bold),
                   ),
                   for (final s in PostSize.values)
-                    _Tool(label: s.label, on: _size == s, onTap: () => setState(() => _size = s)),
+                    _Tool(
+                      label: s.label,
+                      on: _size == s,
+                      onTap: () => setState(() => _size = s),
+                    ),
                 ],
               ),
             ),
             const SizedBox(height: 14),
             const Text(
               'Theme',
-              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: AppColors.textSecondary),
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w800,
+                color: AppColors.textSecondary,
+              ),
             ),
             const SizedBox(height: 8),
             SizedBox(
               height: 74,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
-                itemCount: kScopeThemes.length,
+                // Scope (the signature teal) is Ask's colour; the other kinds
+                // pick from the rest.
+                itemCount: _type == PostType.ask
+                    ? kScopeThemes.length
+                    : kScopeThemes.length - 1,
                 separatorBuilder: (_, __) => const SizedBox(width: 12),
-                itemBuilder: (_, i) {
+                itemBuilder: (_, n) {
+                  final i = _type == PostType.ask ? n : n + 1;
                   final th = kScopeThemes[i];
                   final on = i == _theme;
                   return GestureDetector(
-                    onTap: () => setState(() => _theme = i),
+                    onTap: () => setState(() {
+                      _theme = i;
+                      _themePicked = true;
+                    }),
                     child: Column(
                       children: [
                         AnimatedContainer(
@@ -518,11 +614,19 @@ class _ComposerState extends ConsumerState<_Composer> {
                               colors: th.colors,
                             ),
                             border: Border.all(
-                              color: on ? AppColors.textPrimary : AppColors.border,
+                              color: on
+                                  ? AppColors.textPrimary
+                                  : AppColors.border,
                               width: on ? 2.5 : 1,
                             ),
                           ),
-                          child: on ? Icon(Icons.check_rounded, color: th.ink, size: 22) : null,
+                          child: on
+                              ? Icon(
+                                  Icons.check_rounded,
+                                  color: th.ink,
+                                  size: 22,
+                                )
+                              : null,
                         ),
                         const SizedBox(height: 4),
                         Text(
@@ -542,12 +646,19 @@ class _ComposerState extends ConsumerState<_Composer> {
             const SizedBox(height: 6),
             const Row(
               children: [
-                Icon(Icons.public_rounded, size: 14, color: AppColors.textMuted),
+                Icon(
+                  Icons.public_rounded,
+                  size: 14,
+                  color: AppColors.textMuted,
+                ),
                 SizedBox(width: 6),
                 Expanded(
                   child: Text(
                     'Everyone on Uniscope can see this post. Keep it kind and helpful.',
-                    style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppColors.textSecondary,
+                    ),
                   ),
                 ),
               ],
@@ -566,11 +677,17 @@ class _ComposerState extends ConsumerState<_Composer> {
                     ? const SizedBox(
                         width: 22,
                         height: 22,
-                        child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.5,
+                          color: Colors.white,
+                        ),
                       )
                     : Text(
                         widget.editing == null ? 'Post' : 'Save changes',
-                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 15,
+                        ),
                       ),
               ),
             ),
@@ -584,7 +701,11 @@ class _ComposerState extends ConsumerState<_Composer> {
 /// "Please keep it respectful" with the exact words to remove. With
 /// [contact] it asks for phone numbers, links and the like to be removed.
 class BlockedWordsBanner extends StatelessWidget {
-  const BlockedWordsBanner({super.key, required this.words, this.contact = false});
+  const BlockedWordsBanner({
+    super.key,
+    required this.words,
+    this.contact = false,
+  });
   final List<String> words;
   final bool contact;
 
@@ -603,7 +724,11 @@ class BlockedWordsBanner extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(Icons.block_rounded, size: 16, color: Color(0xFFB42318)),
+              const Icon(
+                Icons.block_rounded,
+                size: 16,
+                color: Color(0xFFB42318),
+              ),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
@@ -626,7 +751,10 @@ class BlockedWordsBanner extends StatelessWidget {
             children: [
               for (final w in words)
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(99),
@@ -679,7 +807,14 @@ class _Tool extends StatelessWidget {
               if (icon != null) Icon(icon, size: 19, color: fg),
               if (icon != null && label != null) const SizedBox(width: 6),
               if (label != null)
-                Text(label!, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: fg)),
+                Text(
+                  label!,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: fg,
+                  ),
+                ),
             ],
           ),
         ),

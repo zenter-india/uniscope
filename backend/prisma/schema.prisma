@@ -978,8 +978,11 @@ enum CommunityContentStatus {
   DELETED
 }
 
-/// HELPFUL is the "Spark" reaction (the default tap). INSPIRING is an older
-/// reaction that is no longer offered; existing ones still count.
+/// What each value is called in the app: HELPFUL = Spark (the default tap),
+/// INSIGHTFUL = Clear view, GUIDED = Guided me, CELEBRATE = Got in,
+/// SUPPORT = Backed, SAME_HERE = Been there, LOVED = Loved it, HONEST = Honest
+/// take. INSPIRING is an older reaction that is no longer offered; existing
+/// ones still count.
 enum CommunityReaction {
   HELPFUL
   SAME_HERE
@@ -987,6 +990,9 @@ enum CommunityReaction {
   INSIGHTFUL
   SUPPORT
   CELEBRATE
+  GUIDED
+  LOVED
+  HONEST
 }
 
 enum CommunityReportStatus {

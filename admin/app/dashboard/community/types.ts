@@ -20,8 +20,15 @@ export interface CommunityReportData {
   reporter: CommunityPerson;
   postId: string | null;
   commentId: string | null;
-  /** `options` lists a reported poll's choices (empty for other posts and comments). */
-  target: { text: string; options?: string[]; status: string; author: CommunityPerson } | null;
+  /** `options` lists a reported poll's choices (empty for other posts and comments);
+   * `autoHidden` means it was hidden automatically after 3 people reported it. */
+  target: {
+    text: string;
+    options?: string[];
+    status: string;
+    autoHidden?: boolean;
+    author: CommunityPerson;
+  } | null;
 }
 
 export interface CommunityPostData {
@@ -29,6 +36,8 @@ export interface CommunityPostData {
   type: string;
   text: string;
   status: 'VISIBLE' | 'HIDDEN' | 'DELETED';
+  /** Hidden automatically after 3 reports, not by an admin. */
+  autoHidden?: boolean;
   createdAt: string;
   editedAt: string | null;
   hiddenAt: string | null;
@@ -42,8 +51,11 @@ export interface CommunityPostData {
 
 export interface CommunityCommentData {
   id: string;
+  /** Set on a reply: the comment it is under. */
+  parentId?: string | null;
   text: string;
   status: 'VISIBLE' | 'HIDDEN' | 'DELETED';
+  autoHidden?: boolean;
   createdAt: string;
   author: CommunityPerson;
   openReports: number;
@@ -53,6 +65,18 @@ export interface CommunityBanData {
   user: CommunityPerson;
   reason: string | null;
   createdAt: string;
+}
+
+export interface CommunityWordRule {
+  word: string;
+  createdAt: string;
+}
+
+/** The abusive-word list: built in, plus words admins added or cleared. */
+export interface CommunityWordList {
+  builtIn: string[];
+  added: CommunityWordRule[];
+  allowed: CommunityWordRule[];
 }
 
 export const REASON_LABELS: Record<string, string> = {

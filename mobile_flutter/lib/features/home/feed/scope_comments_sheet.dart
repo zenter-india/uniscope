@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/network/community_api.dart';
-import '../../../core/network/reports_api.dart' show ReportReason, ReportReasonValue;
+import '../../../core/network/reports_api.dart'
+    show ReportReason, ReportReasonValue;
 import '../../../core/theme/app_theme.dart';
 import '../../../widgets/app_widgets.dart';
 import 'contact_info.dart';
@@ -35,6 +37,7 @@ class _CommentsSheet extends ConsumerStatefulWidget {
 
 class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
   final _input = TextEditingController();
+  final _focus = FocusNode();
   final _comments = <ScopeComment>[];
   String? _next;
   bool _loading = true;
@@ -44,19 +47,25 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
   bool _serverContact = false;
   late int _count = widget.post.commentCount;
 
+  /// The comment being replied to (a reply goes under its top-level comment).
+  ScopeComment? _replyTo;
+
   @override
   void initState() {
     super.initState();
-    _input.addListener(() => setState(() {
-          _serverFlagged = const [];
-          _serverContact = false;
-        }));
+    _input.addListener(
+      () => setState(() {
+        _serverFlagged = const [];
+        _serverContact = false;
+      }),
+    );
     _load();
   }
 
   @override
   void dispose() {
     _input.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
@@ -82,17 +91,42 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
     }
   }
 
+  ScopeComment? _topLevelOf(ScopeComment c) {
+    final id = c.parentId ?? c.id;
+    for (final t in _comments) {
+      if (t.id == id) return t;
+    }
+    return null;
+  }
+
+  void _startReply(ScopeComment c) {
+    setState(() => _replyTo = c);
+    _focus.requestFocus();
+  }
+
   Future<void> _send() async {
     final text = _input.text.trim();
     if (text.isEmpty) return;
+    final replyTo = _replyTo;
     setState(() => _sending = true);
     try {
-      final c = await ref.read(communityApiProvider).addComment(widget.post.id, text);
+      final c = await ref
+          .read(communityApiProvider)
+          .addComment(widget.post.id, text, parentId: replyTo?.id);
       if (!mounted) return;
       setState(() {
-        _comments.add(c);
+        if (c.parentId != null) {
+          _topLevelOf(c)?.replies.add(c);
+        } else if (c.isAnswer) {
+          // A mentor's answer goes with the other answers, ahead of the rest.
+          final firstOther = _comments.indexWhere((x) => !x.isAnswer);
+          _comments.insert(firstOther < 0 ? _comments.length : firstOther, c);
+        } else {
+          _comments.add(c);
+        }
         _count++;
         _input.clear();
+        _replyTo = null;
         _sending = false;
       });
     } on CommunityException catch (e) {
@@ -107,21 +141,42 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
   }
 
   Future<void> _delete(ScopeComment c) async {
-    final i = _comments.indexOf(c);
+    final top = c.isReply ? _topLevelOf(c) : null;
+    final i = c.isReply
+        ? (top?.replies.indexOf(c) ?? -1)
+        : _comments.indexOf(c);
+    final removed = c.isReply ? 1 : c.totalCount;
     setState(() {
-      _comments.remove(c);
-      _count--;
+      if (c.isReply) {
+        top?.replies.remove(c);
+      } else {
+        _comments.remove(c);
+      }
+      _count -= removed;
+      if (_replyTo?.id == c.id || _replyTo?.parentId == c.id) _replyTo = null;
     });
     try {
       await ref.read(communityApiProvider).deleteComment(c.id);
     } on CommunityException catch (e) {
       if (!mounted) return;
       setState(() {
-        _comments.insert(i.clamp(0, _comments.length), c);
-        _count++;
+        if (c.isReply) {
+          top?.replies.insert(i.clamp(0, top.replies.length), c);
+        } else {
+          _comments.insert(i.clamp(0, _comments.length), c);
+        }
+        _count += removed;
       });
       showAppSnackBar(context, e.message);
     }
+  }
+
+  /// Opens a mentor's profile (closing the comments first).
+  void _openMentor(CommunityAuthor a) {
+    if (!a.isMentor) return;
+    final router = GoRouter.of(context);
+    Navigator.of(context).pop(_count);
+    router.push('/mentors/${a.id}');
   }
 
   @override
@@ -137,10 +192,12 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
       if (_serverContact) ..._serverFlagged,
     }.toList();
     final banned = ref.watch(communityBannedProvider).value ?? false;
-    final canSend = _input.text.trim().isNotEmpty &&
+    final canSend =
+        _input.text.trim().isNotEmpty &&
         flagged.isEmpty &&
         contacts.isEmpty &&
         !_sending;
+    final isAsk = widget.post.type == PostType.ask;
 
     return PopScope(
       canPop: false,
@@ -180,43 +237,80 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
                 child: _loading
                     ? const Center(child: CircularProgressIndicator())
                     : _error != null
-                        ? Center(
-                            child: Padding(
-                              padding: const EdgeInsets.all(AppSpacing.lg),
-                              child: Text(_error!, textAlign: TextAlign.center),
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(AppSpacing.lg),
+                          child: Text(_error!, textAlign: TextAlign.center),
+                        ),
+                      )
+                    : _comments.isEmpty
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(AppSpacing.lg),
+                          child: Text(
+                            isAsk
+                                ? 'No answers yet. Mentors can be the first to help.'
+                                : 'No comments yet. Start the conversation.',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: AppColors.textSecondary,
                             ),
-                          )
-                        : _comments.isEmpty
-                            ? const Center(
-                                child: Text(
-                                  'No comments yet. Start the conversation.',
-                                  style: TextStyle(color: AppColors.textSecondary),
-                                ),
-                              )
-                            : ListView.builder(
-                                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                                itemCount: _comments.length + (_next != null ? 1 : 0),
-                                itemBuilder: (_, i) {
-                                  if (i == _comments.length) {
-                                    return TextButton(
-                                      onPressed: () => _load(more: true),
-                                      child: const Text('Load more comments'),
-                                    );
-                                  }
-                                  final c = _comments[i];
-                                  return _CommentTile(
-                                    comment: c,
-                                    onDelete: c.canDelete ? () => _delete(c) : null,
-                                    onReport: c.mine
+                          ),
+                        ),
+                      )
+                    : ListView.builder(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                        itemCount: _comments.length + (_next != null ? 1 : 0),
+                        itemBuilder: (_, i) {
+                          if (i == _comments.length) {
+                            return TextButton(
+                              onPressed: () => _load(more: true),
+                              child: const Text('Load more comments'),
+                            );
+                          }
+                          final c = _comments[i];
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _CommentTile(
+                                comment: c,
+                                canReply: !banned,
+                                onReply: () => _startReply(c),
+                                onOpenAuthor: () => _openMentor(c.author),
+                                onDelete: c.canDelete ? () => _delete(c) : null,
+                                onReport: c.mine
+                                    ? null
+                                    : () => showCommunityReportSheet(
+                                        context,
+                                        postId: widget.post.id,
+                                        commentId: c.id,
+                                      ),
+                              ),
+                              for (final r in c.replies)
+                                Padding(
+                                  padding: const EdgeInsets.only(left: 30),
+                                  child: _CommentTile(
+                                    comment: r,
+                                    small: true,
+                                    canReply: !banned,
+                                    onReply: () => _startReply(r),
+                                    onOpenAuthor: () => _openMentor(r.author),
+                                    onDelete: r.canDelete
+                                        ? () => _delete(r)
+                                        : null,
+                                    onReport: r.mine
                                         ? null
                                         : () => showCommunityReportSheet(
-                                              context,
-                                              postId: widget.post.id,
-                                              commentId: c.id,
-                                            ),
-                                  );
-                                },
-                              ),
+                                            context,
+                                            postId: widget.post.id,
+                                            commentId: r.id,
+                                          ),
+                                  ),
+                                ),
+                            ],
+                          );
+                        },
+                      ),
               ),
               if (flagged.isNotEmpty)
                 Padding(
@@ -227,6 +321,44 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                   child: BlockedWordsBanner(words: contacts, contact: true),
+                ),
+              if (_replyTo != null)
+                Container(
+                  width: double.infinity,
+                  color: AppColors.primaryLight,
+                  padding: const EdgeInsets.fromLTRB(16, 6, 4, 6),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.reply_rounded,
+                        size: 16,
+                        color: AppColors.primaryDark,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          'Replying to ${_replyTo!.author.displayName}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.primaryDark,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Cancel reply',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => setState(() => _replyTo = null),
+                        icon: const Icon(
+                          Icons.close_rounded,
+                          size: 18,
+                          color: AppColors.primaryDark,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               const Divider(height: 1, color: AppColors.border),
               Padding(
@@ -244,17 +376,25 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
                           Expanded(
                             child: TextField(
                               controller: _input,
+                              focusNode: _focus,
                               minLines: 1,
                               maxLines: 4,
                               maxLength: kMaxCommentChars,
                               textCapitalization: TextCapitalization.sentences,
                               decoration: InputDecoration(
-                                hintText: 'Write a comment',
+                                hintText: _replyTo != null
+                                    ? 'Write a reply'
+                                    : (isAsk
+                                          ? 'Write an answer'
+                                          : 'Write a comment'),
                                 counterText: '',
                                 isDense: true,
                                 filled: true,
                                 fillColor: AppColors.primaryLight,
-                                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 12,
+                                ),
                                 border: OutlineInputBorder(
                                   borderRadius: BorderRadius.circular(22),
                                   borderSide: BorderSide.none,
@@ -265,23 +405,34 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
                                 ),
                                 focusedBorder: OutlineInputBorder(
                                   borderRadius: BorderRadius.circular(22),
-                                  borderSide: const BorderSide(color: AppColors.primary),
+                                  borderSide: const BorderSide(
+                                    color: AppColors.primary,
+                                  ),
                                 ),
                               ),
                             ),
                           ),
                           const SizedBox(width: 6),
                           IconButton.filled(
-                            tooltip: 'Send comment',
+                            tooltip: 'Send',
                             onPressed: canSend ? _send : null,
-                            style: IconButton.styleFrom(backgroundColor: AppColors.primary),
+                            style: IconButton.styleFrom(
+                              backgroundColor: AppColors.primary,
+                            ),
                             icon: _sending
                                 ? const SizedBox(
                                     width: 18,
                                     height: 18,
-                                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
                                   )
-                                : const Icon(Icons.send_rounded, size: 18, color: Colors.white),
+                                : const Icon(
+                                    Icons.send_rounded,
+                                    size: 18,
+                                    color: Colors.white,
+                                  ),
                           ),
                         ],
                       ),
@@ -295,69 +446,174 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
 }
 
 class _CommentTile extends StatelessWidget {
-  const _CommentTile({required this.comment, this.onDelete, this.onReport});
+  const _CommentTile({
+    required this.comment,
+    required this.onReply,
+    required this.onOpenAuthor,
+    this.canReply = true,
+    this.small = false,
+    this.onDelete,
+    this.onReport,
+  });
+
   final ScopeComment comment;
+  final bool canReply;
+  final bool small;
+  final VoidCallback onReply;
+  final VoidCallback onOpenAuthor;
   final VoidCallback? onDelete;
   final VoidCallback? onReport;
 
   @override
   Widget build(BuildContext context) {
     final a = comment.author;
+    final answer = comment.isAnswer;
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          AppAvatar(name: a.displayName, size: 32, solid: true, avatarUrl: a.avatarUrl),
+          GestureDetector(
+            onTap: a.isMentor && !comment.mine ? onOpenAuthor : null,
+            child: AppAvatar(
+              name: a.displayName,
+              size: small ? 26 : 32,
+              solid: true,
+              avatarUrl: a.avatarUrl,
+            ),
+          ),
           const SizedBox(width: 10),
           Expanded(
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF4F7F7),
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+                  decoration: BoxDecoration(
+                    color: answer
+                        ? const Color(0xFFE1F5EE)
+                        : const Color(0xFFF4F7F7),
+                    borderRadius: BorderRadius.circular(16),
+                    border: answer
+                        ? Border.all(color: const Color(0xFF9FE1CB))
+                        : null,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Flexible(
-                        child: Text(
-                          a.displayName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.textPrimary,
-                          ),
+                      if (answer) ...[
+                        const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.verified_rounded,
+                              size: 14,
+                              color: Color(0xFF0F6E56),
+                            ),
+                            SizedBox(width: 4),
+                            Text(
+                              'Mentor answer',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFF0F6E56),
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                      if (a.isMentor && a.isVerified) ...[
-                        const SizedBox(width: 3),
-                        const Icon(Icons.verified_rounded, size: 13, color: AppColors.primary),
+                        const SizedBox(height: 4),
                       ],
+                      Row(
+                        children: [
+                          Flexible(
+                            child: GestureDetector(
+                              onTap: a.isMentor && !comment.mine
+                                  ? onOpenAuthor
+                                  : null,
+                              child: Text(
+                                a.displayName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (a.isMentor && a.isVerified && !answer) ...[
+                            const SizedBox(width: 3),
+                            const Icon(
+                              Icons.verified_rounded,
+                              size: 13,
+                              color: AppColors.primary,
+                            ),
+                          ],
+                          Flexible(
+                            child: Text(
+                              '  ·  ${a.roleLabel}  ·  ${timeAgo(comment.createdAt)}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 3),
                       Text(
-                        '  ·  ${a.roleLabel}  ·  ${timeAgo(comment.createdAt)}',
-                        style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+                        comment.text,
+                        style: TextStyle(
+                          fontSize: small ? 13.5 : 14,
+                          color: AppColors.textPrimary,
+                        ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 3),
-                  Text(comment.text, style: const TextStyle(fontSize: 14, color: AppColors.textPrimary)),
-                ],
-              ),
+                ),
+                if (canReply)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 6, top: 2),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: onReply,
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 4,
+                        ),
+                        child: Text(
+                          'Reply',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
           if (onDelete != null || onReport != null)
             PopupMenuButton<String>(
               tooltip: 'More',
-              icon: const Icon(Icons.more_vert_rounded, size: 18, color: AppColors.textMuted),
-              onSelected: (v) => v == 'delete' ? onDelete?.call() : onReport?.call(),
+              icon: const Icon(
+                Icons.more_vert_rounded,
+                size: 18,
+                color: AppColors.textMuted,
+              ),
+              onSelected: (v) =>
+                  v == 'delete' ? onDelete?.call() : onReport?.call(),
               itemBuilder: (_) => [
-                if (onDelete != null) const PopupMenuItem(value: 'delete', child: Text('Delete comment')),
-                if (onReport != null) const PopupMenuItem(value: 'report', child: Text('Report comment')),
+                if (onDelete != null)
+                  const PopupMenuItem(value: 'delete', child: Text('Delete')),
+                if (onReport != null)
+                  const PopupMenuItem(value: 'report', child: Text('Report')),
               ],
             ),
         ],
@@ -418,7 +674,9 @@ class _ReportSheetState extends ConsumerState<_ReportSheet> {
     if (reason == null) return;
     setState(() => _sending = true);
     try {
-      await ref.read(communityApiProvider).report(
+      await ref
+          .read(communityApiProvider)
+          .report(
             postId: widget.postId,
             commentId: widget.commentId,
             reason: reason,
@@ -446,7 +704,11 @@ class _ReportSheetState extends ConsumerState<_ReportSheet> {
           children: [
             Text(
               widget.commentId == null ? 'Report post' : 'Report comment',
-              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
+              style: const TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                color: AppColors.textPrimary,
+              ),
             ),
             const SizedBox(height: 4),
             const Text(
@@ -473,7 +735,9 @@ class _ReportSheetState extends ConsumerState<_ReportSheet> {
               maxLength: 500,
               minLines: 2,
               maxLines: 4,
-              decoration: const InputDecoration(hintText: 'Anything else we should know? (optional)'),
+              decoration: const InputDecoration(
+                hintText: 'Anything else we should know? (optional)',
+              ),
             ),
             const SizedBox(height: 8),
             SizedBox(
@@ -489,9 +753,15 @@ class _ReportSheetState extends ConsumerState<_ReportSheet> {
                     ? const SizedBox(
                         width: 22,
                         height: 22,
-                        child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.5,
+                          color: Colors.white,
+                        ),
                       )
-                    : const Text('Send report', style: TextStyle(fontWeight: FontWeight.w800)),
+                    : const Text(
+                        'Send report',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
               ),
             ),
           ],

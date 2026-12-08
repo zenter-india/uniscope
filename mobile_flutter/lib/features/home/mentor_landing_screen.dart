@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/network/community_api.dart' show communityBannedProvider;
+import '../../core/network/community_api.dart'
+    show communityBannedProvider, homeHighlightsProvider;
 import '../../core/network/users_api.dart' show myProfileProvider;
 import '../../core/theme/app_theme.dart';
 import '../../state/auth_controller.dart';
@@ -9,11 +10,13 @@ import '../../widgets/app_widgets.dart';
 import '../referrals/refer_home_card.dart';
 import 'feed/community_feed_controller.dart';
 import 'feed/home_feed.dart';
-import 'feed/home_sections.dart';
+import 'feed/home_header.dart';
+import 'feed/mentor_impact_card.dart';
 
-/// Mentor's Home tab: the same layout as the aspirant's — campus header,
-/// the community feed (UNI-41) and Refer & Earn — with the
-/// mentor's own destinations and the Calls switch in the header.
+/// Mentor's Home tab: the same layout as the aspirant's (compact greeting, one
+/// card about what matters today, the community feed (UNI-41) and Refer & Earn),
+/// with the Calls switch in the header. For a mentor the big card is the
+/// questions waiting for an answer.
 class MentorLandingScreen extends ConsumerStatefulWidget {
   const MentorLandingScreen({super.key});
 
@@ -30,7 +33,6 @@ class _MentorLandingScreenState extends ConsumerState<MentorLandingScreen> {
     return 'Good evening';
   }
 
-
   @override
   Widget build(BuildContext context) {
     final displayName = ref.watch(authControllerProvider).user?.displayName;
@@ -38,42 +40,41 @@ class _MentorLandingScreenState extends ConsumerState<MentorLandingScreen> {
     final myAvatarUrl = ref.watch(myProfileProvider).asData?.value.avatarUrl;
 
     return Scaffold(
-      backgroundColor: const Color(0xFFFBFAFF),
+      backgroundColor: const Color(0xFFF4F8F7),
       body: RefreshIndicator(
-        color: kFeedPurple,
+        color: AppColors.primary,
         onRefresh: () async {
           ref.invalidate(communityBannedProvider);
-          await ref.read(communityFeedProvider(FeedFilter.all).notifier).refresh();
+          ref.invalidate(homeHighlightsProvider);
+          await ref
+              .read(communityFeedProvider(FeedFilter.all).notifier)
+              .refresh();
         },
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              HomeHero(
+              HomeTopBar(
                 greeting: _greeting,
                 firstName: firstName,
                 displayName: displayName,
                 avatarUrl: myAvatarUrl,
-                headline: 'Your mentoring\nspace',
                 trailing: const MentorCallsToggleChip(),
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(
                   AppSpacing.md,
-                  22,
+                  4,
                   AppSpacing.md,
-                  AppSpacing.xl,
+                  96,
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    HomeFeed(
-                      displayName: displayName,
-                      avatarUrl: myAvatarUrl,
-                      colleges: const [],
-                      mentors: const [],
-                    ),
+                    const MentorImpactCard(),
+                    const SizedBox(height: AppSpacing.md),
+                    const HomeFeed(showMentors: true),
                     const SizedBox(height: AppSpacing.lg),
                     const ReferHomeCard(),
                   ],

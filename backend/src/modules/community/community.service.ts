@@ -38,6 +38,7 @@ import {
 } from './dto/community.dto.js';
 import { BLOCKED_WORDS } from './moderation/blocked-words.js';
 import { findContactInfo } from './moderation/contact-info.js';
+import { questionForDay } from './daily-questions.js';
 
 /** A post or comment reported by this many different people is hidden at
  * once, until an admin looks at it. */
@@ -52,6 +53,11 @@ export const SPARK_MILESTONES = [10, 25, 50, 100, 250, 500];
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 50;
 const COMMENT_PAGE = 30;
+const REACTION_PAGE = 30;
+/** How many of the latest posts the Home feed ranks for each viewer. */
+const FEED_WINDOW = 300;
+/** How far back Home highlights look for answers and unanswered questions. */
+const HIGHLIGHT_DAYS = 30;
 const ADMIN_LIMIT = 50;
 
 /** Per-user limits, counted over the last hour, so nobody can flood the feed. */
@@ -139,6 +145,9 @@ const emptyCounts = (): Record<CommunityReaction, number> => ({
   INSIGHTFUL: 0,
   SUPPORT: 0,
   CELEBRATE: 0,
+  GUIDED: 0,
+  LOVED: 0,
+  HONEST: 0,
 });
 
 /** Characters the reader sees (the *highlight* stars are formatting). */
@@ -485,12 +494,124 @@ export class CommunityService {
     return res;
   }
 
+  /**
+   * What Home shows besides the feed, depending on who is looking:
+   * the question of the day for everyone; for an aspirant a recent mentor
+   * answer ("answer for you") and a mentor worth meeting; for a mentor the
+   * questions still waiting for an answer. Built from recent activity only,
+   * never from who is "online".
+   */
+  async highlights(viewerId: string) {
+    const me = await this.prisma.user.findUnique({
+      where: { id: viewerId },
+      select: { role: true, profile: { select: { stream: true } } },
+    });
+    const stream = me?.profile?.stream ?? null;
+    const isMentor = me?.role === UserRole.MENTOR;
+    const blocked = await this.blockedIds(viewerId);
+    const since = new Date(Date.now() - HIGHLIGHT_DAYS * 24 * 60 * 60 * 1000);
+    const q = questionForDay();
+
+    // Recent mentor answers on Ask posts (top-level comments by mentors).
+    const answers = await this.prisma.communityComment.findMany({
+      where: {
+        parentId: null,
+        status: CommunityContentStatus.VISIBLE,
+        createdAt: { gte: since },
+        author: { role: UserRole.MENTOR },
+        ...(blocked.length > 0 && { authorId: { notIn: blocked } }),
+        post: {
+          type: CommunityPostType.ASK,
+          status: CommunityContentStatus.VISIBLE,
+          ...(blocked.length > 0 && { authorId: { notIn: blocked } }),
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 40,
+      include: {
+        author: { select: AUTHOR_SELECT },
+        post: { select: { id: true, text: true } },
+      },
+    });
+    const sameStream = (a: { author: AuthorRow }) =>
+      !!stream && a.author.profile?.stream === stream;
+
+    const bestAnswer = answers.find(sameStream) ?? answers[0];
+    const answerForYou =
+      bestAnswer && !isMentor
+        ? {
+            postId: bestAnswer.post.id,
+            question: snippet(bestAnswer.post.text, 120),
+            answer: snippet(bestAnswer.text, 170),
+            mentor: this.toAuthor(bestAnswer.author),
+          }
+        : null;
+
+    // The mentor who has answered the most lately (preferring the viewer's stream).
+    const byMentor = new Map<string, { row: (typeof answers)[number]; n: number }>();
+    for (const a of answers) {
+      if (a.authorId === viewerId) continue;
+      const cur = byMentor.get(a.authorId);
+      byMentor.set(a.authorId, { row: cur?.row ?? a, n: (cur?.n ?? 0) + 1 });
+    }
+    const ranked = [...byMentor.values()].sort(
+      (a, b) => Number(sameStream(b.row)) - Number(sameStream(a.row)) || b.n - a.n,
+    );
+    const top = ranked[0];
+    const mentorToMeet =
+      top && !isMentor
+        ? { mentor: this.toAuthor(top.row.author), answers: top.n }
+        : null;
+
+    // For mentors: Ask posts nobody from the mentor side has answered yet.
+    let waiting: { count: number; sample: { id: string; text: string }[] } | null = null;
+    if (isMentor) {
+      const where: Prisma.CommunityPostWhereInput = {
+        type: CommunityPostType.ASK,
+        status: CommunityContentStatus.VISIBLE,
+        createdAt: { gte: since },
+        authorId: { not: viewerId, ...(blocked.length > 0 && { notIn: blocked }) },
+        NOT: {
+          comments: {
+            some: {
+              status: CommunityContentStatus.VISIBLE,
+              parentId: null,
+              author: { role: UserRole.MENTOR },
+            },
+          },
+        },
+      };
+      const [count, sample] = await Promise.all([
+        this.prisma.communityPost.count({ where }),
+        this.prisma.communityPost.findMany({
+          where,
+          orderBy: { createdAt: 'desc' },
+          take: 3,
+          select: { id: true, text: true },
+        }),
+      ]);
+      waiting = { count, sample: sample.map((s) => ({ id: s.id, text: snippet(s.text, 110) })) };
+    }
+
+    return {
+      questionOfDay: { text: q.text, day: q.day },
+      answerForYou,
+      mentorToMeet,
+      waiting,
+    };
+  }
+
   async listPosts(
     viewerId: string,
     q: { type?: CommunityPostType; saved?: boolean; mine?: boolean; cursor?: string; limit?: number },
   ): Promise<{ data: CommunityPostResponse[]; nextCursor: string | null }> {
     const take = Math.min(Math.max(q.limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT);
     const blocked = await this.blockedIds(viewerId);
+    // The Home feed (no filter) is ranked for the viewer; My posts, Saved and
+    // a single type stay newest first.
+    if (!q.mine && !q.saved && !q.type) {
+      return this.listForYou(viewerId, blocked, take, q.cursor);
+    }
     const where: Prisma.CommunityPostWhereInput = {
       status: CommunityContentStatus.VISIBLE,
       ...(q.type && { type: q.type }),
@@ -510,6 +631,55 @@ export class CommunityService {
     return {
       data: await this.toPostResponses(page, viewerId),
       nextCursor: hasMore ? page[page.length - 1].id : null,
+    };
+  }
+
+  /**
+   * The Home feed, ranked for the viewer. Newer posts rank higher (a post's
+   * pull halves every 36 hours), and posts from the viewer's own stream and
+   * from mentors get a lift, so a medical aspirant sees medical answers first
+   * without older posts disappearing. Ranks the latest FEED_WINDOW posts;
+   * [cursor] is how many were already shown.
+   */
+  private async listForYou(
+    viewerId: string,
+    blocked: string[],
+    take: number,
+    cursor?: string,
+  ): Promise<{ data: CommunityPostResponse[]; nextCursor: string | null }> {
+    const [me, rows] = await Promise.all([
+      this.prisma.user.findUnique({
+        where: { id: viewerId },
+        select: { profile: { select: { stream: true } } },
+      }),
+      this.prisma.communityPost.findMany({
+        where: {
+          status: CommunityContentStatus.VISIBLE,
+          ...(blocked.length > 0 && { authorId: { notIn: blocked } }),
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: FEED_WINDOW,
+        include: { author: { select: AUTHOR_SELECT } },
+      }),
+    ]);
+    const stream = me?.profile?.stream ?? null;
+    const now = Date.now();
+    const scored = rows
+      .map((r) => {
+        const ageHours = Math.max(now - r.createdAt.getTime(), 0) / 3_600_000;
+        let score = 0.5 ** (ageHours / 36);
+        if (stream && r.author.profile?.stream === stream) score += 0.35;
+        if (r.author.role === UserRole.MENTOR) score += 0.15;
+        return { r, score };
+      })
+      .sort((a, b) => b.score - a.score || b.r.createdAt.getTime() - a.r.createdAt.getTime());
+
+    const skip = Math.max(Number.parseInt(cursor ?? '0', 10) || 0, 0);
+    const page = scored.slice(skip, skip + take).map((s) => s.r);
+    const more = skip + take < scored.length;
+    return {
+      data: await this.toPostResponses(page, viewerId),
+      nextCursor: more ? String(skip + take) : null,
     };
   }
 
@@ -686,6 +856,65 @@ export class CommunityService {
     });
     const polls = await this.loadPolls([post], userId);
     return { poll: polls.get(postId)! };
+  }
+
+  /**
+   * Who reacted to a post and with what, newest first (the list behind the
+   * emoji summary on a post). [reaction] narrows it to one emoji; [cursor] is
+   * how many rows were already loaded. People the viewer blocked, or who
+   * blocked the viewer, are left out. An older INSPIRING reaction is reported
+   * as HELPFUL (Spark), the same as the app shows it.
+   */
+  async listReactions(
+    viewerId: string,
+    postId: string,
+    reaction?: CommunityReaction,
+    cursor?: string,
+  ): Promise<{
+    counts: Record<CommunityReaction, number>;
+    data: { user: CommunityAuthor; reaction: CommunityReaction; mine: boolean }[];
+    nextCursor: string | null;
+  }> {
+    await this.findVisiblePost(postId);
+    const blocked = await this.blockedIds(viewerId);
+    const notBlocked = blocked.length > 0 ? { userId: { notIn: blocked } } : {};
+    const kinds: CommunityReaction[] =
+      reaction === CommunityReaction.HELPFUL
+        ? [CommunityReaction.HELPFUL, CommunityReaction.INSPIRING]
+        : reaction
+          ? [reaction]
+          : [];
+    const take = REACTION_PAGE;
+    const skip = Math.max(Number.parseInt(cursor ?? '0', 10) || 0, 0);
+
+    const [grouped, rows] = await Promise.all([
+      this.prisma.communityPostReaction.groupBy({
+        by: ['reaction'],
+        where: { postId, ...notBlocked },
+        _count: { _all: true },
+      }),
+      this.prisma.communityPostReaction.findMany({
+        where: { postId, ...notBlocked, ...(kinds.length > 0 && { reaction: { in: kinds } }) },
+        orderBy: [{ createdAt: 'desc' }, { userId: 'asc' }],
+        skip,
+        take: take + 1,
+        include: { user: { select: AUTHOR_SELECT } },
+      }),
+    ]);
+    const counts = emptyCounts();
+    for (const g of grouped) counts[g.reaction] = g._count._all;
+    const hasMore = rows.length > take;
+    const page = hasMore ? rows.slice(0, take) : rows;
+    return {
+      counts,
+      data: page.map((r) => ({
+        user: this.toAuthor(r.user),
+        reaction:
+          r.reaction === CommunityReaction.INSPIRING ? CommunityReaction.HELPFUL : r.reaction,
+        mine: r.userId === viewerId,
+      })),
+      nextCursor: hasMore ? String(skip + take) : null,
+    };
   }
 
   async setSaved(userId: string, postId: string, saved: boolean): Promise<{ saved: boolean }> {

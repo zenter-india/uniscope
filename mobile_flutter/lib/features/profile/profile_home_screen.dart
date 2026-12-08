@@ -6,7 +6,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/network/college_wishlist_api.dart';
-import '../home/feed/community_feed_controller.dart' show FeedFilter;
+import '../home/feed/community_feed_controller.dart'
+    show FeedFilter, communityFeedProvider;
+import '../home/feed/compose_fab.dart' show composeFromHome;
+import '../home/feed/scope_post.dart' show PostType;
+import '../home/mentor_home_screen.dart' show mentorDashboardStatsProvider;
+import '../sessions/session_list_screen.dart' show sessionsListProvider;
+import 'profile_scope_card.dart';
 import '../home/feed/community_post_list.dart' show CommunityPostsPage;
 import '../../core/referrals/referral_nudges.dart';
 import '../../core/network/university_reviews_api.dart'
@@ -55,6 +61,104 @@ class ProfileHomeScreen extends ConsumerWidget {
       verificationStatus,
     );
     final isVerified = verificationStatus == 'VERIFIED';
+    final profile = myProfileAsync.asData?.value;
+
+    // "Your Scope": the next things that make this profile stand out.
+    final hasPosted = ref
+        .watch(communityFeedProvider(FeedFilter.mine))
+        .posts
+        .isNotEmpty;
+    final universityId = profile?.universityId;
+    final reviewed =
+        isMentor &&
+        universityId != null &&
+        (ref.watch(hasReviewedUniversityProvider(universityId)).asData?.value ??
+            false);
+    final sessionCount = isMentor
+        ? ref
+                  .watch(mentorDashboardStatsProvider)
+                  .asData
+                  ?.value
+                  .totalSessionsCount ??
+              0
+        : ref.watch(sessionsListProvider).asData?.value.length ?? 0;
+    VoidCallback shareFirstPost() =>
+        () => composeFromHome(context, ref, type: PostType.tip);
+    final scopeSteps = isMentor
+        ? [
+            ScopeStep(
+              label: 'Get verified',
+              hint: 'Upload your college ID so aspirants can trust you.',
+              done: isVerified,
+              onTap: () => context.go('/profile/verification'),
+            ),
+            ScopeStep(
+              label: 'Review your college',
+              hint: 'Share what it is really like. It also switches Calls on.',
+              done: reviewed,
+              onTap: !isVerified || universityId == null
+                  ? () => context.go('/profile/verification')
+                  : () => openUniversityReview(
+                      context,
+                      ref,
+                      universityId: universityId,
+                      universityName: profile?.universityName ?? 'Your college',
+                      asMentorOwnCollege: true,
+                    ),
+            ),
+            ScopeStep(
+              label: 'Turn on Calls',
+              hint: 'Use the switch below to start earning from calls.',
+              done: profile?.isMentorAvailable ?? false,
+            ),
+            ScopeStep(
+              label: 'Share your first post',
+              hint: 'A Tip or an Insight helps aspirants get to know you.',
+              done: hasPosted,
+              onTap: shareFirstPost(),
+            ),
+            ScopeStep(
+              label: 'Complete your first session',
+              hint: 'It happens when an aspirant chats with or books you.',
+              done: sessionCount > 0,
+            ),
+          ]
+        : [
+            ScopeStep(
+              label: 'Pick your stream',
+              hint: 'So we can suggest the right mentors and colleges.',
+              done: (profile?.stream ?? '').isNotEmpty,
+              onTap: () => context.go('/profile/edit'),
+            ),
+            ScopeStep(
+              label: 'Save a college',
+              hint: 'Tap the heart on a college you like.',
+              done: savedColleges > 0,
+              onTap: () => context.go('/colleges'),
+            ),
+            ScopeStep(
+              label: 'Save a mentor',
+              hint: 'Keep mentors you want to talk to.',
+              done: savedMentors > 0,
+              onTap: () => context.go('/mentors'),
+            ),
+            ScopeStep(
+              label: 'Talk to a mentor',
+              hint: 'Send a message or book a short call.',
+              done: sessionCount > 0,
+              onTap: () => context.go('/mentors'),
+            ),
+            ScopeStep(
+              label: 'Share your first post',
+              hint: 'Ask a question or share what you learned.',
+              done: hasPosted,
+              onTap: shareFirstPost(),
+            ),
+          ];
+    final heroSubtitle = [
+      if (isMentor) profile?.universityName,
+      if (isMentor) profile?.stream,
+    ].whereType<String>().where((s) => s.isNotEmpty).join(' · ');
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -84,46 +188,6 @@ class ProfileHomeScreen extends ConsumerWidget {
         bottom: false,
         child: Column(
           children: [
-            // Pinned above the scroll — always reachable for editing without
-            // having to scroll back up to it.
-            Padding(
-              padding: const EdgeInsets.only(
-                top: AppSpacing.md,
-                bottom: AppSpacing.sm,
-              ),
-              child: Center(
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    AppAvatar(
-                      name: displayName,
-                      size: 72,
-                      avatarUrl: myProfileAsync.asData?.value.avatarUrl,
-                    ),
-                    Positioned(
-                      bottom: -2,
-                      right: -2,
-                      child: Material(
-                        color: AppColors.primary,
-                        shape: const CircleBorder(),
-                        child: InkWell(
-                          customBorder: const CircleBorder(),
-                          onTap: () => context.push('/profile/avatar'),
-                          child: const Padding(
-                            padding: EdgeInsets.all(6),
-                            child: Icon(
-                              Icons.edit_rounded,
-                              size: 14,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
             Expanded(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(
@@ -134,85 +198,20 @@ class ProfileHomeScreen extends ConsumerWidget {
                 ),
                 child: Column(
                   children: [
-                    AppCard(
-                      padding: const EdgeInsets.all(AppSpacing.lg),
-                      child: Column(
-                        children: [
-                          Text(
-                            displayName,
-                            style: const TextStyle(
-                              fontSize: AppFont.xl,
-                              fontWeight: AppFont.extraBold,
-                              color: AppColors.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: AppSpacing.xs),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              StatusChip(
-                                label: roleLabel,
-                                color: AppColors.primary,
-                              ),
-                              if (isMentor) ...[
-                                const SizedBox(width: AppSpacing.xs),
-                                StatusChip(
-                                  label: statusLabel,
-                                  color: statusColor,
-                                ),
-                              ],
-                            ],
-                          ),
-                          if (myProfileAsync.asData?.value.uniqueId !=
-                              null) ...[
-                            const SizedBox(height: AppSpacing.xs),
-                            Text(
-                              'ID: ${myProfileAsync.asData!.value.uniqueId}',
-                              style: const TextStyle(
-                                fontSize: AppFont.xs,
-                                color: AppColors.textSecondary,
-                                fontWeight: AppFont.medium,
-                              ),
-                            ),
-                            // UNI-43: the unique ID is the referral code.
-                            const Text(
-                              'This is your referral code',
-                              style: TextStyle(
-                                fontSize: AppFont.xs,
-                                color: AppColors.textMuted,
-                              ),
-                            ),
-                          ],
-                          if (isMentor &&
-                              (myProfileAsync.asData?.value.gender ?? '')
-                                  .isNotEmpty) ...[
-                            const SizedBox(height: 2),
-                            Text(
-                              myProfileAsync.asData!.value.gender!,
-                              style: const TextStyle(
-                                fontSize: AppFont.xs,
-                                color: AppColors.textSecondary,
-                              ),
-                            ),
-                          ],
-                          if (isMentor && !isVerified) ...[
-                            const SizedBox(height: AppSpacing.md),
-                            SizedBox(
-                              width: double.infinity,
-                              child: FilledButton.icon(
-                                onPressed: () =>
-                                    context.go('/profile/verification'),
-                                icon: const Icon(
-                                  Icons.verified_rounded,
-                                  size: 18,
-                                ),
-                                label: const Text('Get Verified'),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
+                    ProfileHero(
+                      name: displayName,
+                      avatarUrl: myProfileAsync.asData?.value.avatarUrl,
+                      uniqueId: myProfileAsync.asData?.value.uniqueId,
+                      subtitle: heroSubtitle,
+                      onEditAvatar: () => context.push('/profile/avatar'),
+                      chips: [
+                        HeroChip(label: roleLabel),
+                        if (isMentor)
+                          HeroChip(label: statusLabel, dot: statusColor),
+                      ],
                     ),
+                    const SizedBox(height: AppSpacing.md),
+                    ProfileScopeCard(steps: scopeSteps, mentor: isMentor),
                     if (isMentor) ...[
                       const SizedBox(height: AppSpacing.md),
                       const CollegeReviewPromptBanner(),
@@ -253,12 +252,18 @@ class ProfileHomeScreen extends ConsumerWidget {
                           _MenuRow(
                             icon: Icons.article_outlined,
                             label: 'My posts',
-                            onTap: () => CommunityPostsPage.open(context, FeedFilter.mine),
+                            onTap: () => CommunityPostsPage.open(
+                              context,
+                              FeedFilter.mine,
+                            ),
                           ),
                           _MenuRow(
                             icon: Icons.bookmark_border_rounded,
                             label: 'Saved posts',
-                            onTap: () => CommunityPostsPage.open(context, FeedFilter.saved),
+                            onTap: () => CommunityPostsPage.open(
+                              context,
+                              FeedFilter.saved,
+                            ),
                           ),
                           if (isMentor)
                             _MenuRow(
@@ -288,11 +293,12 @@ class ProfileHomeScreen extends ConsumerWidget {
                               builder: (context) {
                                 final universityId =
                                     myProfileAsync.asData?.value.universityId;
-                                final canReview = isVerified &&
-                                    universityId != null;
+                                final canReview =
+                                    isVerified && universityId != null;
                                 // A review is write-once — once posted the row
                                 // reads "Reviewed" and does nothing.
-                                final alreadyReviewed = canReview &&
+                                final alreadyReviewed =
+                                    canReview &&
                                     (ref
                                             .watch(
                                               hasReviewedUniversityProvider(
@@ -320,7 +326,8 @@ class ProfileHomeScreen extends ConsumerWidget {
                                           context,
                                           ref,
                                           universityId: universityId,
-                                          universityName: myProfileAsync
+                                          universityName:
+                                              myProfileAsync
                                                   .asData
                                                   ?.value
                                                   .universityName ??
@@ -329,7 +336,7 @@ class ProfileHomeScreen extends ConsumerWidget {
                                         )
                                       : !isVerified
                                       ? () =>
-                                          context.go('/profile/verification')
+                                            context.go('/profile/verification')
                                       : () => showAppSnackBar(
                                           context,
                                           'No college is linked to your account — message support to get this fixed.',
@@ -355,7 +362,9 @@ class ProfileHomeScreen extends ConsumerWidget {
                             subtitle: isMentor
                                 ? 'Earn ₹50 for every PG mentor you invite'
                                 : 'Earn 5 Uniminutes for every PG mentor you invite',
-                            tag: ref.watch(referralIsNewProvider) ? 'NEW' : null,
+                            tag: ref.watch(referralIsNewProvider)
+                                ? 'NEW'
+                                : null,
                             onTap: () => context.push('/profile/referrals'),
                           ),
                           _MenuRow(
@@ -510,22 +519,23 @@ class _MentorAvailabilityCardState
     final reviewGateOpen =
         isVerified && needsCollegeReview && !hasReviewedCollege;
 
-    Future<void> openReview() => openUniversityReview(
-      context,
-      ref,
-      universityId: profile!.universityId!,
-      universityName: profile.universityName ?? 'Your college',
-      asMentorOwnCollege: true,
-    ).then((_) {
-      // myProfileProvider alone isn't enough — hasReviewedUniversityProvider
-      // is a separate autoDispose.family cache keyed by universityId, and
-      // rebuilding this widget from a fresh profile doesn't itself refetch
-      // an already-resolved family entry. Without this, "review submitted"
-      // could still read back as "not reviewed" and leave the gate stuck
-      // open in the very same session that just cleared it.
-      ref.invalidate(myProfileProvider);
-      ref.invalidate(hasReviewedUniversityProvider);
-    });
+    Future<void> openReview() =>
+        openUniversityReview(
+          context,
+          ref,
+          universityId: profile!.universityId!,
+          universityName: profile.universityName ?? 'Your college',
+          asMentorOwnCollege: true,
+        ).then((_) {
+          // myProfileProvider alone isn't enough — hasReviewedUniversityProvider
+          // is a separate autoDispose.family cache keyed by universityId, and
+          // rebuilding this widget from a fresh profile doesn't itself refetch
+          // an already-resolved family entry. Without this, "review submitted"
+          // could still read back as "not reviewed" and leave the gate stuck
+          // open in the very same session that just cleared it.
+          ref.invalidate(myProfileProvider);
+          ref.invalidate(hasReviewedUniversityProvider);
+        });
 
     return AppCard(
       child: Column(

@@ -181,10 +181,12 @@ void main() {
     // Authenticated main app — greeting is time-of-day dependent, so match
     // any of the three rather than pinning to whichever one happens to be
     // correct when this test happens to run.
+    // The compact Home header shows the greeting, then "Hi, <first name>".
     expect(
-      find.textContaining(RegExp(r'^Good (morning|afternoon|evening), Test$')),
+      find.textContaining(RegExp(r'^Good (morning|afternoon|evening)$')),
       findsOneWidget,
     );
+    expect(find.text('Hi, Test'), findsOneWidget);
 
     // Switch to the Discover tab via the bottom bar — this is the
     // aspirant's college-discovery tab (the bottom-nav label is "Discover",

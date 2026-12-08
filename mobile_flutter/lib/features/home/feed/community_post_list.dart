@@ -1,34 +1,57 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/network/community_api.dart';
+import '../../../core/network/mentors_api.dart' show Mentor;
+import '../../../core/network/sessions_api.dart' show kCallSlotMinutes;
+import '../../../core/network/wallet_api.dart'
+    show slotUniminutes, uniminutesLabel;
 import '../../../core/theme/app_theme.dart';
 import '../../../state/auth_controller.dart';
 import '../../../widgets/app_widgets.dart';
+import '../../mentors/mentor_list_screen.dart'
+    show kNoMentorFilters, mentorsListProvider, startChatWithMentor;
+import '../../sessions/call_request_sheet.dart' show showCallRequestSheet;
 import 'community_feed_controller.dart';
 import 'scope_comments_sheet.dart';
 import 'scope_composer.dart';
 import 'scope_post.dart';
 import 'scope_post_card.dart';
+import 'share_post.dart';
 
 /// A list of posts with every action wired up (Spark, comments, save,
 /// share, edit, delete, report). Used by the Home feed and by the My posts
 /// and Saved posts pages. Not scrollable itself: put it inside a scroll view.
 class CommunityPostList extends ConsumerStatefulWidget {
-  const CommunityPostList({super.key, required this.filter});
+  const CommunityPostList({
+    super.key,
+    required this.filter,
+    this.inserts = const {},
+  });
   final FeedFilter filter;
+
+  /// Cards to show between posts: the key is how many posts come before it
+  /// (2 = after the second post). Used by Home for the question of the day, a
+  /// mentor to meet and so on, spaced out so the feed isn't crowded.
+  final Map<int, Widget> inserts;
 
   @override
   ConsumerState<CommunityPostList> createState() => _CommunityPostListState();
 }
 
 class _CommunityPostListState extends ConsumerState<CommunityPostList> {
-  CommunityFeedController get _list => ref.read(communityFeedProvider(widget.filter).notifier);
+  CommunityFeedController get _list =>
+      ref.read(communityFeedProvider(widget.filter).notifier);
 
   Future<void> _edit(ScopePost p) async {
     final name = ref.read(authControllerProvider).user?.displayName ?? 'You';
-    final post = await showScopeComposer(context, author: name, initialType: p.type, editing: p);
+    final post = await showScopeComposer(
+      context,
+      author: name,
+      initialType: p.type,
+      editing: p,
+    );
     if (post == null || !mounted) return;
     _list.upsert(post);
     showAppSnackBar(context, 'Post updated.');
@@ -41,8 +64,14 @@ class _CommunityPostListState extends ConsumerState<CommunityPostList> {
         title: const Text('Delete this post?'),
         content: const Text('It will be removed from the feed for everyone.'),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Delete')),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete'),
+          ),
         ],
       ),
     );
@@ -57,16 +86,25 @@ class _CommunityPostListState extends ConsumerState<CommunityPostList> {
     }
   }
 
-  void _share(ScopePost p) {
-    final options = p.poll == null
-        ? ''
-        : '\n\n${[for (final o in p.poll!.options) '- ${o.text}'].join('\n')}';
-    Clipboard.setData(
-      ClipboardData(
-        text: '${plainPostText(p.text)}$options\n\n- ${p.author.displayName} on Uniscope',
-      ),
-    );
+  Future<void> _share(ScopePost p) async {
+    final copied = await sharePost(ref, p);
+    if (!mounted || !copied) return;
     showAppSnackBar(context, 'Copied. Paste it anywhere to share.');
+  }
+
+  /// Opens the call-request sheet for the mentor who wrote [p].
+  void _talk(ScopePost p, List<Mentor> mentors) {
+    final windows = mentors
+        .where((m) => m.id == p.author.id)
+        .map((m) => m.availableDays)
+        .firstOrNull;
+    showCallRequestSheet(
+      context,
+      ref,
+      mentorId: p.author.id,
+      mentorName: p.author.displayName.split(' ').first,
+      mentorWindows: windows ?? const [],
+    );
   }
 
   Future<void> _comments(ScopePost p) async {
@@ -98,6 +136,18 @@ class _CommunityPostListState extends ConsumerState<CommunityPostList> {
   Widget build(BuildContext context) {
     final state = ref.watch(communityFeedProvider(widget.filter));
     final posts = state.posts;
+    // A "Talk to …" button shows under a mentor's post when they are taking
+    // call bookings. Only aspirants book calls.
+    final isAspirant =
+        ref.watch(authControllerProvider).user?.role == UserRole.aspirant;
+    final mentors = isAspirant
+        ? (ref.watch(mentorsListProvider(kNoMentorFilters)).asData?.value ??
+              const <Mentor>[])
+        : const <Mentor>[];
+    final callsOn = {
+      for (final m in mentors)
+        if (m.isAvailable) m.id,
+    };
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -108,16 +158,22 @@ class _CommunityPostListState extends ConsumerState<CommunityPostList> {
             child: Center(child: CircularProgressIndicator()),
           )
         else if (state.error != null && posts.isEmpty)
-          _ListMessage(text: state.error!, action: 'Try again', onAction: _list.refresh)
+          _ListMessage(
+            text: state.error!,
+            action: 'Try again',
+            onAction: _list.refresh,
+          )
         else if (posts.isEmpty)
           _ListMessage(
             text: switch (widget.filter) {
-              FeedFilter.saved => 'Nothing saved yet. Tap the bookmark on a post to keep it here.',
-              FeedFilter.mine => "You haven't posted yet. Share what you know from Home.",
+              FeedFilter.saved =>
+                'Nothing saved yet. Tap the bookmark on a post to keep it here.',
+              FeedFilter.mine =>
+                "You haven't posted yet. Share what you know from Home.",
               FeedFilter.all => 'No posts yet. Be the first to share.',
             },
           ),
-        for (final p in posts)
+        for (final (i, p) in posts.indexed) ...[
           Padding(
             padding: const EdgeInsets.only(bottom: AppSpacing.md),
             child: ScopePostCard(
@@ -126,13 +182,32 @@ class _CommunityPostListState extends ConsumerState<CommunityPostList> {
               onReact: (r) => _react(p, r),
               onSave: () => _save(p),
               onShare: () => _share(p),
+              talkLabel: isAspirant && !p.mine && callsOn.contains(p.author.id)
+                  ? 'Talk to ${p.author.displayName.split(' ').first} · ${uniminutesLabel(slotUniminutes(kCallSlotMinutes.first))}'
+                  : null,
+              onTalk: () => _talk(p, mentors),
               onComments: () => _comments(p),
               onVote: p.poll == null ? null : (optionId) => _vote(p, optionId),
               onEdit: p.mine ? () => _edit(p) : null,
               onDelete: p.mine ? () => _delete(p) : null,
-              onReport: p.mine ? null : () => showCommunityReportSheet(context, postId: p.id),
+              onReport: p.mine
+                  ? null
+                  : () => showCommunityReportSheet(context, postId: p.id),
+              // A mentor's avatar and name open their profile; the menu can start a chat.
+              onOpenAuthor: p.author.isMentor && !p.mine
+                  ? () => context.push('/mentors/${p.author.id}')
+                  : null,
+              onChatAuthor: p.author.isMentor && !p.mine
+                  ? () => startChatWithMentor(context, ref, p.author.id)
+                  : null,
             ),
           ),
+          if (widget.inserts[i + 1] != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.md),
+              child: widget.inserts[i + 1],
+            ),
+        ],
         if (state.next != null)
           Center(
             child: state.loadingMore
@@ -140,7 +215,10 @@ class _CommunityPostListState extends ConsumerState<CommunityPostList> {
                     padding: EdgeInsets.all(AppSpacing.md),
                     child: CircularProgressIndicator(),
                   )
-                : TextButton(onPressed: _list.loadMore, child: const Text('Show more posts')),
+                : TextButton(
+                    onPressed: _list.loadMore,
+                    child: const Text('Show more posts'),
+                  ),
           )
         else if (posts.isNotEmpty)
           const Center(
@@ -153,7 +231,10 @@ class _CommunityPostListState extends ConsumerState<CommunityPostList> {
                   SizedBox(width: 8),
                   Text(
                     'You are all caught up',
-                    style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: AppColors.textSecondary,
+                    ),
                   ),
                 ],
               ),
@@ -179,8 +260,13 @@ class _ListMessage extends StatelessWidget {
           children: [
             const MiniLens(color: AppColors.textMuted, size: 34),
             const SizedBox(height: 10),
-            Text(text, textAlign: TextAlign.center, style: const TextStyle(color: AppColors.textSecondary)),
-            if (action != null) TextButton(onPressed: onAction, child: Text(action!)),
+            Text(
+              text,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: AppColors.textSecondary),
+            ),
+            if (action != null)
+              TextButton(onPressed: onAction, child: Text(action!)),
           ],
         ),
       ),
@@ -195,7 +281,9 @@ class CommunityPostsPage extends ConsumerWidget {
 
   static Future<void> open(BuildContext context, FeedFilter filter) =>
       Navigator.of(context, rootNavigator: true).push(
-        MaterialPageRoute<void>(builder: (_) => CommunityPostsPage(filter: filter)),
+        MaterialPageRoute<void>(
+          builder: (_) => CommunityPostsPage(filter: filter),
+        ),
       );
 
   @override
@@ -204,7 +292,8 @@ class CommunityPostsPage extends ConsumerWidget {
       backgroundColor: const Color(0xFFFBFAFF),
       appBar: AppBar(title: Text(filter.title)),
       body: RefreshIndicator(
-        onRefresh: () => ref.read(communityFeedProvider(filter).notifier).refresh(),
+        onRefresh: () =>
+            ref.read(communityFeedProvider(filter).notifier).refresh(),
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.all(AppSpacing.md),

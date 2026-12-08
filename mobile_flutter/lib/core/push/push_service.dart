@@ -588,6 +588,14 @@ class PushService {
     //    receipt just leaves the heads-up notification on screen.
     if (!fromTap) return;
 
+    // A community notification (comment, reply, Spark milestone) opens the post,
+    // with its comments showing for a comment or reply.
+    final postId = data['postId'];
+    if (data['kind'] == 'community' && postId is String && postId.isNotEmpty) {
+      _navigate('/community/post/$postId${data['commentId'] != null ? '?comments=1' : ''}');
+      return;
+    }
+
     if (type == 'MESSAGE' && sessionId != null) {
       _navigate('/chats/room', extra: {'sessionId': sessionId});
     } else if (type == 'SESSION_REQUEST') {
@@ -615,7 +623,7 @@ class PushService {
     // /notifications is a top-level route on the root navigator (over the
     // tab shell) — push it. Tab locations (/chats, /chats/room) are
     // switched to with go() so they don't stack a duplicate.
-    if (target == '/notifications') {
+    if (target == '/notifications' || target.startsWith('/community/')) {
       router.push(target);
     } else {
       router.go(target, extra: extra);

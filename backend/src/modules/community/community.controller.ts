@@ -11,7 +11,7 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { CommunityPostType } from '@prisma/client';
+import { CommunityPostType, CommunityReaction } from '@prisma/client';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator.js';
 import type { JwtPayload } from '../../auth/decorators/current-user.decorator.js';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard.js';
@@ -21,6 +21,7 @@ import {
   CreateCommunityPostDto,
   CreateCommunityReportDto,
   POST_TYPES,
+  REACTIONS,
   SetReactionDto,
   SetSavedDto,
   UpdateCommunityPostDto,
@@ -45,6 +46,13 @@ export class CommunityController {
   @Get('blocked-words')
   blockedWords() {
     return this.service.blockedWords();
+  }
+
+  /** What Home shows besides the feed: question of the day, and by role an
+   * answer and a mentor to meet (aspirants) or waiting questions (mentors). */
+  @Get('highlights')
+  highlights(@CurrentUser() user: JwtPayload) {
+    return this.service.highlights(user.sub);
   }
 
   @Get('posts')
@@ -99,6 +107,24 @@ export class CommunityController {
     @Body() dto: SetReactionDto,
   ) {
     return this.service.setReaction(user.sub, id, dto.reaction ?? null);
+  }
+
+  /** Who reacted to a post and with what (opened from the emoji summary). */
+  @Get('posts/:id/reactions')
+  reactions(
+    @CurrentUser() user: JwtPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('reaction') reaction?: string,
+    @Query('cursor') cursor?: string,
+  ) {
+    return this.service.listReactions(
+      user.sub,
+      id,
+      REACTIONS.includes(reaction as CommunityReaction)
+        ? (reaction as CommunityReaction)
+        : undefined,
+      cursor,
+    );
   }
 
   /** Vote in a poll, or change the vote while the poll is open. */

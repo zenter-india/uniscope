@@ -33,7 +33,11 @@ export function ReportCard({ report }: { report: CommunityReportData }) {
         <Badge>{report.kind === 'COMMENT' ? 'Comment' : 'Post'}</Badge>
         {report.status !== 'OPEN' && <Badge tone="success">{report.status}</Badge>}
         {report.target && report.target.status !== 'VISIBLE' && (
-          <Badge tone="warning">Content {report.target.status.toLowerCase()}</Badge>
+          <Badge tone="warning">
+            {report.target.autoHidden
+              ? 'Auto-hidden after 3 reports'
+              : `Content ${report.target.status.toLowerCase()}`}
+          </Badge>
         )}
         <span className="ml-auto text-xs text-zinc-500">{formatWhen(report.createdAt)}</span>
       </div>

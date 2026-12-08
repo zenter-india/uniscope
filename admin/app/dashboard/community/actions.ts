@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { backendFetch } from '../../../lib/backend';
-import type { CommunityCommentData } from './types';
+import type { CommunityCommentData, CommunityWordList } from './types';
 
 const PATH = '/dashboard/community';
 
@@ -52,6 +52,34 @@ export async function banFromCommunity(userId: string, reason?: string): Promise
 export async function unbanFromCommunity(userId: string): Promise<void> {
   await backendFetch(`/admin/community/bans/${userId}`, { method: 'DELETE' });
   revalidatePath(PATH);
+}
+
+/** Adds a word to block, or clears a built-in word as a false alarm. */
+export async function setCommunityWord(
+  word: string,
+  kind: 'BLOCK' | 'ALLOW',
+): Promise<CommunityWordList> {
+  return backendFetch<CommunityWordList>('/admin/community/words', {
+    method: 'POST',
+    body: JSON.stringify({ word, kind }),
+  });
+}
+
+/** Removes an admin rule: an added word stops being blocked, a cleared one is blocked again. */
+export async function removeCommunityWord(word: string): Promise<CommunityWordList> {
+  return backendFetch<CommunityWordList>(`/admin/community/words/${encodeURIComponent(word)}`, {
+    method: 'DELETE',
+  });
+}
+
+/** What the filters would say about [text], without posting anything. */
+export async function checkCommunityText(
+  text: string,
+): Promise<{ blockedWords: string[]; contacts: string[] }> {
+  return backendFetch('/admin/community/words/check', {
+    method: 'POST',
+    body: JSON.stringify({ text }),
+  });
 }
 
 export async function loadPostComments(postId: string): Promise<CommunityCommentData[]> {

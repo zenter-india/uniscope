@@ -7,8 +7,14 @@ import 'blocked_words.dart';
 /// the server check is the one that decides. Keep the two in step.
 
 const kContactAppWords = [
-  'whatsapp', 'whatsap', 'watsapp', 'whatapp', 'whtsapp',
-  'telegram', 'snapchat', 'discord',
+  'whatsapp',
+  'whatsap',
+  'watsapp',
+  'whatapp',
+  'whtsapp',
+  'telegram',
+  'snapchat',
+  'discord',
 ];
 
 final _appMatcher = BlockedWordsMatcher(kContactAppWords);
@@ -75,16 +81,22 @@ final _linkRegexes = <RegExp>[
   // Two-letter endings only count when the whole address is lowercase.
   _re('$_domainHead\\.(?:$_tldShort)$_domainTail', ci: false),
   _re(r'[a-z0-9-]{2,}\s*(?:\(dot\)|\[dot\]|\{dot\})\s*[a-z]{2,}'),
-  _re(r'(?<![\p{L}\p{N}])[a-z0-9-]{2,}\s+dot\s+(?:com|net|org|info|app|xyz)(?![\p{L}\p{N}])'),
+  _re(
+    r'(?<![\p{L}\p{N}])[a-z0-9-]{2,}\s+dot\s+(?:com|net|org|info|app|xyz)(?![\p{L}\p{N}])',
+  ),
 ];
 
 // Emails, UPI ids, handles
 const _local = r'[\p{L}\p{N}._%+\-]';
 final _emailRegexes = <RegExp>[
   _re('(?<!$_local|@)$_local{2,64}@[a-z][a-z0-9.\\-]{1,63}'),
-  _re('$_local{2,64}\\s*(?:\\(at\\)|\\[at\\]|\\{at\\})\\s*[a-z][a-z0-9.\\-]{1,63}'
-      '(?:\\s*(?:\\(dot\\)|dot)\\s*(?:com|in|net|org|co\\.in))?'),
-  _re(r'(?<![\p{L}\p{N}])[\p{L}\p{N}._\-]{3,64}\s+at\s+(?:gmail|googlemail|yahoo|ymail|outlook|hotmail|live|icloud|rediffmail|proton(?:mail)?)(?![\p{L}\p{N}])(?:\s*(?:dot|\.)\s*(?:com|in|net|co\.in))?'),
+  _re(
+    '$_local{2,64}\\s*(?:\\(at\\)|\\[at\\]|\\{at\\})\\s*[a-z][a-z0-9.\\-]{1,63}'
+    '(?:\\s*(?:\\(dot\\)|dot)\\s*(?:com|in|net|org|co\\.in))?',
+  ),
+  _re(
+    r'(?<![\p{L}\p{N}])[\p{L}\p{N}._\-]{3,64}\s+at\s+(?:gmail|googlemail|yahoo|ymail|outlook|hotmail|live|icloud|rediffmail|proton(?:mail)?)(?![\p{L}\p{N}])(?:\s*(?:dot|\.)\s*(?:com|in|net|co\.in))?',
+  ),
 ];
 final _handle = _re('(?<!$_local|@)@[a-z_][a-z0-9_.]{2,29}(?![\\p{L}\\p{N}])');
 
@@ -116,6 +128,9 @@ List<String> findContactInfo(String text) {
 
   final unique = hits.toSet().toList();
   return unique
-      .where((h) => !unique.any((o) => o != h && o.length > h.length && o.contains(h)))
+      .where(
+        (h) =>
+            !unique.any((o) => o != h && o.length > h.length && o.contains(h)),
+      )
       .toList();
 }

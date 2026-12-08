@@ -198,6 +198,33 @@ class CommunityApi {
         );
       });
 
+  /// Who reacted to a post and with what, newest first. [reaction] narrows it
+  /// to one emoji; [counts] are the totals per emoji (the tabs of the list).
+  Future<({Map<Reaction, int> counts, List<ReactionPerson> people, String? next})> reactions(
+    String postId, {
+    Reaction? reaction,
+    String? cursor,
+  }) =>
+      _guard(() async {
+        final res = await _dio.get<Map<String, dynamic>>(
+          '/community/posts/$postId/reactions',
+          queryParameters: {'reaction': ?reaction?.wire, 'cursor': ?cursor},
+        );
+        final data = res.data!;
+        return (
+          counts: reactionCountsFromJson(data['counts']),
+          people: (data['data'] as List).map((j) {
+            final m = j as Map<String, dynamic>;
+            return ReactionPerson(
+              user: CommunityAuthor.fromJson(m['user'] as Map<String, dynamic>),
+              reaction: reactionFromWire(m['reaction'] as String?) ?? Reaction.helpful,
+              mine: m['mine'] as bool? ?? false,
+            );
+          }).toList(),
+          next: data['nextCursor'] as String?,
+        );
+      });
+
   Future<void> setSaved(String postId, bool saved) => _guard(
         () => _dio.put<void>('/community/posts/$postId/save', data: {'saved': saved}),
       );
@@ -220,12 +247,26 @@ class CommunityApi {
         );
       });
 
-  Future<ScopeComment> addComment(String postId, String text) => _guard(() async {
+  /// Adds a comment, or a reply when [parentId] is given.
+  Future<ScopeComment> addComment(String postId, String text, {String? parentId}) =>
+      _guard(() async {
         final res = await _dio.post<Map<String, dynamic>>(
           '/community/posts/$postId/comments',
-          data: {'text': text},
+          data: {'text': text, 'parentId': ?parentId},
         );
         return ScopeComment.fromJson(res.data!);
+      });
+
+  /// One post, as the feed shows it (opened from a notification).
+  Future<ScopePost> post(String id) => _guard(() async {
+        final res = await _dio.get<Map<String, dynamic>>('/community/posts/$id');
+        return ScopePost.fromJson(res.data!);
+      });
+
+  /// What Home shows besides the feed (see [HomeHighlights]).
+  Future<HomeHighlights> highlights() => _guard(() async {
+        final res = await _dio.get<Map<String, dynamic>>('/community/highlights');
+        return HomeHighlights.fromJson(res.data!);
       });
 
   Future<void> deleteComment(String id) =>
@@ -267,6 +308,21 @@ final blockedWordsMatcherProvider = FutureProvider<BlockedWordsMatcher>((ref) as
   } catch (_) {
     return BlockedWordsMatcher(const []);
   }
+});
+
+/// What Home shows besides the feed. A failure just hides those cards.
+final homeHighlightsProvider = FutureProvider.autoDispose<HomeHighlights?>((ref) async {
+  try {
+    return await ref.read(communityApiProvider).highlights();
+  } catch (_) {
+    return null;
+  }
+});
+
+/// One post by id (opened from a notification).
+final communityPostProvider =
+    FutureProvider.autoDispose.family<ScopePost, String>((ref, id) {
+  return ref.read(communityApiProvider).post(id);
 });
 
 /// Whether an admin has blocked the viewer from posting.

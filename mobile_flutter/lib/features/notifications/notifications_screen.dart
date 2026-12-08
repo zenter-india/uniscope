@@ -204,6 +204,16 @@ Future<void> _openNotification(
     ref.invalidate(notificationsListProvider);
     ref.invalidate(unreadCountProvider);
   }
+  // A community notification opens the post (with its comments for a comment
+  // or reply). It is pushed over the tabs, like the notifications list itself.
+  final postId = notification.communityPostId;
+  if (postId != null) {
+    if (!context.mounted) return;
+    context.push(
+      '/community/post/$postId${notification.communityOpensComments ? '?comments=1' : ''}',
+    );
+    return;
+  }
   if (notification.sessionId == null || !context.mounted) return;
   // `/chats` and `/chats/room` are StatefulShellBranch routes (the Sessions
   // tab) — they must be reached with `go` (switch to the tab), never `push`,

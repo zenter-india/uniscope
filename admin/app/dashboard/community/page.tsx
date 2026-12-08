@@ -5,13 +5,20 @@ import { DashboardShell } from '../DashboardShell';
 import { BannedList } from './BannedList';
 import { PostCard } from './PostCard';
 import { ReportCard } from './ReportCard';
-import type { CommunityBanData, CommunityPostData, CommunityReportData } from './types';
+import { WordsPanel } from './WordsPanel';
+import type {
+  CommunityBanData,
+  CommunityPostData,
+  CommunityReportData,
+  CommunityWordList,
+} from './types';
 
-const TABS = ['reports', 'posts', 'blocked'] as const;
+const TABS = ['reports', 'posts', 'words', 'blocked'] as const;
 type Tab = (typeof TABS)[number];
 const TAB_LABELS: Record<Tab, string> = {
   reports: 'Reports',
   posts: 'All posts',
+  words: 'Blocked words',
   blocked: 'Blocked from posting',
 };
 
@@ -87,6 +94,11 @@ export default async function CommunityPage({
         )}
       </>
     );
+  } else if (tab === 'words') {
+    const list = await backendFetch<CommunityWordList>('/admin/community/words').catch(
+      () => ({ builtIn: [], added: [], allowed: [] }) as CommunityWordList,
+    );
+    body = <WordsPanel initial={list} />;
   } else {
     const { data } = await backendFetch<{ data: CommunityBanData[] }>(
       '/admin/community/bans',
@@ -102,9 +114,11 @@ export default async function CommunityPage({
   return (
     <DashboardShell title="Community" email={email}>
       <p className="mb-5 text-sm text-zinc-500 dark:text-zinc-400">
-        Posts and comments from the app&apos;s Home feed. Abusive words are blocked
-        automatically before anything is posted; this is where reported posts and
-        comments are reviewed, hidden, and where people can be blocked from posting.
+        Posts and comments from the app&apos;s Home feed. Abusive words, phone numbers,
+        links and handles are blocked automatically before anything is posted, and a
+        post or comment reported by 3 different people is hidden until you review it.
+        This is where reports are reviewed, the blocked words are edited, and where
+        people can be blocked from posting.
       </p>
       <FilterTabs
         items={TABS}
