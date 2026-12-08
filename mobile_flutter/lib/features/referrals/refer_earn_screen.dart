@@ -133,7 +133,11 @@ class _ReferEarnView extends ConsumerWidget {
                   ),
                   const SizedBox(height: AppSpacing.sm),
                 ],
-                _HowItWorks(reward: summary.rewardLabel),
+                _HowItWorks(
+                  reward: summary.rewardLabel,
+                  inRupees: summary.rewardInRupees,
+                  mentorBonus: formatReferralAmount(summary.rewardMinor, true),
+                ),
               ],
             ),
           );
@@ -338,17 +342,28 @@ class _StatsCard extends StatelessWidget {
     Widget stat(String label, String value, {bool strong = false}) => Expanded(
       child: Column(
         children: [
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: strong ? AppFont.xl : AppFont.lg,
-              fontWeight: AppFont.bold,
-              color: strong ? AppColors.primary : AppColors.textPrimary,
+          // One line, centred, shrinks if needed: "0 Uniminutes" (aspirant)
+          // is much longer than "₹0" (mentor) and used to wrap mid-word.
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                value,
+                maxLines: 1,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: strong ? AppFont.xl : AppFont.lg,
+                  fontWeight: AppFont.bold,
+                  color: strong ? AppColors.primary : AppColors.textPrimary,
+                ),
+              ),
             ),
           ),
           const SizedBox(height: 2),
           Text(
             label,
+            textAlign: TextAlign.center,
             style: const TextStyle(
               fontSize: AppFont.xs,
               color: AppColors.textSecondary,
@@ -520,25 +535,36 @@ class _AppliedCodeNote extends StatelessWidget {
   );
 }
 
-/// How it works, in three short steps, then the rules. Folded away until
-/// tapped, so the page stays about sharing and results.
+/// How it works, in three short steps, then the rules. Open by default, so
+/// the steps are seen; it can be folded away.
 class _HowItWorks extends StatelessWidget {
-  const _HowItWorks({required this.reward});
+  const _HowItWorks({
+    required this.reward,
+    required this.inRupees,
+    required this.mentorBonus,
+  });
+
+  /// What the person who invites gets ("₹50", or "5 Uniminutes" for an
+  /// aspirant), whether that is in rupees, and what the invited mentor gets.
   final String reward;
+  final bool inRupees;
+  final String mentorBonus;
 
   @override
   Widget build(BuildContext context) {
     final steps = [
-      'Share your code with a mentor.',
-      'They join as a PG mentor and send their college ID.',
-      'You get $reward when Uniscope verifies them.',
+      'Share your referral code with a PG mentor.',
+      'Once the PG mentor joins with your referral code and gets verified with their profile.',
+      inRupees
+          ? 'You and the mentor both get $reward each.'
+          : 'You get $reward and the mentor gets $mentorBonus.',
     ];
     final rules = [
-      'Invites are for PG mentors only. Aspirants can’t join with a code.',
+      'Invites are for PG mentors only. Aspirants cannot join with a code.',
       'No reward is paid for a mentor who is not PG.',
       'The reward is paid once per mentor.',
       'Each mentor can use one code, added when signing up.',
-      "You can't use your own code, or the code of someone you invited.",
+      'You cannot use your own code, or the code of someone you invited.',
       'You only see the invited mentor’s alias, never their real name or number.',
     ];
     Widget line(String lead, String text) => Padding(
@@ -567,6 +593,7 @@ class _HowItWorks extends StatelessWidget {
       child: Theme(
         data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
         child: ExpansionTile(
+          initiallyExpanded: true,
           leading: const Icon(
             Icons.info_outline_rounded,
             color: AppColors.primary,
@@ -587,10 +614,7 @@ class _HowItWorks extends StatelessWidget {
             const SizedBox(height: 4),
             const Text(
               'Rules',
-              style: TextStyle(
-                fontSize: AppFont.sm,
-                fontWeight: AppFont.bold,
-              ),
+              style: TextStyle(fontSize: AppFont.sm, fontWeight: AppFont.bold),
             ),
             const SizedBox(height: 6),
             for (final rule in rules) line('•', rule),

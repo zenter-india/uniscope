@@ -10,6 +10,7 @@ import { ThemeToggle } from '../../components/ThemeToggle';
 import { Icon, type IconName } from '../../components/icons';
 import { useAccess } from '../../components/AccessContext';
 import { canView, sectionForPath } from '../../lib/permissions';
+import { getNavBadges, type NavBadges } from './search-actions';
 
 const NAV_SECTIONS: {
   heading: string;
@@ -55,6 +56,54 @@ const NAV_SECTIONS: {
   },
 ];
 
+/** Which count each menu entry shows. */
+const BADGE_KEY: Record<string, keyof NavBadges> = {
+  '/dashboard/leads/account-creation': 'accountCreation',
+  '/dashboard/verification': 'verification',
+  '/dashboard/moderation': 'moderation',
+  '/dashboard/payouts': 'payouts',
+  '/dashboard/degrees': 'degrees',
+  '/dashboard/support': 'support',
+  '/dashboard/specializations': 'specializations',
+};
+
+const BADGE_REFRESH_MS = 60_000;
+
+/** Waiting-item counts for the menu; refreshed every minute, when the tab
+ * regains focus, and after each page change. */
+function useNavBadges(pathname: string): NavBadges | null {
+  const [badges, setBadges] = useState<NavBadges | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const load = () => {
+      if (document.visibilityState === 'hidden') return;
+      getNavBadges().then((b) => {
+        if (alive && b) setBadges(b);
+      });
+    };
+    load();
+    const timer = setInterval(load, BADGE_REFRESH_MS);
+    document.addEventListener('visibilitychange', load);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', load);
+    };
+  }, [pathname]);
+  return badges;
+}
+
+function CountBadge({ count }: { count: number }) {
+  return (
+    <span
+      aria-label={`${count} new`}
+      className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-orange-500 px-1.5 text-[11px] font-semibold leading-none text-white tabular-nums"
+    >
+      {count > 99 ? '99+' : count}
+    </span>
+  );
+}
+
 function isActive(pathname: string, href: string) {
   return href === '/dashboard'
     ? pathname === '/dashboard'
@@ -72,10 +121,12 @@ function activeHref(pathname: string): string | undefined {
 
 function NavSections({
   pathname,
+  badges,
   onNavigate,
   touch = false,
 }: {
   pathname: string;
+  badges: NavBadges | null;
   onNavigate?: () => void;
   /** Larger rows for the mobile drawer (≥44px tap targets). */
   touch?: boolean;
@@ -100,6 +151,8 @@ function NavSections({
             {section.items.map((item) => {
               const active = item.href === activeHref(pathname);
               const IconCmp = Icon[item.icon];
+              const badgeKey = BADGE_KEY[item.href];
+              const count = badges && badgeKey ? badges[badgeKey] : 0;
               return (
                 <Link
                   key={item.href}
@@ -120,6 +173,7 @@ function NavSections({
                     }`}
                   />
                   {item.label}
+                  {count > 0 ? <CountBadge count={count} /> : null}
                 </Link>
               );
             })}
@@ -156,6 +210,7 @@ export function DashboardShell({
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
   const closeMenu = () => setMenuOpen(false);
+  const badges = useNavBadges(pathname);
 
   // Phone navigation is a slide-in drawer (menu button in the header)
   // instead of a scrolling strip of 16 tabs: it fits every section on
@@ -184,7 +239,7 @@ export function DashboardShell({
           <Brand />
         </div>
         <nav className="flex flex-1 flex-col gap-6 overflow-y-auto p-3">
-          <NavSections pathname={pathname} />
+          <NavSections pathname={pathname} badges={badges} />
         </nav>
       </aside>
 
@@ -241,7 +296,7 @@ export function DashboardShell({
                 <GlobalSearch fullWidth onNavigate={closeMenu} />
               </div>
               <nav className="flex flex-1 flex-col gap-5 overflow-y-auto p-3">
-                <NavSections pathname={pathname} onNavigate={closeMenu} touch />
+                <NavSections pathname={pathname} badges={badges} onNavigate={closeMenu} touch />
               </nav>
               <div className="shrink-0 space-y-2 border-t border-zinc-200 p-3 dark:border-zinc-800">
                 {email ? (

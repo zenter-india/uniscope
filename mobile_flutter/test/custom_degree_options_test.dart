@@ -67,9 +67,16 @@ void main() {
       expect(check('x' * 51), isFalse);
     });
 
-    test('skips the free-typed "Others" stream and a missing stream', () {
-      expect(check('Optometry', stream: 'Others'), isFalse);
+    test('queues a course typed under a stream of their own ("Others")', () {
+      // An admin then picks the real stream for it.
+      expect(check('Optometry', stream: 'Others'), isTrue);
+      // Built-in choices are still skipped for that stream.
+      expect(check('MBBS', stream: 'Others'), isFalse);
+    });
+
+    test('skips a missing or unknown stream', () {
       expect(check('Optometry', stream: null), isFalse);
+      expect(check('Optometry', stream: 'Not a stream'), isFalse);
     });
   });
 }

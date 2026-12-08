@@ -304,7 +304,7 @@ export default async function ReferralsPage({
                         </span>
                       ) : r.status === 'PENDING' ? (
                         <span className="text-zinc-500 dark:text-zinc-400">
-                          {r.referrer.role === 'MENTOR' ? '₹50' : '5 Uniminutes'} when verified
+                          {r.referrer.role === 'MENTOR' ? '₹50' : '5 Uniminutes'} + ₹50 for the invited mentor, when verified
                         </span>
                       ) : (
                         <span className="text-zinc-400">—</span>

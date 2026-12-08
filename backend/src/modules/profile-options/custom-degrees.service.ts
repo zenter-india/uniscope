@@ -8,6 +8,10 @@ import { CustomDegree, CustomDegreeStatus } from '@prisma/client';
 import { PrismaService } from '../../database/prisma/prisma.service.js';
 import type { ReviewCustomDegreeDto } from './dto/review-custom-degree.dto.js';
 import type { SubmitCustomDegreeDto } from './dto/submit-custom-degree.dto.js';
+import {
+  CUSTOM_DEGREE_QUEUE_STREAM,
+  CUSTOM_DEGREE_STREAMS,
+} from './custom-degree-streams.js';
 
 const DEFAULT_LIMIT = 30;
 const MAX_LIMIT = 100;
@@ -21,6 +25,8 @@ export interface CustomDegreeResponse {
   name: string;
   status: CustomDegreeStatus;
   submissionCount: number;
+  /** Only on an entry parked under "Others": the stream the person typed. */
+  requestedStream: string | null;
   createdAt: Date;
   reviewedAt: Date | null;
 }
@@ -32,6 +38,7 @@ function toResponse(row: CustomDegree): CustomDegreeResponse {
     name: row.name,
     status: row.status,
     submissionCount: row.submissionCount,
+    requestedStream: row.requestedStream ?? null,
     createdAt: row.createdAt,
     reviewedAt: row.reviewedAt,
   };
@@ -69,9 +76,20 @@ export class CustomDegreesService {
     if (!isUsableName(name, nameKey)) {
       throw new BadRequestException('Enter the name of your degree or course.');
     }
+    // The stream name they typed, kept only for an entry parked under "Others".
+    const requestedStream =
+      dto.stream === CUSTOM_DEGREE_QUEUE_STREAM && dto.requestedStream
+        ? tidyDegreeName(dto.requestedStream).name.slice(0, 60)
+        : undefined;
     const row = await this.prisma.customDegree.upsert({
       where: { stream_nameKey: { stream: dto.stream, nameKey } },
-      create: { stream: dto.stream, name, nameKey, firstSubmittedBy: userId },
+      create: {
+        stream: dto.stream,
+        name,
+        nameKey,
+        firstSubmittedBy: userId,
+        ...(requestedStream && { requestedStream }),
+      },
       update: { submissionCount: { increment: 1 } },
     });
     return { status: row.status };
@@ -129,23 +147,28 @@ export class CustomDegreesService {
       if (!isUsableName(tidied.name, tidied.nameKey)) {
         throw new BadRequestException('Enter a valid degree name.');
       }
-      if (tidied.nameKey !== existing.nameKey) {
-        const clash = await this.prisma.customDegree.findUnique({
-          where: {
-            stream_nameKey: {
-              stream: existing.stream,
-              nameKey: tidied.nameKey,
-            },
-          },
-        });
-        if (clash) {
-          throw new ConflictException(
-            `"${clash.name}" already exists for ${existing.stream} — reject this one instead.`,
-          );
-        }
-      }
       name = tidied.name;
       nameKey = tidied.nameKey;
+    }
+
+    // The one stream this degree is shown under. A degree parked under "Others"
+    // (typed stream) has no real stream yet, so it can't be approved until the
+    // admin picks one.
+    const stream = dto.stream ?? existing.stream;
+    if (dto.status === 'APPROVED' && !CUSTOM_DEGREE_STREAMS.includes(stream)) {
+      throw new BadRequestException(
+        'Choose the stream this degree belongs to before approving it.',
+      );
+    }
+    if (nameKey !== existing.nameKey || stream !== existing.stream) {
+      const clash = await this.prisma.customDegree.findUnique({
+        where: { stream_nameKey: { stream, nameKey } },
+      });
+      if (clash && clash.id !== existing.id) {
+        throw new ConflictException(
+          `"${clash.name}" already exists for ${stream} — reject this one instead.`,
+        );
+      }
     }
 
     const pending = dto.status === 'PENDING';
@@ -154,6 +177,7 @@ export class CustomDegreesService {
       data: {
         name,
         nameKey,
+        stream,
         status: dto.status,
         reviewedBy: pending ? null : adminId,
         reviewedAt: pending ? null : new Date(),

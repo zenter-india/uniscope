@@ -13,6 +13,7 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../../database/prisma/prisma.service.js';
 import { tidyDegreeName } from './custom-degrees.service.js';
+import { preferredSpelling, specializationKey } from './specialization-name.js';
 import type {
   ReviewSpecializationSuggestionDto,
   SubmitSpecializationSuggestionDto,
@@ -87,8 +88,12 @@ function toResponse(
 const isUsable = (name: string, nameKey: string) =>
   name.length >= 2 && nameKey.length <= 100 && !RESERVED_KEYS.has(nameKey);
 
-const sameName = (list: string[], nameKey: string) =>
-  list.some((s) => s.trim().toLowerCase() === nameKey);
+/** Whether `list` already has this specialization — a spelling variant counts
+ * (case, spacing, punctuation, "&" versus "and"). */
+const sameName = (list: string[], name: string) => {
+  const key = specializationKey(name);
+  return list.some((s) => specializationKey(s) === key);
+};
 
 /**
  * Specializations a mentor entered for their own college that the college's
@@ -100,6 +105,34 @@ const sameName = (list: string[], nameKey: string) =>
 @Injectable()
 export class SpecializationSuggestionsService {
   constructor(private readonly prisma: PrismaService) {}
+
+  /**
+   * The spelling already used for this specialization under the degree — the
+   * prefixed one if there is one, else the most common (see `preferredSpelling`)
+   * — or `name` itself when it is new. Variants in capitals, spacing,
+   * punctuation, "&"/"and" or a degree prefix are matched (see
+   * `specializationKey`).
+   */
+  private async existingSpelling(
+    db: Prisma.TransactionClient | PrismaService,
+    degree: string,
+    name: string,
+  ): Promise<string> {
+    const key = specializationKey(name);
+    const programs = await db.program.findMany({
+      where: { name: degree, isActive: true },
+      select: { specializations: true },
+    });
+    const counts = new Map<string, number>();
+    for (const program of programs) {
+      for (const raw of program.specializations) {
+        if (specializationKey(raw) !== key) continue;
+        const spelled = tidyDegreeName(raw).name;
+        counts.set(spelled, (counts.get(spelled) ?? 0) + 1);
+      }
+    }
+    return counts.size === 0 ? name : preferredSpelling(counts);
+  }
 
   /** Follows "merged into" links to the college that is actually listed. */
   private async resolveCollegeId(
@@ -196,24 +229,24 @@ export class SpecializationSuggestionsService {
       const seenHere = new Set<string>();
       for (const raw of program.specializations) {
         const { name, nameKey } = tidyDegreeName(raw);
-        if (!isUsable(name, nameKey) || seenHere.has(nameKey)) continue;
-        seenHere.add(nameKey);
-        const entry = byKey.get(nameKey) ?? {
+        if (!isUsable(name, nameKey)) continue;
+        const groupKey = specializationKey(name);
+        if (seenHere.has(groupKey)) continue;
+        seenHere.add(groupKey);
+        const entry = byKey.get(groupKey) ?? {
           spellings: new Map<string, number>(),
           colleges: 0,
         };
         entry.colleges += 1;
         entry.spellings.set(name, (entry.spellings.get(name) ?? 0) + 1);
-        byKey.set(nameKey, entry);
+        byKey.set(groupKey, entry);
       }
     }
 
     return [...byKey.values()]
       .map(({ spellings, colleges }) => ({
-        // The spelling most colleges use (ties: the alphabetically first).
-        name: [...spellings.entries()].sort(
-          (a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
-        )[0][0],
+        // The prefixed spelling, else the one most colleges use.
+        name: preferredSpelling(spellings),
         colleges,
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
@@ -320,6 +353,9 @@ export class SpecializationSuggestionsService {
         collegeActivated = true;
       }
 
+      // Use the spelling the degree already has, so approving "…and…" can't
+      // add a second "…&…" next to it.
+      const finalName = await this.existingSpelling(tx, existing.degree, name);
       const program = await tx.program.findUnique({
         where: {
           universityId_name: { universityId: collegeId, name: existing.degree },
@@ -330,14 +366,14 @@ export class SpecializationSuggestionsService {
           data: {
             universityId: collegeId,
             name: existing.degree,
-            specializations: [name],
+            specializations: [finalName],
           },
         });
-      } else if (!sameName(program.specializations, nameKey)) {
+      } else if (!sameName(program.specializations, finalName)) {
         await tx.program.update({
           where: { id: program.id },
           data: {
-            specializations: [...program.specializations, name],
+            specializations: [...program.specializations, finalName],
             isActive: true,
           },
         });

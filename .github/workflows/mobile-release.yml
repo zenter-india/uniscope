@@ -1,0 +1,323 @@
+name: Mobile release build
+
+# Builds the Play-Store-ready Android App Bundle (.aab) and the App-Store-ready
+# iOS .ipa in the cloud, signed with the real release keys, so a release no
+# longer depends on one person's Mac. Mirrors what
+# mobile_flutter/scripts/build_android_release.sh and build_ios_release.sh do
+# locally: production API_URL, GIT_SHA and BUILD_TIME baked in, and the build
+# fails if the localhost dev fallback leaks into the binary.
+#
+# Run it from the Actions tab -> "Mobile release build" -> "Run workflow",
+# normally on feature/flutter-migration (production) after a staging release
+# PR is merged. The signed files are attached to the run as artifacts; with
+# "upload" ticked they also go to Play Console (internal track, as a draft)
+# and to TestFlight. Uploads are only allowed from feature/flutter-migration.
+#
+# Required repository secrets (Settings -> Secrets and variables -> Actions):
+#   Android signing:  ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
+#                     ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+#   Android Firebase: GOOGLE_SERVICES_JSON_BASE64
+#   iOS signing:      IOS_DIST_CERT_P12_BASE64, IOS_DIST_CERT_PASSWORD,
+#                     IOS_PROVISIONING_PROFILE_BASE64
+#   Uploads only:     PLAY_SERVICE_ACCOUNT_JSON,
+#                     APP_STORE_CONNECT_API_KEY_ID, APP_STORE_CONNECT_ISSUER_ID,
+#                     APP_STORE_CONNECT_API_KEY_P8_BASE64
+#   Optional:         SENTRY_DSN (empty = Sentry stays a no-op, as locally)
+# See docs/development/mobile-release-ci.md for how to produce each one.
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: "Build number / versionCode (must be higher than any build ever uploaded to Play Console or App Store Connect)"
+        required: true
+        type: string
+      platforms:
+        description: "Which apps to build"
+        required: true
+        default: both
+        type: choice
+        options: [both, android, ios]
+      upload:
+        description: "Also upload: Android to Play Console internal track (draft), iOS to TestFlight"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  API_URL: https://uniscope-production.up.railway.app/api/v1
+  BUILD_NUMBER: ${{ inputs.build_number }}
+
+jobs:
+  checks:
+    name: check inputs
+    runs-on: ubuntu-latest
+    steps:
+      - name: Build number is a positive integer
+        run: |
+          case "$BUILD_NUMBER" in
+            ''|*[!0-9]*) echo "::error::build_number must be a whole number (got '$BUILD_NUMBER')."; exit 1 ;;
+          esac
+          [ "$BUILD_NUMBER" -gt 0 ] || { echo "::error::build_number must be greater than 0."; exit 1; }
+      - name: Store uploads only from production
+        if: ${{ inputs.upload }}
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/feature/flutter-migration" ]; then
+            echo "::error::Uploads to the stores are only allowed from feature/flutter-migration (got $GITHUB_REF). Untick 'upload' to just build."
+            exit 1
+          fi
+
+  android:
+    name: android (signed .aab)
+    needs: checks
+    if: ${{ inputs.platforms == 'both' || inputs.platforms == 'android' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: mobile_flutter
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Write signing key and Firebase config
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          for v in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD GOOGLE_SERVICES_JSON_BASE64; do
+            [ -n "${!v}" ] || { echo "::error::Repository secret $v is not set."; exit 1; }
+          done
+          # Both files are gitignored / untracked and exist only for this run.
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
+          echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > android/app/google-services.json
+          # storeFile is resolved relative to android/app (see build.gradle.kts).
+          {
+            echo "storeFile=upload-keystore.jks"
+            echo "storePassword=$ANDROID_KEYSTORE_PASSWORD"
+            echo "keyAlias=$ANDROID_KEY_ALIAS"
+            echo "keyPassword=$ANDROID_KEY_PASSWORD"
+          } > android/key.properties
+
+      - run: flutter pub get
+
+      - name: Build release App Bundle
+        env:
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+        run: |
+          flutter build appbundle --release \
+            --build-number="$BUILD_NUMBER" \
+            --dart-define=API_URL="$API_URL" \
+            --dart-define=GIT_SHA="$(git rev-parse --short HEAD)" \
+            --dart-define=BUILD_TIME="$(date -u +'%Y-%m-%d %H:%M')" \
+            --dart-define=SENTRY_DSN="$SENTRY_DSN"
+
+      - name: Verify signing and API URL
+        run: |
+          AAB=build/app/outputs/bundle/release/app-release.aab
+          [ -f "$AAB" ] || { echo "::error::$AAB was not produced."; exit 1; }
+          # Signed, and with the upload key rather than the debug key (the
+          # gradle fallback when key.properties is missing).
+          CERT_INFO=$(keytool -printcert -jarfile "$AAB" 2>&1 || true)
+          if ! echo "$CERT_INFO" | grep -q "^Owner:"; then
+            echo "::error::The bundle is not signed."; exit 1
+          fi
+          if echo "$CERT_INFO" | grep -q "CN=Android Debug"; then
+            echo "::error::The bundle is debug-signed; Play Console would reject it."; exit 1
+          fi
+          TMP=$(mktemp -d)
+          unzip -q "$AAB" -d "$TMP" 'base/lib/*/libapp.so'
+          if grep -rqa "localhost:3001" "$TMP"; then
+            echo "::error::localhost:3001 found in the compiled binary; API_URL did not take effect."; exit 1
+          fi
+          echo "Signed with the upload key; no localhost fallback in the binary."
+
+      - name: Remove signing files
+        if: always()
+        run: rm -f android/app/upload-keystore.jks android/key.properties android/app/google-services.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-aab-${{ inputs.build_number }}
+          path: |
+            mobile_flutter/build/app/outputs/bundle/release/app-release.aab
+            mobile_flutter/build/app/outputs/mapping/release/mapping.txt
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload to Play Console (internal track, draft)
+        if: ${{ inputs.upload }}
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: in.uniscope.app
+          releaseFiles: mobile_flutter/build/app/outputs/bundle/release/app-release.aab
+          mappingFile: mobile_flutter/build/app/outputs/mapping/release/mapping.txt
+          track: internal
+          status: draft
+
+  ios:
+    name: ios (signed .ipa)
+    needs: checks
+    if: ${{ inputs.platforms == 'both' || inputs.platforms == 'ios' }}
+    runs-on: macos-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: mobile_flutter
+    env:
+      BUNDLE_ID: com.uniscope.uniscopeMobile
+      TEAM_ID: H5G7S347ZN
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      # Same steps as GitHub's "Installing an Apple certificate on macOS runners"
+      # guide: a throwaway keychain holding only the distribution certificate.
+      - name: Install distribution certificate and provisioning profile
+        env:
+          IOS_DIST_CERT_P12_BASE64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
+          IOS_DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          for v in IOS_DIST_CERT_P12_BASE64 IOS_DIST_CERT_PASSWORD IOS_PROVISIONING_PROFILE_BASE64; do
+            [ -n "${!v}" ] || { echo "::error::Repository secret $v is not set."; exit 1; }
+          done
+          CERT="$RUNNER_TEMP/dist.p12"
+          PROFILE="$RUNNER_TEMP/app.mobileprovision"
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          echo "$IOS_DIST_CERT_P12_BASE64" | base64 --decode > "$CERT"
+          echo "$IOS_PROVISIONING_PROFILE_BASE64" | base64 --decode > "$PROFILE"
+
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$CERT" -P "$IOS_DIST_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          security list-keychain -d user -s "$KEYCHAIN"
+          rm -f "$CERT"
+
+          security cms -D -i "$PROFILE" > "$RUNNER_TEMP/profile.plist"
+          PROFILE_UUID=$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$RUNNER_TEMP/profile.plist")
+          PROFILE_NAME=$(/usr/libexec/PlistBuddy -c 'Print :Name' "$RUNNER_TEMP/profile.plist")
+          PROFILE_APP_ID=$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:application-identifier' "$RUNNER_TEMP/profile.plist")
+          if [ "$PROFILE_APP_ID" != "$TEAM_ID.$BUNDLE_ID" ]; then
+            echo "::error::The provisioning profile is for '$PROFILE_APP_ID', expected '$TEAM_ID.$BUNDLE_ID'."; exit 1
+          fi
+          # Xcode 16 reads the first folder, older Xcode the second.
+          for d in "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" "$HOME/Library/MobileDevice/Provisioning Profiles"; do
+            mkdir -p "$d" && cp "$PROFILE" "$d/$PROFILE_UUID.mobileprovision"
+          done
+          echo "KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+          echo "PROFILE_NAME=$PROFILE_NAME" >> "$GITHUB_ENV"
+          echo "Installed profile '$PROFILE_NAME' ($PROFILE_UUID)."
+
+      # The committed project uses automatic signing (right for local Macs).
+      # On this runner there is no Apple ID, so switch the Runner target to
+      # manual signing with the installed profile, for this run only.
+      - name: Use manual distribution signing for this build
+        run: |
+          PBX=ios/Runner.xcodeproj/project.pbxproj
+          /usr/bin/sed -i '' \
+            -e 's/CODE_SIGN_STYLE = Automatic;/CODE_SIGN_STYLE = Manual; PROVISIONING_PROFILE_SPECIFIER = "'"$PROFILE_NAME"'";/' \
+            -e 's/"CODE_SIGN_IDENTITY\[sdk=iphoneos\*\]" = "iPhone Developer";/"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "Apple Distribution";/' \
+            "$PBX"
+          grep -q "CODE_SIGN_STYLE = Manual" "$PBX" || { echo "::error::Could not switch the project to manual signing."; exit 1; }
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>teamID</key><string>$TEAM_ID</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>signingCertificate</key><string>Apple Distribution</string>
+            <key>provisioningProfiles</key>
+            <dict><key>$BUNDLE_ID</key><string>$PROFILE_NAME</string></dict>
+            <key>uploadSymbols</key><true/>
+          </dict>
+          </plist>
+          EOF
+
+      - run: flutter pub get
+
+      - name: Build release IPA
+        env:
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+        run: |
+          flutter build ipa --release \
+            --build-number="$BUILD_NUMBER" \
+            --export-options-plist="$RUNNER_TEMP/ExportOptions.plist" \
+            --dart-define=API_URL="$API_URL" \
+            --dart-define=GIT_SHA="$(git rev-parse --short HEAD)" \
+            --dart-define=BUILD_TIME="$(date -u +'%Y-%m-%d %H:%M')" \
+            --dart-define=SENTRY_DSN="$SENTRY_DSN"
+
+      - name: Verify the IPA and API URL
+        run: |
+          IPA=$(find build/ios/ipa -maxdepth 1 -name '*.ipa' | head -1)
+          [ -n "$IPA" ] || { echo "::error::No .ipa was produced."; exit 1; }
+          echo "IPA_PATH=mobile_flutter/$IPA" >> "$GITHUB_ENV"
+          APP_BIN=$(find build/ios/archive/Runner.xcarchive -maxdepth 6 -path '*/Frameworks/App.framework/App' | head -1)
+          if [ -n "$APP_BIN" ] && strings "$APP_BIN" | grep -q "localhost:3001"; then
+            echo "::error::localhost:3001 found in the compiled binary; API_URL did not take effect."; exit 1
+          fi
+          echo "Built $IPA; no localhost fallback in the binary."
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-ipa-${{ inputs.build_number }}
+          path: ${{ env.IPA_PATH }}
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload to TestFlight
+        if: ${{ inputs.upload }}
+        env:
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_API_KEY_P8_BASE64: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8_BASE64 }}
+        run: |
+          for v in APP_STORE_CONNECT_API_KEY_ID APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_API_KEY_P8_BASE64; do
+            [ -n "${!v}" ] || { echo "::error::Repository secret $v is not set."; exit 1; }
+          done
+          # altool looks for the key in this folder by its ID.
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          echo "$APP_STORE_CONNECT_API_KEY_P8_BASE64" | base64 --decode \
+            > "$HOME/.appstoreconnect/private_keys/AuthKey_$APP_STORE_CONNECT_API_KEY_ID.p8"
+          xcrun altool --upload-app --type ios \
+            --file "$GITHUB_WORKSPACE/$IPA_PATH" \
+            --apiKey "$APP_STORE_CONNECT_API_KEY_ID" \
+            --apiIssuer "$APP_STORE_CONNECT_ISSUER_ID"
+
+      - name: Remove signing material
+        if: always()
+        run: |
+          [ -n "${KEYCHAIN:-}" ] && security delete-keychain "$KEYCHAIN" || true
+          rm -rf "$HOME/.appstoreconnect/private_keys"
+          rm -f "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/"*.mobileprovision \
+                "$HOME/Library/MobileDevice/Provisioning Profiles/"*.mobileprovision

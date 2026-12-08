@@ -595,6 +595,10 @@ The user asked directly to wire this up after a specific, recurring pain point i
 
 Figma file (Medconnect design): `https://www.figma.com/design/OObflKZgWgc2UaRZiMsPMP/Medconnect--TO-DEV`. Reviewed screen-by-screen against the built app twice — an early pass, then a full re-pull via the Figma MCP (`get_metadata` on the `SIGNUP, LOGIN, VERIFICATION, PINSETUP` / `Mentor` / `Aspirant` sections) that surfaced the structured onboarding wizards. The mobile UI is functional but styled with placeholder theme tokens, not the real design system. Non-visual gaps (imply schema/backend/flow work, not just restyling) are listed in "What's NOT built yet" above. Noise to ignore when reviewing this file: several frames ("Total Active Chits", "Branches", "Aadhaar, PAN", a "Prized" filter tab) are leftover fintech-template placeholder content, not real Uniscope features.
 
+## Mobile release builds in GitHub Actions (2026-12-03)
+
+`.github/workflows/mobile-release.yml` (manual "Run workflow", inputs: build number, platforms, upload) builds the signed Android `.aab` and iOS `.ipa` in the cloud, mirroring `build_android_release.sh` / `build_ios_release.sh` (production `API_URL`, `GIT_SHA`, `BUILD_TIME`; fails on debug signing or a `localhost:3001` leak). Artifacts are kept 14 days; with `upload` ticked it also pushes to the Play internal track (draft) and TestFlight — uploads refused from any branch but `feature/flutter-migration`. iOS: the committed project stays on automatic signing; the workflow switches Runner to manual signing with the App Store profile on the runner only. Setup and secret list: `docs/development/mobile-release-ci.md`. **Status:** added via PR; not yet run — secrets must be added and the file must reach `main` (default branch) before the Actions "Run workflow" button appears. Update this line after the first successful run.
+
 ## Secrets — never in chat (2026-11-15)
 
 **No one pastes a key, secret, token or password into a Claude chat — not the key ID, not the secret, not a test key.** A project hook (`.claude/settings.json` → `.claude/hooks/block-secrets.sh`) blocks prompts that look like credentials. If one gets through anyway, don't repeat it back; tell the user to rotate it. Refer to secrets only by variable NAME.
@@ -604,6 +608,7 @@ Where secrets actually live:
 - **Website (Vercel):** project settings → Environment Variables (Preview vs Production). Browser-visible values use the `NEXT_PUBLIC_` prefix and must never be secrets.
 - **Local dev:** `backend/.env`, `admin/.env.local`, `web/.env.local` — all gitignored.
 - **Mobile builds:** `--dart-define` values passed by `mobile_flutter/scripts/build_*_release.sh` from the build machine's environment.
+- **Mobile release CI (GitHub Actions):** repository secrets (Settings → Secrets and variables → Actions) used by `.github/workflows/mobile-release.yml` — Android keystore + passwords, `google-services.json`, iOS Distribution `.p12` + App Store profile, and optional Play / App Store Connect upload keys. Full list in `docs/development/mobile-release-ci.md`.
 
 ## Conventions to follow
 

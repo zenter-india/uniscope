@@ -60,7 +60,7 @@ class ReferBanner extends ConsumerWidget {
                   const SizedBox(height: 2),
                   Text(
                     invited == 0
-                        ? 'Share your code. You get $reward for every PG mentor you invite who gets verified.'
+                        ? 'Share your code. ${summary.everyoneGetsLabel} for every PG mentor you invite who gets verified.'
                         : '$invited joined with your code so far. Invite more mentors.',
                     style: const TextStyle(
                       fontSize: AppFont.xs,

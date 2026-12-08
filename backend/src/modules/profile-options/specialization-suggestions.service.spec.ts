@@ -26,6 +26,7 @@ function makePrisma(over: Record<string, unknown> = {}) {
     },
     program: {
       findUnique: jest.fn().mockResolvedValue(null),
+      findMany: jest.fn().mockResolvedValue([]),
       create: jest.fn().mockResolvedValue({}),
       update: jest.fn().mockResolvedValue({}),
     },
@@ -109,6 +110,31 @@ describe('SpecializationSuggestionsService.submit', () => {
     await expect(svc(prisma).submit('u1', dto)).resolves.toEqual({
       status: 'ALREADY_LISTED',
     });
+    expect(prisma.specializationSuggestion.upsert).not.toHaveBeenCalled();
+  });
+
+  it('does nothing when the college lists it spelled with "&" instead of "and"', async () => {
+    const prisma = makePrisma();
+    prisma.program.findUnique.mockResolvedValue({
+      specializations: ['MS - Obstetrics & Gynaecology'],
+    });
+    await expect(
+      svc(prisma).submit('u1', {
+        ...dto,
+        name: 'MS - Obstetrics and Gynaecology',
+      }),
+    ).resolves.toEqual({ status: 'ALREADY_LISTED' });
+    expect(prisma.specializationSuggestion.upsert).not.toHaveBeenCalled();
+  });
+
+  it('does nothing when the college lists it with its degree prefix', async () => {
+    const prisma = makePrisma();
+    prisma.program.findUnique.mockResolvedValue({
+      specializations: ['DM - Cardiology'],
+    });
+    await expect(
+      svc(prisma).submit('u1', { ...dto, name: 'Cardiology' }),
+    ).resolves.toEqual({ status: 'ALREADY_LISTED' });
     expect(prisma.specializationSuggestion.upsert).not.toHaveBeenCalled();
   });
 
@@ -202,6 +228,84 @@ describe('SpecializationSuggestionsService.review — approve', () => {
     expect(again.program.update).not.toHaveBeenCalled();
   });
 
+  it('adds the spelling the degree already uses, not a variant of it', async () => {
+    const prisma = approvePrisma({ id: 'p1', specializations: ['Anatomy'] });
+    prisma.specializationSuggestion.findUnique
+      .mockResolvedValueOnce(pendingRow)
+      .mockResolvedValueOnce(null);
+    prisma.program.findMany.mockResolvedValue([
+      { specializations: ['MS - Obstetrics & Gynaecology', 'Anatomy'] },
+      { specializations: ['MS - Obstetrics & Gynaecology'] },
+      { specializations: ['MS - Obstetrics and Gynaecology'] },
+    ]);
+    await svc(prisma).review('s1', 'admin1', {
+      status: 'APPROVED',
+      name: 'MS - Obstetrics and Gynaecology',
+    });
+
+    expect(prisma.program.findMany).toHaveBeenCalledWith({
+      where: { name: 'MD/MS', isActive: true },
+      select: { specializations: true },
+    });
+    expect(prisma.program.update).toHaveBeenCalledWith({
+      where: { id: 'p1' },
+      data: {
+        specializations: ['Anatomy', 'MS - Obstetrics & Gynaecology'],
+        isActive: true,
+      },
+    });
+  });
+
+  it('saves the prefixed spelling when approving a bare name', async () => {
+    const prisma = approvePrisma({ id: 'p1', specializations: ['Anatomy'] });
+    prisma.specializationSuggestion.findUnique
+      .mockResolvedValueOnce(pendingRow)
+      .mockResolvedValueOnce(null);
+    prisma.program.findMany.mockResolvedValue([
+      { specializations: ['DM - Cardiology'] },
+      { specializations: ['DM - Cardiology', 'Cardiology'] },
+    ]);
+    await svc(prisma).review('s1', 'admin1', {
+      status: 'APPROVED',
+      name: 'Cardiology',
+    });
+    expect(prisma.program.update.mock.calls[0][0].data.specializations).toEqual(
+      ['Anatomy', 'DM - Cardiology'],
+    );
+  });
+
+  it('adds nothing when the college already lists a variant of it', async () => {
+    const prisma = approvePrisma({
+      id: 'p1',
+      specializations: ['MS - Obstetrics & Gynaecology'],
+    });
+    prisma.specializationSuggestion.findUnique
+      .mockResolvedValueOnce(pendingRow)
+      .mockResolvedValueOnce(null);
+    await svc(prisma).review('s1', 'admin1', {
+      status: 'APPROVED',
+      name: 'MS - Obstetrics and Gynaecology',
+    });
+    expect(prisma.program.update).not.toHaveBeenCalled();
+  });
+
+  it('uses a brand-new name as typed', async () => {
+    const prisma = approvePrisma({ id: 'p1', specializations: ['Anatomy'] });
+    prisma.specializationSuggestion.findUnique
+      .mockResolvedValueOnce(pendingRow)
+      .mockResolvedValueOnce(null);
+    prisma.program.findMany.mockResolvedValue([
+      { specializations: ['Anatomy'] },
+    ]);
+    await svc(prisma).review('s1', 'admin1', {
+      status: 'APPROVED',
+      name: 'Sports Medicine',
+    });
+    expect(prisma.program.update.mock.calls[0][0].data.specializations).toEqual(
+      ['Anatomy', 'Sports Medicine'],
+    );
+  });
+
   it('maps onto the surviving college when the suggested one was merged away', async () => {
     const prisma = approvePrisma(null);
     prisma.university.findUnique.mockResolvedValueOnce(
@@ -284,6 +388,28 @@ describe('SpecializationSuggestionsService.optionsForDegree', () => {
 
     await expect(svc(prisma).optionsForDegree('MD/MS')).resolves.toEqual([
       { name: 'MD - Microbiology', colleges: 3 },
+    ]);
+  });
+
+  it('treats "&" and "and" as one entry, in the most common spelling', async () => {
+    const prisma = programsDouble([
+      { specializations: ['MS - Obstetrics & Gynaecology'] },
+      { specializations: ['MS - Obstetrics & Gynaecology'] },
+      { specializations: ['MS - Obstetrics and Gynaecology'] },
+    ]);
+    await expect(svc(prisma).optionsForDegree('MD/MS')).resolves.toEqual([
+      { name: 'MS - Obstetrics & Gynaecology', colleges: 3 },
+    ]);
+  });
+
+  it('shows a bare name and its prefixed form as one entry, prefixed', async () => {
+    const prisma = programsDouble([
+      { specializations: ['Cardiology'] },
+      { specializations: ['Cardiology'] },
+      { specializations: ['DM - Cardiology'] },
+    ]);
+    await expect(svc(prisma).optionsForDegree('DM/MCH')).resolves.toEqual([
+      { name: 'DM - Cardiology', colleges: 3 },
     ]);
   });
 

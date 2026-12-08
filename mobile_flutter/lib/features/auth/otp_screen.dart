@@ -271,23 +271,36 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
                       const SizedBox(height: AppSpacing.lg),
                       Stack(
                         children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              for (var i = 0; i < _otpLength; i++)
-                                Padding(
-                                  padding: EdgeInsets.only(
-                                    right: i == _otpLength - 1
-                                        ? 0
-                                        : AppSpacing.sm,
-                                  ),
-                                  child: _OtpCell(
-                                    digit: i < _otp.length ? _otp[i] : '',
-                                    active: _otp.length == i && !_loading,
-                                    error: _error.isNotEmpty,
-                                  ),
-                                ),
-                            ],
+                          // Cells shrink to fit: with fixed 46px cells the row is
+                          // wider than the screen on narrow / large-display-size
+                          // phones, overflows to the right and looks off-centre.
+                          LayoutBuilder(
+                            builder: (context, constraints) {
+                              const gap = AppSpacing.sm;
+                              final fit =
+                                  (constraints.maxWidth -
+                                      gap * (_otpLength - 1)) /
+                                  _otpLength;
+                              final cellWidth = fit.clamp(0.0, 46.0);
+                              return Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  for (var i = 0; i < _otpLength; i++)
+                                    Padding(
+                                      padding: EdgeInsets.only(
+                                        right: i == _otpLength - 1 ? 0 : gap,
+                                      ),
+                                      child: _OtpCell(
+                                        width: cellWidth,
+                                        digit: i < _otp.length ? _otp[i] : '',
+                                        active:
+                                            _otp.length == i && !_loading,
+                                        error: _error.isNotEmpty,
+                                      ),
+                                    ),
+                                ],
+                              );
+                            },
                           ),
                           Positioned.fill(
                             child: TextField(
@@ -484,11 +497,13 @@ class _OtpIllustration extends StatelessWidget {
 
 class _OtpCell extends StatelessWidget {
   const _OtpCell({
+    required this.width,
     required this.digit,
     required this.active,
     required this.error,
   });
 
+  final double width;
   final String digit;
   final bool active;
   final bool error;
@@ -504,7 +519,7 @@ class _OtpCell extends StatelessWidget {
     if (error) borderColor = AppColors.error;
 
     return Container(
-      width: 46,
+      width: width,
       height: 56,
       decoration: BoxDecoration(
         color: bg,

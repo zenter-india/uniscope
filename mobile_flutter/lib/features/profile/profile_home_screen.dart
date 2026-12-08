@@ -15,6 +15,7 @@ import '../sessions/session_list_screen.dart' show sessionsListProvider;
 import 'profile_scope_card.dart';
 import '../home/feed/community_post_list.dart' show CommunityPostsPage;
 import '../../core/referrals/referral_nudges.dart';
+import '../../core/sharing/share_impact_nudge.dart';
 import '../../core/network/university_reviews_api.dart'
     show hasReviewedUniversityProvider;
 import '../../core/network/users_api.dart';
@@ -22,6 +23,7 @@ import '../../core/network/wishlist_api.dart';
 import '../../core/theme/app_theme.dart';
 import '../../state/auth_controller.dart';
 import '../../widgets/app_widgets.dart';
+import '../sharing/impact/share_impact_screen.dart';
 import '../universities/university_review_screen.dart'
     show CollegeReviewPromptBanner, openUniversityReview;
 
@@ -276,6 +278,19 @@ class ProfileHomeScreen extends ConsumerWidget {
                               icon: Icons.star_rounded,
                               label: 'Your Reviews',
                               onTap: () => context.push('/profile/reviews'),
+                            ),
+                          if (isMentor)
+                            _MenuRow(
+                              icon: Icons.ios_share_rounded,
+                              label: 'Share your impact',
+                              tag: ref.watch(shareImpactIsNewProvider)
+                                  ? 'NEW'
+                                  : null,
+                              onTap: () => Navigator.of(context).push<void>(
+                                MaterialPageRoute(
+                                  builder: (_) => const ShareImpactScreen(),
+                                ),
+                              ),
                             ),
                           // Only a VERIFIED mentor has a real, id-checked
                           // universityId (see VerificationService.review's
