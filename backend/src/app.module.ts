@@ -53,6 +53,7 @@ import { UniversityWishlistModule } from './modules/university-wishlist/universi
 import { DataImportModule } from './modules/data-import/data-import.module.js';
 import { EnrollmentsModule } from './modules/enrollments/enrollments.module.js';
 import { MetricsModule } from './modules/metrics/metrics.module.js';
+import { InsightsModule } from './modules/insights/insights.module.js';
 import { MoneyModule } from './modules/money/money.module.js';
 import { ReviewModerationModule } from './modules/review-moderation/review-moderation.module.js';
 import { BroadcastsModule } from './modules/broadcasts/broadcasts.module.js';
@@ -139,6 +140,7 @@ import { RemindersModule } from './modules/reminders/reminders.module.js';
     DataImportModule,
     EnrollmentsModule,
     MetricsModule,
+    InsightsModule,
     MoneyModule,
     ReviewModerationModule,
     BroadcastsModule,
