@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -40,41 +42,91 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
       .resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin
       >();
-  await android?.createNotificationChannel(_androidChannel);
-  await android?.createNotificationChannel(_androidCallChannel);
+  await _resolveChannels(android);
   await _showAndroidNotification(plugin, message);
 }
 
+/// Android freezes a notification channel's importance/sound at creation, and
+/// only the user can change it afterwards (some phones, e.g. Xiaomi, create it
+/// with sound off). So channels are versioned (`uniscope_alerts_v2`, `_v3`, …):
+/// when a channel turns out silent we can only fix that by creating the next
+/// version. The highest existing version is the one in use.
+const _alertsBase = 'uniscope_alerts_v';
+const _callsBase = 'uniscope_calls_v';
+const _firstChannelVersion = 2;
+
+/// Ids currently in use. Set by [_resolveChannels] (in whichever isolate is
+/// showing the notification).
+String _alertsChannelId = '$_alertsBase$_firstChannelVersion';
+String _callsChannelId = '$_callsBase$_firstChannelVersion';
+
 /// The default Android notification channel — session updates, messages,
 /// reminders. `Importance.max` makes it a heads-up with sound that may also
-/// turn the screen on. The id carries a `_v2` because Android freezes a
-/// channel's importance/sound at creation: devices that created the old
-/// `uniscope_default` silent/low can only be fixed by a new channel id.
-const _androidChannel = AndroidNotificationChannel(
-  'uniscope_alerts_v2',
-  'Uniscope',
-  description: 'Session updates, messages and reminders.',
-  importance: Importance.max,
-  playSound: true,
-  enableVibration: true,
-);
+/// turn the screen on.
+AndroidNotificationChannel _alertsChannel(int version) =>
+    AndroidNotificationChannel(
+      '$_alertsBase$version',
+      'Uniscope',
+      description: 'Session updates, messages and reminders.',
+      importance: Importance.max,
+      playSound: true,
+      enableVibration: true,
+    );
 
-/// A separate, louder channel for call-related pushes (a call request, a
-/// mentor accepting, "your call is starting"). `Importance.max` +
-/// `AudioAttributesUsage.notificationRingtone` make it ring on the ringtone
-/// stream and pop a heads-up even when the phone is on vibrate for normal
-/// notifications. A distinct channel id is required: Android freezes a
-/// channel's sound/importance at creation, so the only way to add a ring to
-/// devices that already installed an older build is a new channel.
-const _androidCallChannel = AndroidNotificationChannel(
-  'uniscope_calls_v2',
-  'Calls',
-  description: 'Incoming call requests and call reminders.',
-  importance: Importance.max,
-  playSound: true,
-  enableVibration: true,
-  audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
-);
+AndroidNotificationChannel _callsChannel(int version) =>
+    AndroidNotificationChannel(
+      '$_callsBase$version',
+      'Calls',
+      description: 'Incoming call requests and call reminders.',
+      importance: Importance.max,
+      playSound: true,
+      enableVibration: true,
+      audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
+    );
+
+int _highestVersion(List<AndroidNotificationChannel> all, String base) {
+  var best = 0;
+  for (final c in all) {
+    if (!c.id.startsWith(base)) continue;
+    final v = int.tryParse(c.id.substring(base.length)) ?? 0;
+    if (v > best) best = v;
+  }
+  return best;
+}
+
+/// Picks (creating if missing) the channel versions to use. Safe to call from
+/// the background isolate. Returns the channels as the system currently has them.
+Future<List<AndroidNotificationChannel>> _resolveChannels(
+  AndroidFlutterLocalNotificationsPlugin? android,
+) async {
+  if (android == null) return const [];
+  var all = await android.getNotificationChannels() ?? const [];
+  var a = _highestVersion(all, _alertsBase);
+  var c = _highestVersion(all, _callsBase);
+  if (a == 0) {
+    a = _firstChannelVersion;
+    await android.createNotificationChannel(_alertsChannel(a));
+  }
+  if (c == 0) {
+    c = _firstChannelVersion;
+    await android.createNotificationChannel(_callsChannel(c));
+  }
+  _alertsChannelId = '$_alertsBase$a';
+  _callsChannelId = '$_callsBase$c';
+  all = await android.getNotificationChannels() ?? const [];
+  return all;
+}
+
+/// A channel that can actually make noise and pop up: high importance with a
+/// sound. (Importance.high or above; `playSound` is false when the system's
+/// "Allow playing sound" is off.)
+bool _channelHealthy(List<AndroidNotificationChannel> all, String id) {
+  for (final c in all) {
+    if (c.id != id) continue;
+    return c.importance.value >= Importance.high.value && c.playSound != false;
+  }
+  return false;
+}
 
 /// Notification `type`s (from the FCM data payload) that are about a call and
 /// should ring rather than ding.
@@ -153,7 +205,7 @@ Future<void> _showAndroidNotification(
 
   final type = message.data['type'];
   final isCall = _isCallType(type);
-  final channel = isCall ? _androidCallChannel : _androidChannel;
+  final channelId = isCall ? _callsChannelId : _alertsChannelId;
   // A pending request is Accept/Decline-actionable. SESSION_STARTING is a
   // different case — the call is already accepted/confirmed and its time has
   // arrived (or it just went live), so there's nothing left to accept, just a
@@ -167,9 +219,11 @@ Future<void> _showAndroidNotification(
     body,
     NotificationDetails(
       android: AndroidNotificationDetails(
-        channel.id,
-        channel.name,
-        channelDescription: channel.description,
+        channelId,
+        isCall ? 'Calls' : 'Uniscope',
+        channelDescription: isCall
+            ? 'Incoming call requests and call reminders.'
+            : 'Session updates, messages and reminders.',
         importance: Importance.max,
         priority: Priority.max,
         icon: '@mipmap/ic_launcher',
@@ -479,8 +533,94 @@ class PushService {
         .resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin
         >();
-    await android?.createNotificationChannel(_androidChannel);
-    await android?.createNotificationChannel(_androidCallChannel);
+    await _checkChannelHealth(android);
+  }
+
+  /// Runs on every app start (so it also covers every future version). If the
+  /// phone has left our notification channels silent/low-priority, create the
+  /// next channel version once — a fresh channel starts with the settings we
+  /// ask for. If sound is still blocked after that (or notifications are off
+  /// entirely), ask the user once a day to turn it on in system settings; an
+  /// app is not allowed to flip that switch itself.
+  Future<void> _checkChannelHealth(
+    AndroidFlutterLocalNotificationsPlugin? android,
+  ) async {
+    if (android == null) return;
+    const repairKey = 'channel_repair_done_v1';
+    const promptKey = 'sound_prompt_day_v1';
+    try {
+      var all = await _resolveChannels(android);
+      var alertsOk = _channelHealthy(all, _alertsChannelId);
+      var callsOk = _channelHealthy(all, _callsChannelId);
+
+      const storage = FlutterSecureStorage();
+      if ((!alertsOk || !callsOk) &&
+          await storage.read(key: repairKey) == null) {
+        await storage.write(key: repairKey, value: '1');
+        if (!alertsOk) {
+          final next =
+              int.parse(_alertsChannelId.substring(_alertsBase.length)) + 1;
+          await android.createNotificationChannel(_alertsChannel(next));
+        }
+        if (!callsOk) {
+          final next =
+              int.parse(_callsChannelId.substring(_callsBase.length)) + 1;
+          await android.createNotificationChannel(_callsChannel(next));
+        }
+        all = await _resolveChannels(android);
+        alertsOk = _channelHealthy(all, _alertsChannelId);
+        callsOk = _channelHealthy(all, _callsChannelId);
+      }
+
+      final enabled = await android.areNotificationsEnabled() ?? true;
+      if (enabled && alertsOk && callsOk) return;
+
+      final now = DateTime.now();
+      final today = '${now.year}-${now.month}-${now.day}';
+      if (await storage.read(key: promptKey) == today) return;
+      await storage.write(key: promptKey, value: today);
+      // Give the first screen a moment to appear before putting a dialog on it.
+      await Future<void>.delayed(const Duration(seconds: 6));
+      _showSoundSettingsDialog(enabled ? _alertsChannelId : null);
+    } catch (_) {
+      // Best effort — never block startup on a notification check.
+    }
+  }
+
+  void _showSoundSettingsDialog(String? channelId) {
+    final navigator = rootNavigatorKey.currentState;
+    final context = rootNavigatorKey.currentContext;
+    if (navigator == null || context == null) return;
+    navigator.push(
+      DialogRoute<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Turn on notification sound'),
+          content: const Text(
+            'Uniscope notifications are silent on this phone. Open the '
+            'settings and switch on "Allow playing sound" (and floating / '
+            'lock-screen notifications) so you hear messages and call '
+            'requests.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Not now'),
+            ),
+            TextButton(
+              onPressed: () {
+                Navigator.of(dialogContext).pop();
+                const MethodChannel('uniscope/permissions').invokeMethod(
+                  'openChannelSettings',
+                  {'channelId': channelId},
+                );
+              },
+              child: const Text('Open settings'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   /// iOS-only "on call with X" notification — see the const doc comment
