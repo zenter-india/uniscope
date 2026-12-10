@@ -68,6 +68,11 @@ interface PushTarget {
   platform: string | null;
 }
 
+interface PushResult {
+  success: boolean;
+  error?: { code?: string; message?: string };
+}
+
 /** Sends one logical push to many tokens, splitting Android (data-only when
  * enabled) from everything else. Returns results aligned to `targets`. */
 async function multicastPush(
@@ -82,7 +87,7 @@ async function multicastPush(
 ): Promise<{
   successCount: number;
   failureCount: number;
-  responses: { success: boolean; error?: { code?: string; message?: string } }[];
+  responses: PushResult[];
 }> {
   const dataPayload = { type: params.type, ...(params.metadata ?? {}) };
   const dataOnly = androidDataOnlyEnabled();
@@ -92,10 +97,7 @@ async function multicastPush(
     (dataOnly && t.platform === 'android' ? androidIdx : otherIdx).push(i),
   );
 
-  const responses: {
-    success: boolean;
-    error?: { code?: string; message?: string };
-  }[] = new Array(targets.length);
+  const responses = new Array<PushResult>(targets.length);
   let successCount = 0;
   let failureCount = 0;
 
