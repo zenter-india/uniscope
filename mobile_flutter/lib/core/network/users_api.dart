@@ -37,6 +37,7 @@ class UserProfile {
     this.yearInfoPrivate = false,
     this.upiId,
     this.avatarUrl,
+    this.isOfficial = false,
   });
 
   final String id;
@@ -50,6 +51,9 @@ class UserProfile {
   /// id's bucket. Never changes once assigned, even if stream later changes.
   final String? uniqueId;
   final String? avatarUrl;
+
+  /// The official Uniscope account — see [AuthUser.isOfficial].
+  final bool isOfficial;
   final String? bio;
   final String? specialty;
   final List<String> languages;
@@ -123,10 +127,25 @@ class UserProfile {
         yearInfoPrivate: (json['yearInfoPrivate'] as bool?) ?? false,
         upiId: json['upiId'] as String?,
         avatarUrl: json['avatarUrl'] as String?,
+        isOfficial: (json['isOfficial'] as bool?) ?? false,
       );
 
-  AuthUser toAuthUser() =>
-      AuthUser(id: id, role: role, displayName: displayName);
+  AuthUser toAuthUser() => AuthUser(
+        id: id,
+        role: role,
+        displayName: displayName,
+        isOfficial: isOfficial,
+      );
+}
+
+/// The signed-in user with its "official Uniscope account" flag brought up to
+/// date from the server's profile, or null when nothing needs to change. The
+/// app saves the signed-in user at login, so an admin turning the flag on (or
+/// off) afterwards would not show until the person logged out and in again.
+AuthUser? syncOfficialFlag(AuthUser? user, UserProfile? profile) {
+  if (user == null || profile == null) return null;
+  if (profile.isOfficial == user.isOfficial) return null;
+  return user.copyWith(isOfficial: profile.isOfficial);
 }
 
 /// Port of RN `src/api/users.ts`.

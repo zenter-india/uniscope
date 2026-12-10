@@ -4,7 +4,7 @@ import { useState, useTransition } from 'react';
 import { Button } from '../../../../components/ui';
 import { ConfirmButton } from '../../../../components/ConfirmButton';
 import { toast } from '../../../../lib/toast';
-import { getVerificationDocumentUrl, setUserBanned } from './actions';
+import { getVerificationDocumentUrl, setUserBanned, updateUserProfile } from './actions';
 
 export function BanToggle({
   userId,
@@ -43,6 +43,45 @@ export function BanToggle({
           Ban user
         </ConfirmButton>
       )}
+      {error && <p className="text-xs text-red-600 dark:text-red-400">{error}</p>}
+    </div>
+  );
+}
+
+/** Marks (or unmarks) the account as the official Uniscope account. It uses the
+ * app like a user but has no Sessions or Wallet, and cannot call or chat. */
+export function OfficialToggle({
+  userId,
+  isOfficial,
+}: {
+  userId: string;
+  isOfficial: boolean;
+}) {
+  const [error, setError] = useState<string | null>(null);
+  const [isPending, startTransition] = useTransition();
+
+  const toggle = () => {
+    setError(null);
+    startTransition(async () => {
+      const res = await updateUserProfile(userId, { isOfficial: !isOfficial });
+      if (res.ok) {
+        toast.success(
+          isOfficial
+            ? 'No longer the official Uniscope account.'
+            : 'Marked as the official Uniscope account.',
+        );
+      } else {
+        setError(res.error);
+        toast.error(res.error);
+      }
+    });
+  };
+
+  return (
+    <div className="flex flex-col items-end gap-1">
+      <ConfirmButton variant="secondary" onConfirm={toggle} disabled={isPending}>
+        {isOfficial ? 'Remove official status' : 'Make official Uniscope account'}
+      </ConfirmButton>
       {error && <p className="text-xs text-red-600 dark:text-red-400">{error}</p>}
     </div>
   );

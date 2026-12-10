@@ -24,6 +24,7 @@ import {
 } from '../../common/helpers/notification-format.helper.js';
 import { PrismaService } from '../../database/prisma/prisma.service.js';
 import { assertNotUnderReview } from '../../common/helpers/account-review.helper.js';
+import { assertNotOfficial } from '../../common/helpers/account-official.helper.js';
 import { AgoraService } from '../agora/agora.service.js';
 import { ReviewsService } from '../reviews/reviews.service.js';
 import { AvatarService } from '../avatar/avatar.service.js';
@@ -165,6 +166,9 @@ export class SessionsService {
 
     // An account an admin has put UNDER_REVIEW can't start a conversation.
     await assertNotUnderReview(this.prisma, aspirantId);
+
+    // The official Uniscope account never takes part in calls or chats.
+    await assertNotOfficial(this.prisma, aspirantId, dto.mentorId);
 
     // Blocking is checked in either direction — same 404 the mentor-not-
     // found path uses, so a blocked party can't tell whether they were

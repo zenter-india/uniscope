@@ -44,7 +44,10 @@ class ProfileHomeScreen extends ConsumerWidget {
         ? user!.displayName
         : 'Student';
     final isMentor = user?.role == UserRole.mentor;
-    final roleLabel = isMentor ? 'Mentor' : 'Aspirant';
+    final isOfficial = user?.isOfficial ?? false;
+    final roleLabel = isOfficial
+        ? 'Official Uniscope account'
+        : (isMentor ? 'Mentor' : 'Aspirant');
     final savedColleges = ref.watch(savedCollegeIdsProvider).value?.length ?? 0;
     final savedMentors = ref.watch(savedMentorIdsProvider).value?.length ?? 0;
     // Verification proves a mentor's college identity to aspirants booking
@@ -346,7 +349,7 @@ class ProfileHomeScreen extends ConsumerWidget {
                           // "Earnings" tab — this row is aspirant-only, since
                           // the Mentors tab took over that slot in the
                           // aspirant bottom nav.
-                          if (user?.role != UserRole.mentor)
+                          if (user?.role != UserRole.mentor && !isOfficial)
                             _MenuRow(
                               icon: Icons.account_balance_wallet_rounded,
                               label: 'Wallet',
@@ -354,7 +357,8 @@ class ProfileHomeScreen extends ConsumerWidget {
                             ),
                           // UNI-43 Refer & Earn — both roles, on the main
                           // Profile menu (not inside Settings).
-                          _MenuRow(
+                          if (!isOfficial)
+                            _MenuRow(
                             icon: Icons.card_giftcard_rounded,
                             label: 'Refer and earn',
                             subtitle: isMentor
