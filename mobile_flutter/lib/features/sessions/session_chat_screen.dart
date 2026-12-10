@@ -242,6 +242,9 @@ class _SessionChatScreenState extends ConsumerState<SessionChatScreen> {
           name: otherName,
           avatarUrl: otherAvatarUrl,
           uniqueId: otherUniqueId,
+          // The badge marks the official account as the OTHER party, so it
+          // shows on the user's side only, never on the official's own.
+          isOfficial: isAspirant && officialChat,
           onTap: isAspirant && !officialChat
               ? () => context.push('/mentors/${_session!.mentorId}')
               : null,

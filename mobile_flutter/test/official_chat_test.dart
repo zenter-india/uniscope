@@ -12,6 +12,7 @@ import 'package:uniscope_mobile/core/network/users_api.dart';
 import 'package:uniscope_mobile/core/theme/app_theme.dart';
 import 'package:uniscope_mobile/features/notifications/notifications_screen.dart'
     show unreadCountProvider;
+import 'package:uniscope_mobile/features/sessions/chat_party_header.dart';
 import 'package:uniscope_mobile/features/sessions/official_new_message_screen.dart';
 import 'package:uniscope_mobile/features/sessions/session_list_screen.dart';
 import 'package:uniscope_mobile/state/auth_controller.dart';
@@ -143,6 +144,8 @@ void main() {
     // Only the ordinary mentor's row has a call icon; Uniscope's is chat only.
     expect(find.byIcon(Icons.call_outlined), findsOneWidget);
     expect(find.byIcon(Icons.chat_bubble_rounded), findsNWidgets(2));
+    // Only the Uniscope row carries the official badge, not the mentor's.
+    expect(find.byIcon(Icons.verified_rounded), findsOneWidget);
   });
 
   testWidgets('the official account lists its chats and can start a new one', (
@@ -186,6 +189,29 @@ void main() {
     expect(find.byTooltip('New message'), findsOneWidget);
     expect(find.byIcon(Icons.call_outlined), findsNothing);
     expect(find.textContaining('Need help'), findsNothing);
+    // The badge marks the official account to others, not on its own list.
+    expect(find.byIcon(Icons.verified_rounded), findsNothing);
+  });
+
+  testWidgets('the chat header shows the official badge only when asked', (
+    t,
+  ) async {
+    Widget header({required bool official}) => MaterialApp(
+      theme: buildAppTheme(),
+      home: Scaffold(
+        appBar: AppBar(
+          title: ChatPartyHeader(name: 'Uniscope', isOfficial: official),
+        ),
+      ),
+    );
+
+    await t.pumpWidget(header(official: true));
+    expect(find.text('Uniscope'), findsOneWidget);
+    expect(find.byIcon(Icons.verified_rounded), findsOneWidget);
+
+    await t.pumpWidget(header(official: false));
+    expect(find.text('Uniscope'), findsOneWidget);
+    expect(find.byIcon(Icons.verified_rounded), findsNothing);
   });
 
   testWidgets('New message searches by name or ID and opens the chat', (
