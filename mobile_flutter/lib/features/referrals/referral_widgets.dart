@@ -139,7 +139,11 @@ String referralSubtitle(ReferralEntry e) {
 /// Capped / cancelled referrals say why. (Invites are for mentors only; an
 /// old non-mentor entry just shows that there's no reward for it.)
 class ReferralProgress extends StatelessWidget {
-  const ReferralProgress({super.key, required this.entry, required this.reward});
+  const ReferralProgress({
+    super.key,
+    required this.entry,
+    required this.reward,
+  });
   final ReferralEntry entry;
   final String reward;
 
@@ -177,7 +181,8 @@ class ReferralProgress extends StatelessWidget {
           _Step(done: true, text: 'Joined with your code', when: e.joinedOn),
           const _Step(
             done: false,
-            text: 'Invites are for mentors only, so there is no reward for this one.',
+            text:
+                'Invites are for mentors only, so there is no reward for this one.',
             isLast: true,
           ),
         ],

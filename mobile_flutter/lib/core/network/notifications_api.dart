@@ -24,6 +24,18 @@ class AppNotification {
 
   String? get sessionId => metadata?['sessionId'] as String?;
 
+  /// Set on community notifications (a comment or reply on your post, a Spark
+  /// milestone): the post to open.
+  String? get communityPostId {
+    if (metadata?['kind'] != 'community') return null;
+    final id = metadata?['postId'];
+    return id is String ? id : null;
+  }
+
+  /// Whether to open the post with its comments showing (a comment or reply).
+  bool get communityOpensComments =>
+      communityPostId != null && metadata?['commentId'] != null;
+
   factory AppNotification.fromJson(Map<String, dynamic> json) => AppNotification(
         id: json['id'] as String,
         type: json['type'] as String,

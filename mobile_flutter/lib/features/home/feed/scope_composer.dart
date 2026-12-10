@@ -1,0 +1,892 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/network/community_api.dart';
+import '../../../core/theme/app_theme.dart';
+import 'rich_text.dart';
+import '../../../widgets/app_widgets.dart';
+import 'blocked_words.dart';
+import 'contact_info.dart';
+import 'ink_picker.dart';
+import 'scope_post.dart';
+import 'scope_post_card.dart';
+
+/// Opens the post composer. Saves the post (new, or [editing]) on the server
+/// and returns it; null if closed without posting.
+Future<ScopePost?> showScopeComposer(
+  BuildContext context, {
+  required String author,
+  PostType initialType = PostType.insight,
+  ScopePost? editing,
+
+  /// Replaces the placeholder text (the question of the day, for example).
+  String? hint,
+}) {
+  return showModalBottomSheet<ScopePost>(
+    context: context,
+    isScrollControlled: true,
+    useRootNavigator: true,
+    useSafeArea: true,
+    backgroundColor: Colors.white,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+    ),
+    builder: (_) => _Composer(
+      author: author,
+      initialType: initialType,
+      editing: editing,
+      hint: hint,
+    ),
+  );
+}
+
+/// Shows `*highlighted*` words live while typing.
+class _MarkController extends TextEditingController {
+  _MarkController({super.text, required this.theme});
+  ScopeTheme theme;
+
+  @override
+  TextSpan buildTextSpan({
+    required BuildContext context,
+    TextStyle? style,
+    required bool withComposing,
+  }) {
+    return TextSpan(
+      style: style,
+      children: scopeSpans(
+        text,
+        style ?? const TextStyle(),
+        theme,
+        showMarks: true,
+      ),
+    );
+  }
+}
+
+class _Composer extends ConsumerStatefulWidget {
+  const _Composer({
+    required this.author,
+    required this.initialType,
+    required this.editing,
+    this.hint,
+  });
+
+  final String author;
+  final PostType initialType;
+  final ScopePost? editing;
+  final String? hint;
+
+  @override
+  ConsumerState<_Composer> createState() => _ComposerState();
+}
+
+class _ComposerState extends ConsumerState<_Composer> {
+  late PostType _type = widget.editing?.type ?? widget.initialType;
+  late int _theme = widget.editing != null
+      ? effectiveTheme(_type, themeOf(widget.editing!.theme))
+      : _type.defaultTheme;
+
+  /// The author's own text colour (an index into [kInkChoices]; 0 = the
+  /// theme's colour).
+  late int _ink = widget.editing != null ? inkOf(widget.editing!.theme) : 0;
+
+  /// Once the author picks a theme (or is editing a post that has one), changing
+  /// the post type no longer swaps the theme under them.
+  late bool _themePicked = widget.editing != null;
+  late TextAlign _align = widget.editing?.align ?? TextAlign.left;
+  late int _size = widget.editing?.size ?? kDefaultSizeLevel;
+  late PostFont _font = widget.editing == null
+      ? PostFont.classic
+      : postFontAt(fontOf(widget.editing!.theme));
+  late bool _bold = widget.editing?.bold ?? true;
+  late final _MarkController _c = _MarkController(
+    text: widget.editing?.text ?? '',
+    theme: kScopeThemes[_theme],
+  );
+  final _focus = FocusNode();
+
+  /// The type chips scroll sideways; start far enough along that the chosen
+  /// one (Poll is last) is in view.
+  late final _typeScroll = ScrollController(
+    initialScrollOffset: _type == PostType.poll ? 200 : 0,
+  );
+  bool _saving = false;
+
+  /// Poll options (2 to 4) and how long voting stays open.
+  late final List<TextEditingController> _opts = [
+    for (final o in widget.editing?.poll?.options ?? const <PollOption>[])
+      TextEditingController(text: o.text),
+  ];
+  int _pollDays = kPollDefaultDays;
+
+  bool get _isPoll => _type == PostType.poll;
+
+  /// A story is its own thing: opened from the circles it is the only kind, and
+  /// from anywhere else the post kinds do not include it.
+  List<PostType> get _types => _type == PostType.story
+      ? const [PostType.story]
+      : [
+          for (final t in PostType.values)
+            if (t != PostType.story) t,
+        ];
+
+  /// Once anyone has voted the options are fixed, or the results would stop
+  /// meaning what they say.
+  bool get _optionsLocked => (widget.editing?.poll?.totalVotes ?? 0) > 0;
+
+  void _onTextChanged() => setState(() {
+    _serverFlagged = const [];
+    _serverContact = false;
+    _error = null;
+  });
+
+  TextEditingController _addOption([String text = '']) {
+    final c = TextEditingController(text: text)..addListener(_onTextChanged);
+    _opts.add(c);
+    return c;
+  }
+
+  List<String> get _filledOptions => [
+    for (final c in _opts)
+      if (c.text.trim().isNotEmpty) c.text.trim(),
+  ];
+
+  /// The post text and, for a poll, each option, checked one at a time.
+  List<String> get _allTexts => [
+    stripRichMarkers(_c.text),
+    if (_isPoll)
+      for (final c in _opts) c.text,
+  ];
+
+  bool get _optionsValid {
+    if (!_isPoll) return true;
+    final filled = _filledOptions;
+    return filled.length >= kPollMinOptions &&
+        filled.length == _opts.length &&
+        filled.map((o) => o.toLowerCase()).toSet().length == filled.length;
+  }
+
+  /// Words the server rejected on the last try (cleared when the text changes).
+  List<String> _serverFlagged = const [];
+  bool _serverContact = false;
+  String? _error;
+
+  ScopeTheme get _t {
+    final c = _ink > 0 && _ink < kInkChoices.length
+        ? kInkChoices[_ink].color
+        : null;
+    final base = kScopeThemes[_theme];
+    return c == null ? base : base.withInk(c);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _c.addListener(_onTextChanged);
+    for (final c in _opts) {
+      c.addListener(_onTextChanged);
+    }
+    while (_opts.length < kPollMinOptions) {
+      _addOption();
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    for (final c in _opts) {
+      c.dispose();
+    }
+    _focus.dispose();
+    _typeScroll.dispose();
+    super.dispose();
+  }
+
+  List<String> _flagged(BlockedWordsMatcher? matcher) {
+    final local = [for (final t in _allTexts) ...?matcher?.find(t)];
+    return {...local, if (!_serverContact) ..._serverFlagged}.toList();
+  }
+
+  List<String> _contactFlagged() => {
+    for (final t in _allTexts) ...findContactInfo(t),
+    if (_serverContact) ..._serverFlagged,
+  }.toList();
+
+  /// The size bar: the selected words when some are selected, otherwise the
+  /// whole text (which also puts every word back to one size).
+  void _onLevel(int v) {
+    final sel = _c.selection;
+    if (sel.isValid && !sel.isCollapsed) {
+      final next = applySizeToSelection(_c.value, v, _size);
+      if (next.text.length > kMaxSavedChars) {
+        showAppSnackBar(context, 'Too many different sizes. Try fewer.');
+        return;
+      }
+      _c.value = next;
+    } else {
+      setState(() => _size = v);
+      _c.value = applyUniformSize(_c.value);
+    }
+  }
+
+  void _highlight() {
+    final sel = _c.selection;
+    if (!sel.isValid || sel.isCollapsed) {
+      showAppSnackBar(context, 'Select the words you want to highlight first.');
+      return;
+    }
+    final t = _c.text;
+    final picked = t.substring(sel.start, sel.end);
+    if (picked.contains('*') || picked.contains('\n')) {
+      showAppSnackBar(context, 'Highlight one phrase at a time.');
+      return;
+    }
+    final next = t.replaceRange(sel.start, sel.end, '*$picked*');
+    if (visibleLength(next) > kMaxPostChars || next.length > kMaxSavedChars) {
+      return;
+    }
+    _c.value = TextEditingValue(
+      text: next,
+      selection: TextSelection(
+        baseOffset: sel.start + 1,
+        extentOffset: sel.end + 1,
+      ),
+    );
+    _focus.requestFocus();
+  }
+
+  Future<void> _post() async {
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    final api = ref.read(communityApiProvider);
+    final text = normalizeRich(_c.text.trim());
+    try {
+      final e = widget.editing;
+      final post = e == null
+          ? await api.create(
+              type: _type,
+              text: text,
+              theme: packTheme(_theme, _ink, _font.index),
+              align: _align,
+              size: _size,
+              bold: _bold,
+              options: _isPoll ? _filledOptions : null,
+              pollDays: _isPoll ? _pollDays : null,
+            )
+          : await api.update(
+              e.id,
+              type: _type,
+              text: text,
+              theme: packTheme(_theme, _ink, _font.index),
+              align: _align,
+              size: _size,
+              bold: _bold,
+              options: _isPoll && !_optionsLocked ? _filledOptions : null,
+            );
+      if (mounted) Navigator.of(context).pop(post);
+    } on CommunityException catch (err) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _serverFlagged = err.blockedWords;
+        _serverContact = err.isContact;
+        _error = err.blockedWords.isEmpty ? err.message : null;
+      });
+    }
+  }
+
+  /// Options, "add option" and how long the poll stays open.
+  Widget _pollEditor() {
+    final locked = _optionsLocked;
+    final editing = widget.editing != null;
+    return Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Options',
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w800,
+              color: AppColors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          if (locked)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.primaryLight,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Text(
+                "Options can't change once people have voted:\n"
+                '${[for (final o in widget.editing!.poll!.options) '• ${o.text}'].join('\n')}',
+                style: const TextStyle(
+                  fontSize: 13,
+                  height: 1.4,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+            )
+          else ...[
+            for (var i = 0; i < _opts.length; i++)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _opts[i],
+                        maxLength: kPollOptionMaxChars,
+                        textInputAction: TextInputAction.next,
+                        decoration: InputDecoration(
+                          isDense: true,
+                          counterText: '',
+                          hintText: 'Option ${i + 1}',
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 13,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (_opts.length > kPollMinOptions)
+                      IconButton(
+                        tooltip: 'Remove option',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () =>
+                            setState(() => _opts.removeAt(i).dispose()),
+                        icon: const Icon(
+                          Icons.close_rounded,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            if (_opts.length < kPollMaxOptions)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () => setState(_addOption),
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text('Add option'),
+                ),
+              ),
+          ],
+          if (!editing) ...[
+            const SizedBox(height: 8),
+            const Text(
+              'Voting stays open for',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w800,
+                color: AppColors.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final d in kPollDays)
+                  ChoiceChip(
+                    label: Text(d == 1 ? '1 day' : '$d days'),
+                    selected: _pollDays == d,
+                    onSelected: (_) => setState(() => _pollDays = d),
+                    showCheckmark: false,
+                    selectedColor: AppColors.primary,
+                    backgroundColor: AppColors.primaryLight,
+                    side: BorderSide.none,
+                    labelStyle: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: _pollDays == d
+                          ? Colors.white
+                          : AppColors.textSecondary,
+                    ),
+                  ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 4),
+          const Text(
+            'Votes are anonymous. People can change their vote until the poll ends.',
+            style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final inset = MediaQuery.of(context).viewInsets.bottom;
+    final left = kMaxPostChars - visibleLength(_c.text);
+    final t = _t;
+    final matcher = ref.watch(blockedWordsMatcherProvider).value;
+    final flagged = _flagged(matcher);
+    final contacts = _contactFlagged();
+    final ready =
+        _c.text.trim().isNotEmpty &&
+        _optionsValid &&
+        flagged.isEmpty &&
+        contacts.isEmpty &&
+        !_saving;
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: inset),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    widget.editing == null ? 'Create post' : 'Edit post',
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Close',
+                  onPressed: _saving ? null : () => Navigator.of(context).pop(),
+                  icon: const Icon(Icons.close_rounded),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            SizedBox(
+              height: 40,
+              child: ListView.separated(
+                controller: _typeScroll,
+                scrollDirection: Axis.horizontal,
+                itemCount: _types.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 8),
+                itemBuilder: (_, i) {
+                  final ty = _types[i];
+                  final on = ty == _type;
+                  // A poll can't become another kind of post, or the other way round.
+                  final e = widget.editing;
+                  final locked =
+                      e != null &&
+                      (ty == PostType.poll) != (e.type == PostType.poll);
+                  return ChoiceChip(
+                    avatar: Icon(
+                      ty.icon,
+                      size: 16,
+                      color: on ? Colors.white : AppColors.textSecondary,
+                    ),
+                    label: Text(ty.label),
+                    selected: on,
+                    onSelected: locked
+                        ? null
+                        : (_) => setState(() {
+                            _type = ty;
+                            // Scope teal belongs to Ask only.
+                            if (!_themePicked ||
+                                (_theme == 0 && ty != PostType.ask)) {
+                              _theme = ty.defaultTheme;
+                            }
+                          }),
+                    showCheckmark: false,
+                    selectedColor: AppColors.primary,
+                    backgroundColor: AppColors.primaryLight,
+                    side: BorderSide.none,
+                    labelStyle: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: on ? Colors.white : AppColors.textSecondary,
+                    ),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 12),
+            // A tap anywhere on the card puts the cursor in the text.
+            GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTap: _focus.requestFocus,
+              child: ScopeCanvas(
+                theme: t,
+                type: _type,
+                author: widget.author,
+                minHeight: 210,
+                trailing: Text(
+                  '$left',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: t.ink.withValues(alpha: left < 20 ? 1 : 0.6),
+                  ),
+                ),
+                body: TextField(
+                  controller: _c..theme = t,
+                  focusNode: _focus,
+                  autofocus: true,
+                  minLines: 2,
+                  maxLines: null,
+                  textAlign: _align,
+                  // Line height follows the words actually on the line, not
+                  // the base size, so a scaled-down long text keeps tidy lines.
+                  strutStyle: const StrutStyle(fontSize: 14, height: 1.3),
+                  cursorColor: t.ink,
+                  inputFormatters: [
+                    RichInputFormatter(maxVisible: kMaxPostChars),
+                  ],
+                  style: scopeTextStyle(
+                    t,
+                    _size,
+                    _bold,
+                    type: _type,
+                    font: _font,
+                  ),
+                  decoration: InputDecoration(
+                    isCollapsed: true,
+                    filled: false,
+                    fillColor: Colors.transparent,
+                    contentPadding: EdgeInsets.zero,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    disabledBorder: InputBorder.none,
+                    hintText: widget.hint ?? _type.hint,
+                    hintStyle: TextStyle(
+                      fontSize: 18,
+                      height: 1.3,
+                      fontWeight: FontWeight.w500,
+                      color: t.ink.withValues(alpha: 0.55),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            if (_isPoll) _pollEditor(),
+            if (flagged.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              BlockedWordsBanner(words: flagged),
+            ],
+            if (contacts.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              BlockedWordsBanner(words: contacts, contact: true),
+            ],
+            if (_error != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                _error!,
+                style: const TextStyle(color: AppColors.error, fontSize: 13),
+              ),
+            ],
+            const SizedBox(height: 12),
+            TextFieldTapRegion(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    _Tool(
+                      icon: Icons.border_color_rounded,
+                      label: 'Highlight',
+                      on: false,
+                      onTap: _highlight,
+                    ),
+                    _Tool(
+                      icon: Icons.format_align_left_rounded,
+                      on: _align == TextAlign.left,
+                      onTap: () => setState(() => _align = TextAlign.left),
+                    ),
+                    _Tool(
+                      icon: Icons.format_align_center_rounded,
+                      on: _align == TextAlign.center,
+                      onTap: () => setState(() => _align = TextAlign.center),
+                    ),
+                    _Tool(
+                      icon: Icons.format_bold_rounded,
+                      on: _bold,
+                      onTap: () => setState(() => _bold = !_bold),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            // Taps here keep the text field's focus and selection, so words
+            // stay selected while the bar is dragged.
+            TextFieldTapRegion(
+              child: RichStyleBar(
+                font: _font,
+                onFont: (f) => setState(() => _font = f),
+                level: sizeAtSelection(_c.value, _size) ?? _size,
+                onLevel: _onLevel,
+                hasSelection: _c.selection.isValid && !_c.selection.isCollapsed,
+              ),
+            ),
+            const SizedBox(height: 14),
+            const Text(
+              'Theme',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w800,
+                color: AppColors.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 74,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                // Scope (the signature teal) is Ask's colour; the other kinds
+                // pick from the rest.
+                itemCount: _type == PostType.ask
+                    ? kScopeThemes.length
+                    : kScopeThemes.length - 1,
+                separatorBuilder: (_, __) => const SizedBox(width: 12),
+                itemBuilder: (_, n) {
+                  final i = _type == PostType.ask ? n : n + 1;
+                  final th = kScopeThemes[i];
+                  final on = i == _theme;
+                  return GestureDetector(
+                    onTap: () => setState(() {
+                      _theme = i;
+                      _themePicked = true;
+                    }),
+                    child: Column(
+                      children: [
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 160),
+                          width: 48,
+                          height: 48,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: th.colors,
+                            ),
+                            border: Border.all(
+                              color: on
+                                  ? AppColors.textPrimary
+                                  : AppColors.border,
+                              width: on ? 2.5 : 1,
+                            ),
+                          ),
+                          child: on
+                              ? Icon(
+                                  Icons.check_rounded,
+                                  color: th.ink,
+                                  size: 22,
+                                )
+                              : null,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          th.name,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: on ? FontWeight.w800 : FontWeight.w600,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 10),
+            const Text(
+              'Text colour',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w800,
+                color: AppColors.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 8),
+            InkPicker(value: _ink, onChanged: (i) => setState(() => _ink = i)),
+            const SizedBox(height: 10),
+            const Row(
+              children: [
+                Icon(
+                  Icons.public_rounded,
+                  size: 14,
+                  color: AppColors.textMuted,
+                ),
+                SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Everyone on Uniscope can see this post. Keep it kind and helpful.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              height: 50,
+              child: FilledButton(
+                onPressed: ready ? _post : null,
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  shape: const StadiumBorder(),
+                ),
+                child: _saving
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.5,
+                          color: Colors.white,
+                        ),
+                      )
+                    : Text(
+                        widget.editing == null ? 'Post' : 'Save changes',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 15,
+                        ),
+                      ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// "Please keep it respectful" with the exact words to remove. With
+/// [contact] it asks for phone numbers, links and the like to be removed.
+class BlockedWordsBanner extends StatelessWidget {
+  const BlockedWordsBanner({
+    super.key,
+    required this.words,
+    this.contact = false,
+  });
+  final List<String> words;
+  final bool contact;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFDECEC),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFF5C2C2)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.block_rounded,
+                size: 16,
+                color: Color(0xFFB42318),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  contact
+                      ? "Phone numbers, links, emails and handles aren't allowed here. Remove these to post:"
+                      : 'Please keep it respectful. Remove these words to post:',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFFB42318),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final w in words)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(99),
+                    border: Border.all(color: const Color(0xFFF5C2C2)),
+                  ),
+                  child: Text(
+                    w,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFFB42318),
+                      decoration: TextDecoration.lineThrough,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Tool extends StatelessWidget {
+  const _Tool({this.icon, this.label, required this.on, required this.onTap});
+  final IconData? icon;
+  final String? label;
+  final bool on;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = on ? Colors.white : AppColors.textPrimary;
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Container(
+          height: 40,
+          constraints: const BoxConstraints(minWidth: 40),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            color: on ? AppColors.primary : AppColors.primaryLight,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) Icon(icon, size: 19, color: fg),
+              if (icon != null && label != null) const SizedBox(width: 6),
+              if (label != null)
+                Text(
+                  label!,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: fg,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

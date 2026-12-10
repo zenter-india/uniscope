@@ -35,6 +35,14 @@ String? referralCodeFromUri(Uri uri) {
   return _codePattern.hasMatch(code) ? code : null;
 }
 
+/// The post a shared link points at: `https://uniscope.in/r/CODE?post=ID`.
+String? postIdFromUri(Uri uri) {
+  final host = uri.host.toLowerCase();
+  if (host != 'uniscope.in' && host != 'www.uniscope.in') return null;
+  final id = uri.queryParameters['post'] ?? '';
+  return RegExp(r'^[A-Za-z0-9_-]{6,64}$').hasMatch(id) ? id : null;
+}
+
 /// Pulls a code out of a Play install-referrer string `uniscope_ref=CODE`.
 String? referralCodeFromInstallReferrer(String? referrer) {
   if (referrer == null || referrer.isEmpty) return null;
@@ -91,10 +99,17 @@ final pendingReferralProvider =
 /// reads the Play install referrer. [onCode] runs whenever a code arrives
 /// (the caller stores it in [pendingReferralProvider] and navigates).
 class ReferralLinkListener {
-  ReferralLinkListener({required this.storage, required this.onCode});
+  ReferralLinkListener({
+    required this.storage,
+    required this.onCode,
+    this.onPost,
+  });
 
   final FlutterSecureStorage storage;
   final void Function(String code) onCode;
+
+  /// A shared post link was opened: the post id, and the sharer's code if any.
+  final void Function(String postId, String? code)? onPost;
   StreamSubscription<Uri>? _sub;
 
   /// Android: hand-rolled channel in MainActivity.kt (this project's Android
@@ -132,11 +147,8 @@ class ReferralLinkListener {
     try {
       final links = AppLinks();
       final initial = await links.getInitialLink();
-      if (initial != null) _handle(referralCodeFromUri(initial));
-      _sub = links.uriLinkStream.listen(
-        (uri) => _handle(referralCodeFromUri(uri)),
-        onError: (_) {},
-      );
+      if (initial != null) _handleUri(initial);
+      _sub = links.uriLinkStream.listen(_handleUri, onError: (_) {});
     } catch (e) {
       debugPrint('[referral] link listener unavailable: $e');
     }
@@ -144,7 +156,17 @@ class ReferralLinkListener {
 
   void _handleLink(String link) {
     final uri = Uri.tryParse(link);
-    if (uri != null) _handle(referralCodeFromUri(uri));
+    if (uri != null) _handleUri(uri);
+  }
+
+  void _handleUri(Uri uri) {
+    final code = referralCodeFromUri(uri);
+    final post = postIdFromUri(uri);
+    if (post != null && onPost != null) {
+      onPost!(post, code);
+    } else {
+      _handle(code);
+    }
   }
 
   Future<void> _checkInstallReferrer() async {

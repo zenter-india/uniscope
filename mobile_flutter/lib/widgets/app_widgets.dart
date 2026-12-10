@@ -6,7 +6,9 @@ import 'package:go_router/go_router.dart';
 
 import '../core/network/university_reviews_api.dart'
     show hasReviewedUniversityProvider;
-import '../core/network/users_api.dart' show myProfileProvider, usersApiProvider;
+import '../core/network/users_api.dart'
+    show myProfileProvider, usersApiProvider;
+import '../core/network/dio_client.dart' show kApiBaseUrl;
 import '../core/theme/app_theme.dart';
 import '../features/notifications/notifications_screen.dart';
 
@@ -174,6 +176,11 @@ class AppCard extends StatelessWidget {
   }
 }
 
+/// Avatars of people without a saved picture come back as a path under the API
+/// (`/avatars/{id}.svg`); everything else is already a full address.
+String resolveAvatarUrl(String url) =>
+    url.startsWith('/') ? '$kApiBaseUrl$url' : url;
+
 /// Initials avatar on a brand-tinted disc. Deterministic hue per name so a
 /// list of users doesn't render as identical circles.
 class AppAvatar extends StatelessWidget {
@@ -252,7 +259,7 @@ class AppAvatar extends StatelessWidget {
 
     return ClipOval(
       child: SvgPicture.network(
-        avatarUrl!,
+        resolveAvatarUrl(avatarUrl!),
         width: size,
         height: size,
         fit: BoxFit.cover,
@@ -673,8 +680,7 @@ class MentorCallsToggleChip extends ConsumerStatefulWidget {
       _MentorCallsToggleChipState();
 }
 
-class _MentorCallsToggleChipState
-    extends ConsumerState<MentorCallsToggleChip> {
+class _MentorCallsToggleChipState extends ConsumerState<MentorCallsToggleChip> {
   bool _saving = false;
 
   Future<void> _toggle(bool value) async {

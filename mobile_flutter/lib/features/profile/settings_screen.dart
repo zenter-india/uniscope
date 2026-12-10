@@ -111,10 +111,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   _SettingsRow(
                     icon: Icons.groups_outlined,
                     label: 'Community Guidelines',
-                    onTap: () => openLegalPage(
-                      context,
-                      LegalPage.communityGuidelines,
-                    ),
+                    onTap: () =>
+                        openLegalPage(context, LegalPage.communityGuidelines),
                   ),
                   _SettingsRow(
                     icon: Icons.currency_rupee_rounded,
@@ -245,12 +243,18 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
           const Text(
             'You can reactivate by logging in with your mobile number within '
             '60 days. If not, your account will be permanently deleted.',
-            style: TextStyle(color: AppColors.textSecondary, fontSize: AppFont.sm),
+            style: TextStyle(
+              color: AppColors.textSecondary,
+              fontSize: AppFont.sm,
+            ),
           ),
           const SizedBox(height: AppSpacing.md),
           Text(
             'Type DELETE to confirm',
-            style: const TextStyle(fontWeight: AppFont.bold, fontSize: AppFont.sm),
+            style: const TextStyle(
+              fontWeight: AppFont.bold,
+              fontSize: AppFont.sm,
+            ),
           ),
           const SizedBox(height: AppSpacing.xs),
           TextField(
@@ -297,7 +301,10 @@ class _SettingsRow extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: 14),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: 14,
+        ),
         decoration: BoxDecoration(
           border: isLast
               ? null
@@ -325,7 +332,11 @@ class _SettingsRow extends StatelessWidget {
                 ),
               ),
             ),
-            const Icon(Icons.chevron_right_rounded, size: 22, color: AppColors.textMuted),
+            const Icon(
+              Icons.chevron_right_rounded,
+              size: 22,
+              color: AppColors.textMuted,
+            ),
           ],
         ),
       ),

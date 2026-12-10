@@ -16,6 +16,7 @@ import '../features/auth/welcome_screen.dart';
 import '../features/calls/call_overlay.dart';
 import '../features/common/legal_page_screen.dart';
 import '../features/common/placeholder_screen.dart';
+import '../features/home/feed/community_post_page.dart';
 import '../features/home/home_screen.dart';
 import '../features/home/mentor_landing_screen.dart';
 import '../features/mentors/mentor_detail_screen.dart';
@@ -467,6 +468,15 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/notifications',
         builder: (_, __) => const NotificationsScreen(),
+      ),
+
+      // ─── One community post (opened from a notification) ─────────
+      GoRoute(
+        path: '/community/post/:id',
+        builder: (_, state) => CommunityPostPage(
+          postId: state.pathParameters['id']!,
+          openComments: state.uri.queryParameters['comments'] == '1',
+        ),
       ),
 
       // ─── College review — the 12-question form (pushed from "Rate Your

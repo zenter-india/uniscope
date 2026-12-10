@@ -66,7 +66,8 @@ class MainShell extends ConsumerWidget {
     // No dot for the official account: the rows it points to are hidden for it.
     final referIsNew =
         !isOfficial &&
-        (ref.watch(referralIsNewProvider) || ref.watch(shareImpactIsNewProvider));
+        (ref.watch(referralIsNewProvider) ||
+            ref.watch(shareImpactIsNewProvider));
 
     return Scaffold(
       body: navigationShell,
@@ -116,18 +117,19 @@ class MainShell extends ConsumerWidget {
                     for (var i = 0; i < tabs.length; i++)
                       if (!isOfficial ||
                           (tabs[i].label != 'Sessions' &&
-                              tabs[i].label != 'Wallet'))
+                              tabs[i].label != 'Wallet')) ...[
                         Expanded(
-                        child: _TabButton(
-                          item: tabs[i],
-                          focused: i == navigationShell.currentIndex,
-                          onTap: () => _onTap(i),
-                          badgeCount: tabs[i].label == 'Sessions'
-                              ? totalUnread
-                              : 0,
-                          showDot: tabs[i].label == 'Profile' && referIsNew,
+                          child: _TabButton(
+                            item: tabs[i],
+                            focused: i == navigationShell.currentIndex,
+                            onTap: () => _onTap(i),
+                            badgeCount: tabs[i].label == 'Sessions'
+                                ? totalUnread
+                                : 0,
+                            showDot: tabs[i].label == 'Profile' && referIsNew,
+                          ),
                         ),
-                      ),
+                      ],
                   ],
                 ),
               ),

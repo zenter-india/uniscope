@@ -128,6 +128,15 @@ class _UniscopeAppState extends ConsumerState<UniscopeApp>
           ref.read(routerProvider).push('/profile/referrals');
         }
       },
+      // A shared post link: keep the sharer's code, and open the post for
+      // someone who is signed in.
+      onPost: (postId, code) {
+        if (code != null) ref.read(pendingReferralProvider.notifier).set(code);
+        final auth = ref.read(authControllerProvider);
+        if (auth.isAuthenticated && !auth.needsOnboarding) {
+          ref.read(routerProvider).push('/community/post/$postId');
+        }
+      },
     )..start();
     // Keep the device's push-token binding in lockstep with the signed-in
     // account:

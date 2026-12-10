@@ -18,12 +18,28 @@ const Map<AvatarGender, String> genderLabels = {
 /// aren't gender-coded.
 const Map<AvatarGender, List<String>> topsByGender = {
   AvatarGender.male: [
-    'shortFlat', 'shortWaved', 'shortCurly', 'shortRound', 'theCaesar',
-    'frizzle', 'shaggy', 'turban', 'hat',
+    'shortFlat',
+    'shortWaved',
+    'shortCurly',
+    'shortRound',
+    'theCaesar',
+    'frizzle',
+    'shaggy',
+    'turban',
+    'hat',
   ],
   AvatarGender.female: [
-    'bob', 'bun', 'curly', 'curvy', 'straight01', 'straight02',
-    'longButNotTooLong', 'bigHair', 'fro', 'froBand', 'hijab',
+    'bob',
+    'bun',
+    'curly',
+    'curvy',
+    'straight01',
+    'straight02',
+    'longButNotTooLong',
+    'bigHair',
+    'fro',
+    'froBand',
+    'hijab',
   ],
 };
 
@@ -63,7 +79,13 @@ const Map<String, List<dynamic>> curatedOptions = {
   // 'facialHair' isn't listed here — it's gender-curated, see
   // facialHairByGender above.
   'accessories': [null, 'round', 'wayfarers', 'sunglasses'],
-  'clothing': ['shirtCrewNeck', 'hoodie', 'blazerAndShirt', 'graphicShirt', 'overall'],
+  'clothing': [
+    'shirtCrewNeck',
+    'hoodie',
+    'blazerAndShirt',
+    'graphicShirt',
+    'overall',
+  ],
   'hairColor': ['2c1b18', '4a312c', 'a55728', 'd6b370', 'c93305', 'e8e1e1'],
   'clothesColor': ['12a9a3', '2a72dc', '3c4f5c', 'ff5c5c', '65c9ff', 'a7ffc4'],
   // skinColor intentionally not trimmed — all 6 tones stay, representation

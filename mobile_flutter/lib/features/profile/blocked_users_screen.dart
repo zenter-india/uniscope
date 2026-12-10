@@ -48,8 +48,9 @@ class BlockedUsersScreen extends ConsumerWidget {
                     CircleAvatar(
                       radius: 20,
                       backgroundColor: AppColors.primaryLight,
-                      backgroundImage:
-                          user.avatarUrl != null ? NetworkImage(user.avatarUrl!) : null,
+                      backgroundImage: user.avatarUrl != null
+                          ? NetworkImage(user.avatarUrl!)
+                          : null,
                       child: user.avatarUrl == null
                           ? Text(
                               user.displayName.isNotEmpty
@@ -75,7 +76,9 @@ class BlockedUsersScreen extends ConsumerWidget {
                     ),
                     TextButton(
                       onPressed: () async {
-                        await ref.read(blockedUserIdsProvider.notifier).unblock(user.id);
+                        await ref
+                            .read(blockedUserIdsProvider.notifier)
+                            .unblock(user.id);
                         ref.invalidate(blockedUsersListProvider);
                       },
                       child: const Text('Unblock'),
