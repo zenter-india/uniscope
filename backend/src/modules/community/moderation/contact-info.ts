@@ -110,7 +110,7 @@ const EMAIL_REGEXES: RegExp[] = [
   ),
   // name at gmail dot com: only well-known mail providers, so "meet me at
   // college" is fine
-  /(?<![\p{L}\p{N}])[\p{L}\p{N}._\-]{3,64}\s+at\s+(?:gmail|googlemail|yahoo|ymail|outlook|hotmail|live|icloud|rediffmail|proton(?:mail)?)(?![\p{L}\p{N}])(?:\s*(?:dot|\.)\s*(?:com|in|net|co\.in))?/giu,
+  /(?<![\p{L}\p{N}])[\p{L}\p{N}._-]{3,64}\s+at\s+(?:gmail|googlemail|yahoo|ymail|outlook|hotmail|live|icloud|rediffmail|proton(?:mail)?)(?![\p{L}\p{N}])(?:\s*(?:dot|\.)\s*(?:com|in|net|co\.in))?/giu,
 ];
 const HANDLE = new RegExp(
   `(?<!${LOCAL}|@)@[a-z_][a-z0-9_.]{2,29}(?![\\p{L}\\p{N}])`,

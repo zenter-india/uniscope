@@ -270,7 +270,7 @@ export class AvatarService {
     }
     const svg = await this.renderSvg(config);
     if (this.drawn.size >= 2000) {
-      const oldest = this.drawn.keys().next().value;
+      const oldest = this.drawn.keys().next().value as string | undefined;
       if (oldest !== undefined) this.drawn.delete(oldest);
     }
     this.drawn.set(cacheKey, svg);
