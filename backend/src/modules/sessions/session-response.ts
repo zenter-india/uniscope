@@ -1,6 +1,15 @@
-import { Session } from '@prisma/client';
+import { Session, UserRole } from '@prisma/client';
 
 import { isCallAvailable } from '../mentors/availability.js';
+
+/** One row of the official account's "New message" people search. */
+export interface OfficialUserSearchResult {
+  id: string;
+  displayName: string;
+  uniqueId: string | null;
+  role: UserRole;
+  avatarUrl: string | null;
+}
 
 /** Reusable Prisma `include` for fetching the display names + avatar source
  * fields needed to render "who is this session/chat with" (including their
@@ -30,6 +39,9 @@ export const SESSION_WITH_NAMES_INCLUDE = {
     select: {
       displayName: true,
       uniqueId: true,
+      // Lets the client hide Call / profile actions on a chat with the
+      // official Uniscope account (chat only).
+      isOfficial: true,
       profile: {
         select: {
           avatarKey: true,
@@ -67,6 +79,7 @@ type SessionParty = {
 type MentorSessionParty = {
   displayName: string;
   uniqueId: string | null;
+  isOfficial: boolean;
   profile: {
     avatarKey: string | null;
     updatedAt: Date;
@@ -155,6 +168,9 @@ export interface SessionResponse {
    * Sessions list show a live call-availability state per mentor without a
    * second request. */
   mentorIsAvailable: boolean;
+  /** True when the "mentor" seat is the official Uniscope account: the chat is
+   * chat only (no call, no profile page, no student starter prompts). */
+  mentorIsOfficial: boolean;
   /** The mentor's stated free-time windows (e.g. ["Morning (6 AM - 12 PM)",
    * "Evening (4 PM - 8 PM)"]) — surfaced so the call-request sheet's
    * "When?" step can offer them as quick-picks straight from a session row. */
@@ -238,6 +254,7 @@ export function toSessionResponse(
     mentorJoinedAt: session.mentorJoinedAt,
     createdAt: session.createdAt,
     mentorIsAvailable: isCallAvailable(session.mentor.profile),
+    mentorIsOfficial: session.mentor.isOfficial,
     mentorAvailableDays: mp?.availableDays ?? [],
     mentorCollege: mp?.university?.name ?? null,
     mentorSpecialty: mp?.specialty ?? mp?.specialization ?? mp?.stream ?? null,

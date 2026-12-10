@@ -214,6 +214,10 @@ class _SessionChatScreenState extends ConsumerState<SessionChatScreen> {
     // no call booking, call history, or student-style starter prompts. Chat
     // only: no Call icon.
     final isPeerChat = isAspirant && me.role == UserRole.mentor;
+    // A chat with the official Uniscope account (it started it) is chat only
+    // for both sides: no call, no call history, no mentor profile page, no
+    // student starter prompts.
+    final officialChat = _session!.mentorIsOfficial;
     final otherName = isAspirant
         ? _session!.mentorName
         : _session!.aspirantName;
@@ -238,7 +242,7 @@ class _SessionChatScreenState extends ConsumerState<SessionChatScreen> {
           name: otherName,
           avatarUrl: otherAvatarUrl,
           uniqueId: otherUniqueId,
-          onTap: isAspirant
+          onTap: isAspirant && !officialChat
               ? () => context.push('/mentors/${_session!.mentorId}')
               : null,
         ),
@@ -253,8 +257,9 @@ class _SessionChatScreenState extends ConsumerState<SessionChatScreen> {
           // `isCallAvailable()` gate every other surface uses). Greyed and
           // NOT tappable otherwise — a request would just be rejected
           // server-side.
-          // A mentor chatting with another mentor gets no call icon at all.
-          if (isAspirant && !isPeerChat)
+          // A mentor chatting with another mentor gets no call icon at all,
+          // nor does a chat with the official Uniscope account.
+          if (isAspirant && !isPeerChat && !officialChat)
             IconButton(
               icon: Icon(
                 Icons.call_rounded,
@@ -297,7 +302,7 @@ class _SessionChatScreenState extends ConsumerState<SessionChatScreen> {
           // relationship it belongs to instead of a separate tab. A mentor
           // already sees every individual student's history distinctly on
           // their own Sessions tab, so this icon is redundant there.
-          if (isAspirant && !isPeerChat)
+          if (isAspirant && !isPeerChat && !officialChat)
             IconButton(
               icon: const Icon(
                 Icons.history_rounded,
@@ -342,7 +347,7 @@ class _SessionChatScreenState extends ConsumerState<SessionChatScreen> {
           // No calls exist between two mentors, so a peer chat has nothing
           // for the dock to show (and a dock with no filter would list
           // every counterpart's active session).
-          if (!isPeerChat)
+          if (!isPeerChat && !officialChat)
             ActiveSessionDock(
               mentorId: isAspirant ? _session!.mentorId : null,
               aspirantId: isAspirant ? null : _session!.aspirantId,
@@ -356,7 +361,7 @@ class _SessionChatScreenState extends ConsumerState<SessionChatScreen> {
               // empty (see ChatThreadView) — aspirant → mentor only; a
               // mentor opening a new student thread, or the support chat,
               // gets the plain empty state.
-              starterSuggestions: isAspirant && !isPeerChat
+              starterSuggestions: isAspirant && !isPeerChat && !officialChat
                   ? kMentorChatStarters
                   : null,
               // An admin can put an account UNDER_REVIEW: reading stays

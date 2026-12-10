@@ -16,7 +16,6 @@ import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard.js';
 import { BlocksService } from '../blocks/blocks.service.js';
 import { PrismaService } from '../../database/prisma/prisma.service.js';
 import { assertNotUnderReview } from '../../common/helpers/account-review.helper.js';
-import { assertNotOfficial } from '../../common/helpers/account-official.helper.js';
 import { ChatService } from './chat.service.js';
 import { ListMessagesDto } from './dto/list-messages.dto.js';
 import { SendMessageDto } from './dto/send-message.dto.js';
@@ -96,7 +95,9 @@ export class ChatController {
   ) {
     const { channel, session } = await this.requireChannel(sessionId, user.sub);
     await assertNotUnderReview(this.prisma, user.sub);
-    await assertNotOfficial(this.prisma, session.aspirantId, session.mentorId);
+    // The official Uniscope account chats like anyone else once a chat exists
+    // (it starts them: SessionsService.startChatWithStudent); only booking
+    // and calls are closed to it, and those are guarded at POST /sessions.
     await this.forbidIfBlocked(session, user.sub);
     return this.chatService.sendMessage(
       channel.id,

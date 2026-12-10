@@ -265,8 +265,12 @@ class SessionListScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final sessionsAsync = ref.watch(sessionsListProvider);
-    final isMentorAccount =
-        ref.watch(authControllerProvider).user?.role == UserRole.mentor;
+    final user = ref.watch(authControllerProvider).user;
+    // The official Uniscope account starts chats (it sits in the mentor seat
+    // of each one), so it reads its list like a mentor's incoming chats — but
+    // it takes no calls, so no "Calls" switch, and it has its own New message.
+    final isOfficial = user?.isOfficial ?? false;
+    final isMentorAccount = user?.role == UserRole.mentor || isOfficial;
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -275,7 +279,16 @@ class SessionListScreen extends ConsumerWidget {
         // GradientAppBar is a neutral near-white bar now — a white bell was
         // invisible on it (same as home_screen.dart's own bell).
         actions: [
-          if (isMentorAccount) ...[
+          if (isOfficial)
+            IconButton(
+              icon: const Icon(
+                Icons.add_comment_rounded,
+                color: AppColors.primary,
+              ),
+              tooltip: 'New message',
+              onPressed: () => context.push('/official/new-message'),
+            ),
+          if (isMentorAccount && !isOfficial) ...[
             const MentorCallsToggleChip(),
             const SizedBox(width: AppSpacing.sm),
           ],
@@ -286,7 +299,8 @@ class SessionListScreen extends ConsumerWidget {
         bottom: false,
         child: Column(
           children: [
-            _SupportChatEntry(onTap: () => context.push('/help')),
+            if (!isOfficial)
+              _SupportChatEntry(onTap: () => context.push('/help')),
             Expanded(
               child: RefreshIndicator(
                 color: AppColors.primary,
@@ -311,7 +325,17 @@ class SessionListScreen extends ConsumerWidget {
                       ? ListView(
                           children: [
                             const SizedBox(height: 80),
-                            isMentorAccount
+                            isOfficial
+                                ? EmptyState(
+                                    icon: Icons.forum_rounded,
+                                    title: 'No chats yet',
+                                    message:
+                                        'Start a chat with a student or mentor. It is messages only: the official account takes no calls.',
+                                    actionLabel: 'New message',
+                                    onAction: () =>
+                                        context.push('/official/new-message'),
+                                  )
+                                : isMentorAccount
                                 ? const EmptyState(
                                     icon: Icons.forum_rounded,
                                     title: 'No sessions yet',
@@ -804,7 +828,10 @@ class _AspirantMentorRow extends ConsumerWidget {
           child: Row(
             children: [
               GestureDetector(
-                onTap: () => context.push('/mentors/$mentorId'),
+                // The official Uniscope account has no mentor profile page.
+                onTap: first.mentorIsOfficial
+                    ? null
+                    : () => context.push('/mentors/$mentorId'),
                 child: AppAvatar(
                   name: mentorName,
                   avatarUrl: first.mentorAvatarUrl,
@@ -841,8 +868,9 @@ class _AspirantMentorRow extends ConsumerWidget {
               // otherwise, same glyph — a request would just be rejected
               // server-side.
               // No call icon at all for a chat a mentor started with another
-              // mentor (peerChat): chat only.
-              if (!peerChat)
+              // mentor (peerChat), or a chat the official Uniscope account
+              // started with you: chat only.
+              if (!peerChat && !first.mentorIsOfficial)
                 _RowIconButton(
                   icon: Icons.call_outlined,
                   tooltip: first.mentorIsAvailable

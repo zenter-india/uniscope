@@ -96,6 +96,17 @@ export class SessionsController {
     return this.sessionsService.startChatWithStudent(user.sub, aspirantId);
   }
 
+  /** People search for the official Uniscope account's "New message" screen.
+   * Official account only (403 for everyone else). Two segments, so it can't
+   * collide with `@Get(':id')` below. */
+  @Get('official/users')
+  searchUsersForOfficial(
+    @CurrentUser() user: JwtPayload,
+    @Query('q') q?: string,
+  ) {
+    return this.sessionsService.searchUsersForOfficial(user.sub, q ?? '');
+  }
+
   @Get()
   list(@CurrentUser() user: JwtPayload, @Query() query: ListSessionsDto) {
     return this.sessionsService.findAll(user.sub, query);

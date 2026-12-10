@@ -32,6 +32,7 @@ import '../features/profile/settings_screen.dart';
 import '../features/referrals/invite_code_screen.dart';
 import '../features/referrals/my_referrals_screen.dart';
 import '../features/referrals/refer_earn_screen.dart';
+import '../features/sessions/official_new_message_screen.dart';
 import '../features/sessions/session_chat_screen.dart';
 import '../features/sessions/session_list_screen.dart';
 import '../features/sessions/support_chat_screen.dart';
@@ -393,6 +394,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/report-issue',
         builder: (_, __) => const TechnicalReportScreen(),
+      ),
+      // The official Uniscope account's "New message" search (chat only).
+      GoRoute(
+        path: '/official/new-message',
+        builder: (_, __) => const OfficialNewMessageScreen(),
       ),
 
       // ─── Auth flow ──────────────────────────────────────────────
