@@ -46,6 +46,7 @@ import { ListSessionsDto } from './dto/list-sessions.dto.js';
 import { RescheduleSessionDto } from './dto/reschedule-session.dto.js';
 import {
   AvatarUrlResolver,
+  OfficialUserSearchResult,
   SESSION_WITH_NAMES_INCLUDE,
   SessionResponse,
   toSessionResponse,
@@ -386,6 +387,11 @@ export class SessionsService {
    *  - chat only — a mentor never initiates an AUDIO_CALL (calls are booked
    *    and paid for by the aspirant; the mentor is never billed).
    *
+   * The one exception to the first two rules is the official Uniscope account
+   * (users.is_official): it may start a chat with ANY active student or mentor
+   * with no earlier session needed — see the official branch below. Still
+   * chat only.
+   *
    * Idempotent: returns the existing active CHAT thread if there is one, so a
    * double-tap can't spawn a second channel.
    */
@@ -399,24 +405,47 @@ export class SessionsService {
 
     const caller = await this.prisma.user.findUnique({
       where: { id: mentorId },
-      select: { role: true },
+      select: { role: true, isOfficial: true },
     });
-    if (caller?.role !== UserRole.MENTOR) {
-      throw new ForbiddenException(
-        'Only mentors can start a chat with a student from here',
-      );
-    }
 
-    // "Only existing relationships" — the mentor must already be a party to
-    // at least one session with this student.
-    const shared = await this.prisma.session.findFirst({
-      where: { mentorId, aspirantId },
-      select: { id: true },
-    });
-    if (!shared) {
-      throw new ForbiddenException(
-        'You can only start a chat with a student you already have a session with',
-      );
+    if (caller?.isOfficial) {
+      // The official Uniscope account may message ANY active user, with no
+      // earlier session needed (it is how Uniscope reaches people). It sits in
+      // the mentor seat of the session, so the user sees "Uniscope" in their
+      // own Sessions list like any other chat partner. Chat only: it still
+      // can't book or take a call (see assertNotOfficial in create()).
+      const target = await this.prisma.user.findFirst({
+        where: {
+          id: aspirantId,
+          isActive: true,
+          isBanned: false,
+          deletedAt: null,
+          isOfficial: false,
+          role: { in: [UserRole.ASPIRANT, UserRole.MENTOR] },
+        },
+        select: { id: true },
+      });
+      if (!target) {
+        throw new NotFoundException(`User '${aspirantId}' not found`);
+      }
+    } else {
+      if (caller?.role !== UserRole.MENTOR) {
+        throw new ForbiddenException(
+          'Only mentors can start a chat with a student from here',
+        );
+      }
+
+      // "Only existing relationships" — the mentor must already be a party to
+      // at least one session with this student.
+      const shared = await this.prisma.session.findFirst({
+        where: { mentorId, aspirantId },
+        select: { id: true },
+      });
+      if (!shared) {
+        throw new ForbiddenException(
+          'You can only start a chat with a student you already have a session with',
+        );
+      }
     }
 
     // Same 404-not-403 block handling as create() — don't leak block state.
@@ -457,11 +486,72 @@ export class SessionsService {
       userId: aspirantId,
       type: NotificationType.MESSAGE,
       title: 'New chat',
-      body: 'A mentor started a chat with you.',
+      body: caller?.isOfficial
+        ? 'Uniscope started a chat with you.'
+        : 'A mentor started a chat with you.',
       metadata: { sessionId: session.id },
     });
 
     return this.toResponseById(session.id);
+  }
+
+  /**
+   * People search for the official Uniscope account's "New message" screen —
+   * the only way it picks who to message. Official account only. Matches an
+   * active student or mentor by part of their display name or by the start of
+   * their unique ID; needs 2+ characters, returns at most 20, never the
+   * official account itself, admins, banned/erased users.
+   */
+  async searchUsersForOfficial(
+    callerId: string,
+    rawQuery: string,
+  ): Promise<OfficialUserSearchResult[]> {
+    const caller = await this.prisma.user.findUnique({
+      where: { id: callerId },
+      select: { isOfficial: true },
+    });
+    if (!caller?.isOfficial) {
+      throw new ForbiddenException(
+        'Only the official Uniscope account can search users here',
+      );
+    }
+
+    const q = rawQuery.trim();
+    if (q.length < 2) return [];
+
+    const users = await this.prisma.user.findMany({
+      where: {
+        id: { not: callerId },
+        isActive: true,
+        isBanned: false,
+        deletedAt: null,
+        isOfficial: false,
+        role: { in: [UserRole.ASPIRANT, UserRole.MENTOR] },
+        OR: [
+          { displayName: { contains: q, mode: 'insensitive' } },
+          { uniqueId: { startsWith: q.toUpperCase() } },
+        ],
+      },
+      select: {
+        id: true,
+        displayName: true,
+        uniqueId: true,
+        role: true,
+        profile: { select: { avatarKey: true, updatedAt: true } },
+      },
+      orderBy: { displayName: 'asc' },
+      take: 20,
+    });
+
+    return users.map((u) => ({
+      id: u.id,
+      displayName: u.displayName,
+      uniqueId: u.uniqueId,
+      role: u.role,
+      avatarUrl: u.profile
+        ? this.resolveAvatarUrl(u.id, u.profile.avatarKey, u.profile.updatedAt)
+        : null,
+    }));
   }
 
   /** Only the booked mentor may accept, and only while PENDING. */

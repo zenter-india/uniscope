@@ -46,7 +46,8 @@ describe('ChatController', () => {
         findFirst: jest.fn().mockResolvedValue(session),
       },
       // sendMessage refuses accounts that are UNDER_REVIEW (assertNotUnderReview).
-      // ...and the official Uniscope account (assertNotOfficial).
+      // findFirst answers "is anyone here the official Uniscope account?" —
+      // sendMessage must NOT ask it: chat with the official account is allowed.
       user: {
         findUnique: jest.fn().mockResolvedValue({ verificationStatus }),
         findFirst: jest
@@ -163,16 +164,23 @@ describe('ChatController', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
-  it('refuses to send when one side is the official Uniscope account', async () => {
+  it('lets both sides message when one of them is the official Uniscope account', async () => {
+    // The official account starts chats and the user can reply: chat is the
+    // one thing it does (calls are refused at POST /sessions instead).
     const controller = controllerWith({
       session: baseSession(),
       officialInChat: true,
     });
     await expect(
       controller.sendMessage(sessionId, { sub: aspirantId } as JwtPayload, {
-        text: 'hi',
+        text: 'a reply',
       }),
-    ).rejects.toMatchObject({ response: { code: 'OFFICIAL_ACCOUNT' } });
+    ).resolves.toEqual({ id: 'm1' });
+    await expect(
+      controller.sendMessage(sessionId, { sub: mentorId } as JwtPayload, {
+        text: 'from Uniscope',
+      }),
+    ).resolves.toEqual({ id: 'm1' });
   });
 
   it('sends successfully for an unblocked participant', async () => {

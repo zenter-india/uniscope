@@ -58,8 +58,9 @@ class MainShell extends ConsumerWidget {
         () => ref.read(authControllerProvider.notifier).setUser(updatedUser),
       );
     }
-    // The official Uniscope account has no Sessions or Wallet and no referral
-    // prompts: it never calls, chats or earns.
+    // The official Uniscope account has no Wallet and no referral prompts (it
+    // never earns), but keeps Sessions: it starts chats with users there. It
+    // takes no calls.
     final isOfficial = ref.watch(
       authControllerProvider.select((s) => s.user?.isOfficial ?? false),
     );
@@ -115,9 +116,7 @@ class MainShell extends ConsumerWidget {
                 child: Row(
                   children: [
                     for (var i = 0; i < tabs.length; i++)
-                      if (!isOfficial ||
-                          (tabs[i].label != 'Sessions' &&
-                              tabs[i].label != 'Wallet')) ...[
+                      if (!isOfficial || tabs[i].label != 'Wallet') ...[
                         Expanded(
                           child: _TabButton(
                             item: tabs[i],
