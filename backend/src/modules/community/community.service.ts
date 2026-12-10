@@ -39,6 +39,7 @@ import {
 import { BLOCKED_WORDS } from './moderation/blocked-words.js';
 import { findContactInfo } from './moderation/contact-info.js';
 import { questionForDay } from './daily-questions.js';
+import { mixByRole } from './feed-mix.js';
 
 /** A post or comment reported by this many different people is hidden at
  * once, until an admin looks at it. */
@@ -651,10 +652,11 @@ export class CommunityService {
 
   /**
    * The Home feed, ranked for the viewer. Newer posts rank higher (a post's
-   * pull halves every 36 hours), and posts from the viewer's own stream and
-   * from mentors get a lift, so a medical aspirant sees medical answers first
-   * without older posts disappearing. Ranks the latest FEED_WINDOW posts;
-   * [cursor] is how many were already shown.
+   * pull halves every 36 hours), and posts from the viewer's own stream get a
+   * lift, so a medical aspirant sees medical posts first without older posts
+   * disappearing. Mentors get no extra lift, and students' and mentors' posts
+   * then take turns so neither side fills the feed. Ranks the latest
+   * FEED_WINDOW posts; [cursor] is how many were already shown.
    */
   private async listForYou(
     viewerId: string,
@@ -680,18 +682,19 @@ export class CommunityService {
     ]);
     const stream = me?.profile?.stream ?? null;
     const now = Date.now();
-    const scored = rows
+    const ranked = rows
       .map((r) => {
         const ageHours = Math.max(now - r.createdAt.getTime(), 0) / 3_600_000;
         let score = 0.5 ** (ageHours / 36);
         if (stream && r.author.profile?.stream === stream) score += 0.35;
-        if (r.author.role === UserRole.MENTOR) score += 0.15;
         return { r, score };
       })
-      .sort((a, b) => b.score - a.score || b.r.createdAt.getTime() - a.r.createdAt.getTime());
+      .sort((a, b) => b.score - a.score || b.r.createdAt.getTime() - a.r.createdAt.getTime())
+      .map((s) => s.r);
+    const scored = mixByRole(ranked, (r) => r.author.role === UserRole.MENTOR);
 
     const skip = Math.max(Number.parseInt(cursor ?? '0', 10) || 0, 0);
-    const page = scored.slice(skip, skip + take).map((s) => s.r);
+    const page = scored.slice(skip, skip + take);
     const more = skip + take < scored.length;
     return {
       data: await this.toPostResponses(page, viewerId),
