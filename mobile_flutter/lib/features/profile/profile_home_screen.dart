@@ -6,12 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/network/college_wishlist_api.dart';
-import '../home/feed/community_feed_controller.dart'
-    show FeedFilter, communityFeedProvider;
-import '../home/feed/compose_fab.dart' show composeFromHome;
-import '../home/feed/scope_post.dart' show PostType;
-import '../sessions/session_list_screen.dart' show sessionsListProvider;
-import 'profile_scope_card.dart';
+import '../home/feed/community_feed_controller.dart' show FeedFilter;
+import 'profile_hero.dart';
 import '../home/feed/community_post_list.dart' show CommunityPostsPage;
 import '../../core/referrals/referral_nudges.dart';
 import '../../core/sharing/share_impact_nudge.dart';
@@ -64,48 +60,6 @@ class ProfileHomeScreen extends ConsumerWidget {
     final isVerified = verificationStatus == 'VERIFIED';
     final profile = myProfileAsync.asData?.value;
 
-    // "Your Scope": the next things that make this profile stand out.
-    final hasPosted = ref
-        .watch(communityFeedProvider(FeedFilter.mine))
-        .posts
-        .isNotEmpty;
-    // "Your Scope" is the aspirant's checklist. A mentor's profile has none.
-    final sessionCount =
-        ref.watch(sessionsListProvider).asData?.value.length ?? 0;
-    VoidCallback shareFirstPost() =>
-        () => composeFromHome(context, ref, type: PostType.tip);
-    final scopeSteps = [
-      ScopeStep(
-        label: 'Pick your stream',
-        hint: 'So we can suggest the right mentors and colleges.',
-        done: (profile?.stream ?? '').isNotEmpty,
-        onTap: () => context.go('/profile/edit'),
-      ),
-      ScopeStep(
-        label: 'Save a college',
-        hint: 'Tap the heart on a college you like.',
-        done: savedColleges > 0,
-        onTap: () => context.go('/colleges'),
-      ),
-      ScopeStep(
-        label: 'Save a mentor',
-        hint: 'Keep mentors you want to talk to.',
-        done: savedMentors > 0,
-        onTap: () => context.go('/mentors'),
-      ),
-      ScopeStep(
-        label: 'Talk to a mentor',
-        hint: 'Send a message or book a short call.',
-        done: sessionCount > 0,
-        onTap: () => context.go('/mentors'),
-      ),
-      ScopeStep(
-        label: 'Share your first post',
-        hint: 'Ask a question or share what you learned.',
-        done: hasPosted,
-        onTap: shareFirstPost(),
-      ),
-    ];
     final heroSubtitle = [
       if (isMentor) profile?.universityName,
       if (isMentor) profile?.stream,
@@ -161,10 +115,6 @@ class ProfileHomeScreen extends ConsumerWidget {
                           HeroChip(label: statusLabel, dot: statusColor),
                       ],
                     ),
-                    const SizedBox(height: AppSpacing.md),
-                    if (!isMentor) ...[
-                      ProfileScopeCard(steps: scopeSteps, mentor: false),
-                    ],
                     if (isMentor) ...[
                       const SizedBox(height: AppSpacing.md),
                       const CollegeReviewPromptBanner(),
