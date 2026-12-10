@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import { backendFetch, BackendApiError } from '../../../../lib/backend';
 import { getAdminEmail } from '../../../../lib/adminAuth';
 import { DashboardShell } from '../../DashboardShell';
-import { BanToggle, VerificationDocButton } from './interactive';
+import { BanToggle, OfficialToggle, VerificationDocButton } from './interactive';
 import { DangerZone } from './DangerZone';
 import { EditUserPanel } from './EditUserPanel';
 import { WalletPanel } from './WalletPanel';
@@ -23,6 +23,8 @@ interface AdminUserDetail {
   profileIncomplete?: boolean;
   isActive: boolean;
   isBanned: boolean;
+  /** The official Uniscope account (absent on an older backend). */
+  isOfficial?: boolean;
   lastActiveAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -233,6 +235,11 @@ export default async function UserDetailPage({
               >
                 {accountStatus(user).label}
               </span>
+              {user.isOfficial && (
+                <span className="rounded-full bg-teal-100 dark:bg-teal-500/15 px-2 py-0.5 text-xs font-medium text-teal-700 dark:text-teal-300">
+                  Official Uniscope account
+                </span>
+              )}
               {user.isBanned && (
                 <span className="rounded-full bg-red-100 dark:bg-red-500/15 px-2 py-0.5 text-xs font-medium text-red-700 dark:text-red-400">
                   Banned
@@ -261,7 +268,10 @@ export default async function UserDetailPage({
           </div>
         </div>
         {user.role !== 'ADMIN' && (
-          <BanToggle userId={user.id} isBanned={user.isBanned} />
+          <div className="flex flex-col items-end gap-2">
+            <OfficialToggle userId={user.id} isOfficial={user.isOfficial ?? false} />
+            <BanToggle userId={user.id} isBanned={user.isBanned} />
+          </div>
         )}
       </div>
 

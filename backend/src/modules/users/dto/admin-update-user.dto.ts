@@ -1,6 +1,14 @@
 import { UserRole, VerificationStatus } from '@prisma/client';
 import { Type } from 'class-transformer';
-import { IsEnum, IsIn, IsInt, IsOptional, Max, Min } from 'class-validator';
+import {
+  IsEnum,
+  IsIn,
+  IsInt,
+  IsOptional,
+  Max,
+  Min,
+  IsBoolean,
+} from 'class-validator';
 import { UpdateProfileDto } from './update-profile.dto.js';
 
 /**
@@ -22,6 +30,13 @@ export class AdminUpdateUserDto extends UpdateProfileDto {
   @IsOptional()
   @IsEnum(VerificationStatus)
   verificationStatus?: VerificationStatus;
+
+  /** Marks the account as the official Uniscope account. Admin-only: it is
+   * not part of the user's own profile update, so no one can set it on
+   * themselves. */
+  @IsOptional()
+  @IsBoolean()
+  isOfficial?: boolean;
 
   @IsOptional()
   @Type(() => Number)

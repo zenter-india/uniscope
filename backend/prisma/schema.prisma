@@ -200,6 +200,10 @@ model User {
   verificationStatus VerificationStatus @default(DRAFT) @map("verification_status")
   isActive           Boolean            @default(true) @map("is_active")
   isBanned           Boolean            @default(false) @map("is_banned")
+  /// UNI-42: the official Uniscope account. Only an admin can turn this on.
+  /// It uses the app like a normal user but cannot call or chat, and shows an
+  /// official badge. Off for everyone else.
+  isOfficial         Boolean            @default(false) @map("is_official")
   refreshTokenHash   String?            @map("refresh_token_hash") @db.VarChar(256)
   lastActiveAt       DateTime?          @map("last_active_at") @db.Timestamptz
   createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz

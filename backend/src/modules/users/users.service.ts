@@ -1117,6 +1117,7 @@ export class UsersService {
           ...(dto.verificationStatus !== undefined && {
             verificationStatus: dto.verificationStatus,
           }),
+          ...(dto.isOfficial !== undefined && { isOfficial: dto.isOfficial }),
           ...(Object.keys(profileUpdate).length > 0 && {
             profile: { update: profileUpdate },
           }),

@@ -33,18 +33,25 @@ describe('ChatController', () => {
     session,
     isBlocked = false,
     verificationStatus = VerificationStatus.VERIFIED,
+    officialInChat = false,
   }: {
     session: ReturnType<typeof baseSession> | null;
     isBlocked?: boolean;
     verificationStatus?: VerificationStatus;
+    /** One of the two people in the chat is the official Uniscope account. */
+    officialInChat?: boolean;
   }) {
     const prisma = {
       session: {
         findFirst: jest.fn().mockResolvedValue(session),
       },
       // sendMessage refuses accounts that are UNDER_REVIEW (assertNotUnderReview).
+      // ...and the official Uniscope account (assertNotOfficial).
       user: {
         findUnique: jest.fn().mockResolvedValue({ verificationStatus }),
+        findFirst: jest
+          .fn()
+          .mockResolvedValue(officialInChat ? { id: 'official' } : null),
       },
     } as unknown as PrismaService;
     const chatService = {
@@ -154,6 +161,18 @@ describe('ChatController', () => {
         text: 'hi',
       }),
     ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('refuses to send when one side is the official Uniscope account', async () => {
+    const controller = controllerWith({
+      session: baseSession(),
+      officialInChat: true,
+    });
+    await expect(
+      controller.sendMessage(sessionId, { sub: aspirantId } as JwtPayload, {
+        text: 'hi',
+      }),
+    ).rejects.toMatchObject({ response: { code: 'OFFICIAL_ACCOUNT' } });
   });
 
   it('sends successfully for an unblocked participant', async () => {

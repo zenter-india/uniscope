@@ -23,6 +23,10 @@ class ReferHomeCard extends ConsumerWidget {
         ref.watch(authControllerProvider).user?.role ?? UserRole.aspirant;
     final summary = ref.watch(referralsProvider).asData?.value;
     if (summary == null || !summary.enabled) return const SizedBox.shrink();
+    // The official Uniscope account doesn't refer or earn.
+    if (ref.watch(authControllerProvider).user?.isOfficial ?? false) {
+      return const SizedBox.shrink();
+    }
     final isNew = ref.watch(referralIsNewProvider);
     final reward = summary.code == null
         ? referralRewardLabel(role)
