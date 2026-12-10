@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import { backendFetch, BackendApiError } from '../../../../lib/backend';
 import { getAdminEmail } from '../../../../lib/adminAuth';
 import { DashboardShell } from '../../DashboardShell';
-import { BanToggle, OfficialToggle, VerificationDocButton } from './interactive';
+import { BanToggle, VerificationDocButton } from './interactive';
 import { DangerZone } from './DangerZone';
 import { EditUserPanel } from './EditUserPanel';
 import { WalletPanel } from './WalletPanel';
@@ -23,7 +23,8 @@ interface AdminUserDetail {
   profileIncomplete?: boolean;
   isActive: boolean;
   isBanned: boolean;
-  /** The official Uniscope account (absent on an older backend). */
+  /** The one official Uniscope account. Shown as a read-only badge: it is set
+   * once in the database, never from this panel (absent on an older backend). */
   isOfficial?: boolean;
   lastActiveAt: string | null;
   createdAt: string;
@@ -269,7 +270,6 @@ export default async function UserDetailPage({
         </div>
         {user.role !== 'ADMIN' && (
           <div className="flex flex-col items-end gap-2">
-            <OfficialToggle userId={user.id} isOfficial={user.isOfficial ?? false} />
             <BanToggle userId={user.id} isBanned={user.isBanned} />
           </div>
         )}
