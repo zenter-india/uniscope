@@ -9,18 +9,16 @@ import 'community_feed_controller.dart' show FeedFilter;
 import 'community_post_list.dart' show CommunityPostList;
 import 'compose_fab.dart';
 import 'home_cards.dart';
+import '../../referrals/refer_home_card.dart';
 import 'mentor_stories.dart';
-import 'scope_post.dart';
 import 'scope_post_card.dart' show MiniLens;
 
 /// The Home community feed (UNI-41), under the compact header:
-///  - one big card at the top, chosen by who is looking (an answer for an
-///    aspirant, questions waiting for a mentor, otherwise the question of the
-///    day),
+///  - one card at the top: the Refer & Earn invitation,
 ///  - "From the community": everyone's text posts and polls with reactions,
 ///    comments and replies, ranked for the viewer's stream,
 ///  - a few cards spaced down the feed (question of the day, a mentor to meet).
-/// Posts are started from the "Ask or share" bar above the feed (see [ComposeBar]).
+/// Posts are started from the pencil button at the top left of Home (see [CreatePostButton]).
 class HomeFeed extends ConsumerWidget {
   const HomeFeed({super.key, this.anchorKey, this.showMentors = false});
 
@@ -35,14 +33,7 @@ class HomeFeed extends ConsumerWidget {
     final hl = ref.watch(homeHighlightsProvider);
     final h = hl.asData?.value;
 
-    void openPost(String id, {bool comments = true}) =>
-        context.push('/community/post/$id${comments ? '?comments=1' : ''}');
-
-    void answerQuestion(String question) =>
-        composeFromHome(context, ref, type: PostType.story, hint: question);
-
-    // Cards spaced down the feed, one every few posts. The question of the day
-    // is already a card in the strip at the top, so it is not repeated here.
+    // Cards spaced down the feed, one every few posts.
     final extras = <Widget>[
       if (h?.mentorToMeet != null)
         MentorToMeetCard(
@@ -66,17 +57,9 @@ class HomeFeed extends ConsumerWidget {
           const MentorStoriesRow(),
           const SizedBox(height: 18),
         ],
-        if (hl.isLoading && h == null)
-          const HomeHeroSkeleton()
-        else if (h != null)
-          HomeHeroCard(
-            highlights: h,
-            onReadAnswer: openPost,
-            onAskMentor: () =>
-                composeFromHome(context, ref, type: PostType.ask),
-            onAnswerWaiting: openPost,
-            onAnswerQuestion: () => answerQuestion(h.question),
-          ),
+        // One card, no question strip: the Refer & Earn invitation. It shows
+        // nothing while the programme is paused or its numbers are loading.
+        const ReferHomeCard(),
         const SizedBox(height: 20),
         const Row(
           children: [
@@ -93,7 +76,6 @@ class HomeFeed extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: 10),
-        const ComposeBar(),
         const SizedBox(height: AppSpacing.md),
         CommunityPostList(filter: FeedFilter.all, inserts: inserts),
       ],

@@ -21,7 +21,7 @@ export interface CommunityReportData {
   postId: string | null;
   commentId: string | null;
   /** `options` lists a reported poll's choices (empty for other posts and comments);
-   * `autoHidden` means it was hidden automatically after 3 people reported it. */
+   * `autoHidden` means it was hidden automatically after 10 people reported it. */
   target: {
     text: string;
     options?: string[];
@@ -36,7 +36,7 @@ export interface CommunityPostData {
   type: string;
   text: string;
   status: 'VISIBLE' | 'HIDDEN' | 'DELETED';
-  /** Hidden automatically after 3 reports, not by an admin. */
+  /** Hidden automatically after 10 reports, not by an admin. */
   autoHidden?: boolean;
   createdAt: string;
   editedAt: string | null;
@@ -90,8 +90,10 @@ export const REASON_LABELS: Record<string, string> = {
   OTHER: 'Other',
 };
 
-/** Shows a post's *highlight* stars as plain text for review. */
-export const plainText = (text: string) => text.replace(/\*/g, '');
+/** A post's text as people read it, for review: without the *highlight* stars
+ * and the invisible size characters (U+E000..U+E00A). */
+export const plainText = (text: string) =>
+  text.replace(/[-]/g, '').replace(/\*/g, '');
 
 export const formatWhen = (iso: string) =>
   new Date(iso).toLocaleString('en-IN', {

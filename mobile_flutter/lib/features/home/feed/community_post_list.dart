@@ -15,7 +15,6 @@ import '../../mentors/mentor_list_screen.dart'
 import '../../sessions/call_request_sheet.dart' show showCallRequestSheet;
 import 'community_feed_controller.dart';
 import 'scope_comments_sheet.dart';
-import 'scope_composer.dart';
 import 'scope_post.dart';
 import 'scope_post_card.dart';
 import 'share_post.dart';
@@ -43,19 +42,6 @@ class CommunityPostList extends ConsumerStatefulWidget {
 class _CommunityPostListState extends ConsumerState<CommunityPostList> {
   CommunityFeedController get _list =>
       ref.read(communityFeedProvider(widget.filter).notifier);
-
-  Future<void> _edit(ScopePost p) async {
-    final name = ref.read(authControllerProvider).user?.displayName ?? 'You';
-    final post = await showScopeComposer(
-      context,
-      author: name,
-      initialType: p.type,
-      editing: p,
-    );
-    if (post == null || !mounted) return;
-    _list.upsert(post);
-    showAppSnackBar(context, 'Post updated.');
-  }
 
   Future<void> _delete(ScopePost p) async {
     final ok = await showDialog<bool>(
@@ -188,7 +174,6 @@ class _CommunityPostListState extends ConsumerState<CommunityPostList> {
               onTalk: () => _talk(p, mentors),
               onComments: () => _comments(p),
               onVote: p.poll == null ? null : (optionId) => _vote(p, optionId),
-              onEdit: p.mine ? () => _edit(p) : null,
               onDelete: p.mine ? () => _delete(p) : null,
               onReport: p.mine
                   ? null

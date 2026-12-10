@@ -62,6 +62,12 @@ class CommunityFeedController extends Notifier<CommunityFeedState> {
 
   CommunityApi get _api => ref.read(communityApiProvider);
 
+  /// Stories only live in the Home circles, never as feed cards.
+  List<ScopePost> _noStories(List<ScopePost> posts) => [
+    for (final p in posts)
+      if (p.type != PostType.story) p,
+  ];
+
   @override
   CommunityFeedState build() {
     // A different signed-in account starts from a clean list.
@@ -84,7 +90,7 @@ class CommunityFeedController extends Notifier<CommunityFeedState> {
       final page = await _fetch(null);
       if (gen != _generation) return;
       state = state.copyWith(
-        posts: page.posts,
+        posts: _noStories(page.posts),
         next: page.next,
         clearNext: page.next == null,
         loading: false,
@@ -104,7 +110,7 @@ class CommunityFeedController extends Notifier<CommunityFeedState> {
       final page = await _fetch(cursor);
       if (gen != _generation) return;
       state = state.copyWith(
-        posts: [...state.posts, ...page.posts],
+        posts: [...state.posts, ..._noStories(page.posts)],
         next: page.next,
         clearNext: page.next == null,
         loadingMore: false,

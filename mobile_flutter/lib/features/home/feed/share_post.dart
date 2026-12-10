@@ -28,9 +28,7 @@ Future<String> postShareText(WidgetRef ref, ScopePost p) async {
   } catch (_) {
     // No link is better than a stuck share button.
   }
-  return link == null
-      ? base
-      : '$base\n\nRead it on Uniscope: $link';
+  return link == null ? base : '$base\n\nRead it on Uniscope: $link';
 }
 
 /// Opens the phone's own share sheet with the post and the sharer's link.

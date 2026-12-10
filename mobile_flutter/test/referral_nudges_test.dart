@@ -159,8 +159,13 @@ void main() {
       t,
     ) async {
       await _pump(t, const ReferHomeCard(), _summary());
+      // The amount is set bigger and in orange, so the headline is rich text
+      // on two lines.
       expect(
-        find.text('Earn ₹50 for every PG mentor you invite'),
+        find.text(
+          'Earn ₹50\nfor every PG mentor you invite',
+          findRichText: true,
+        ),
         findsOneWidget,
       );
       expect(find.text('NEW'), findsOneWidget);

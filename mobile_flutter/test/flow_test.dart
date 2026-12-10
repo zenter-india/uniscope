@@ -6,6 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:uniscope_mobile/core/network/auth_api.dart';
 import 'package:uniscope_mobile/core/network/universities_api.dart';
 import 'package:uniscope_mobile/core/network/users_api.dart';
+import 'package:uniscope_mobile/features/home/feed/compose_fab.dart'
+    show CreatePostButton;
+import 'package:uniscope_mobile/features/home/feed/home_header.dart'
+    show UniscopeWordmark;
 import 'package:uniscope_mobile/features/mentors/mentor_list_screen.dart';
 import 'package:uniscope_mobile/main.dart';
 import 'package:uniscope_mobile/state/auth_controller.dart';
@@ -18,17 +22,19 @@ class _FakeAuthApi extends AuthApi {
   Future<String> requestOtp(String phone) async => 'req_test';
   @override
   Future<VerifyOtpResult> verifyOtp(
-          String serviceId, String phone, String code) async =>
-      VerifyOtpResult(
-        accessToken: 'access',
-        refreshToken: 'refresh',
-        user: const AuthUser(
-          id: 'u1',
-          role: UserRole.aspirant,
-          displayName: 'Test User',
-        ),
-        isNewUser: false,
-      );
+    String serviceId,
+    String phone,
+    String code,
+  ) async => VerifyOtpResult(
+    accessToken: 'access',
+    refreshToken: 'refresh',
+    user: const AuthUser(
+      id: 'u1',
+      role: UserRole.aspirant,
+      displayName: 'Test User',
+    ),
+    isNewUser: false,
+  );
   @override
   Future<void> logout() async {}
 }
@@ -41,17 +47,17 @@ class _FakeAuthApi extends AuthApi {
 // complete or the "full journey" test below lands on role-selection
 // instead of Home.
 UserProfile _profile([String name = 'Test User']) => UserProfile(
-      id: 'u1',
-      role: UserRole.aspirant,
-      displayName: name,
-      verificationStatus: 'UNVERIFIED',
-      isActive: true,
-      createdAt: '',
-      state: 'Karnataka',
-      city: 'Bengaluru',
-      qualification: 'Higher Secondary (12th)',
-      stream: 'Medical',
-    );
+  id: 'u1',
+  role: UserRole.aspirant,
+  displayName: name,
+  verificationStatus: 'UNVERIFIED',
+  isActive: true,
+  createdAt: '',
+  state: 'Karnataka',
+  city: 'Bengaluru',
+  qualification: 'Higher Secondary (12th)',
+  stream: 'Medical',
+);
 
 class _FakeUsersApi extends UsersApi {
   _FakeUsersApi() : super(Dio());
@@ -84,23 +90,22 @@ class _FakeUsersApi extends UsersApi {
     bool? yearInfoPrivate,
     String? universityId,
     String? upiId,
-  }) async =>
-      _profile(displayName ?? 'Test User');
+  }) async => _profile(displayName ?? 'Test User');
 }
 
 Widget _app() => ProviderScope(
-      overrides: [
-        authApiProvider.overrideWithValue(_FakeAuthApi()),
-        usersApiProvider.overrideWithValue(_FakeUsersApi()),
-        // The Home screen also fetches universities/mentors — overridden to
-        // resolve instantly with no data rather than hitting the real
-        // backend, which isn't reachable from a test runner.
-        universitiesListProvider.overrideWith((ref) async => const []),
-        mentorsListProvider.overrideWith((ref, filters) async => const []),
-        topCollegesForMentorProvider.overrideWith((ref) async => const []),
-      ],
-      child: const UniscopeApp(),
-    );
+  overrides: [
+    authApiProvider.overrideWithValue(_FakeAuthApi()),
+    usersApiProvider.overrideWithValue(_FakeUsersApi()),
+    // The Home screen also fetches universities/mentors — overridden to
+    // resolve instantly with no data rather than hitting the real
+    // backend, which isn't reachable from a test runner.
+    universitiesListProvider.overrideWith((ref) async => const []),
+    mentorsListProvider.overrideWith((ref, filters) async => const []),
+    topCollegesForMentorProvider.overrideWith((ref) async => const []),
+  ],
+  child: const UniscopeApp(),
+);
 
 Future<void> _bootToWelcome(WidgetTester tester) async {
   // Use a tall phone-sized surface so no CTA sits below the fold.
@@ -126,18 +131,20 @@ Future<void> _skipWelcome(WidgetTester tester) async {
 void main() {
   setUp(() {
     TestWidgetsFlutterBinding.ensureInitialized();
-    const channel =
-        MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
+    const channel = MethodChannel(
+      'plugins.it_nomads.com/flutter_secure_storage',
+    );
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
-      if (call.method == 'read') return null;
-      if (call.method == 'readAll') return <String, String>{};
-      return null;
-    });
+          if (call.method == 'read') return null;
+          if (call.method == 'readAll') return <String, String>{};
+          return null;
+        });
   });
 
-  testWidgets('navigation: Welcome → Login → OTP with form validation',
-      (tester) async {
+  testWidgets('navigation: Welcome → Login → OTP with form validation', (
+    tester,
+  ) async {
     await _bootToWelcome(tester);
     expect(find.text('Uniscope'), findsOneWidget);
 
@@ -153,8 +160,9 @@ void main() {
     expect(find.text('Verify your number'), findsOneWidget);
   });
 
-  testWidgets('full journey: phone → OTP → authenticated → Home tabs',
-      (tester) async {
+  testWidgets('full journey: phone → OTP → authenticated → Home tabs', (
+    tester,
+  ) async {
     await _bootToWelcome(tester);
 
     await _skipWelcome(tester);
@@ -178,15 +186,10 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    // Authenticated main app — greeting is time-of-day dependent, so match
-    // any of the three rather than pinning to whichever one happens to be
-    // correct when this test happens to run.
-    // The compact Home header shows the greeting, then "Hi, <first name>".
-    expect(
-      find.textContaining(RegExp(r'^Good (morning|afternoon|evening)$')),
-      findsOneWidget,
-    );
-    expect(find.text('Hi, Test'), findsOneWidget);
+    // Authenticated main app. The compact Home header shows the pencil, the
+    // Uniscope wordmark and the bell; there is no greeting any more.
+    expect(find.byType(UniscopeWordmark), findsOneWidget);
+    expect(find.byType(CreatePostButton), findsOneWidget);
 
     // Switch to the Discover tab via the bottom bar — this is the
     // aspirant's college-discovery tab (the bottom-nav label is "Discover",

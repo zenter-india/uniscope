@@ -4,7 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/network/community_api.dart' show communityApiProvider;
+import '../../../core/network/community_api.dart'
+    show CommunityException, communityApiProvider;
 import '../../../core/network/mentors_api.dart';
 import '../../../core/network/sessions_api.dart' show kCallSlotMinutes;
 import '../../../core/network/users_api.dart' show myProfileProvider;
@@ -18,7 +19,10 @@ import '../../mentors/mentor_list_screen.dart'
     show kNoMentorFilters, mentorsListProvider;
 import '../../profile/profile_options.dart' show kStreamOptions;
 import 'compose_fab.dart' show composeFromHome;
+import 'rich_text.dart';
 import 'scope_post.dart';
+import 'story_composer.dart' show StoryMomentCard;
+import 'story_moment.dart';
 
 /// The mentors on the aspirant's Home: call-available mentors first (same rule
 /// as the Mentors tab), then by rating. Mentors from the aspirant's own stream
@@ -63,13 +67,14 @@ final homeMentorsProvider = Provider.autoDispose<List<Mentor>>((ref) {
   return _topMentors(mine.isNotEmpty ? mine : all);
 });
 
-/// Story posts from the last week, newest first. They are the same posts as
-/// in the community feed (type "Story"); the row shows each author once.
+/// Story posts from the last 24 hours, newest first, like a status that
+/// disappears after a day. They are the same posts as in the community feed
+/// (type "Story"); the row shows each author once, and only the circle expires.
 final storyPostsProvider = FutureProvider.autoDispose<List<ScopePost>>((
   ref,
 ) async {
   final page = await ref.watch(communityApiProvider).list(type: PostType.story);
-  final cutoff = DateTime.now().subtract(const Duration(days: 7));
+  final cutoff = DateTime.now().subtract(const Duration(hours: 24));
   return page.posts.where((p) => p.createdAt.isAfter(cutoff)).toList();
 });
 
@@ -91,7 +96,17 @@ class _Slide {
     this.ink,
     this.postId,
     this.meta,
+    this.moment,
+    this.font = PostFont.classic,
+    this.level = kDefaultSizeLevel,
   });
+
+  /// The font and text size the author chose.
+  final PostFont font;
+  final int level;
+
+  /// Set for a campus-moment story: prompt, mood, stars and one line.
+  final StoryMoment? moment;
 
   final String? title;
   final String body;
@@ -201,7 +216,12 @@ List<_Story> _buildStories(
         slides: [
           for (final p in list)
             _Slide(
-              body: p.text.replaceAllMapped(RegExp(r'\*(.+?)\*'), (m) => m[1]!),
+              moment: StoryMoment.decode(p.text),
+              body: stripRichMarkers(
+                p.text,
+              ).replaceAllMapped(RegExp(r'\*(.+?)\*'), (m) => m[1]!),
+              font: postFontAt(fontOf(p.theme)),
+              level: p.size,
               colors: p.scopeTheme.colors,
               ink: p.scopeTheme.ink,
               postId: p.id,
@@ -235,6 +255,7 @@ class _MentorStoriesRowState extends ConsumerState<MentorStoriesRow> {
   static final _seen = <String>{};
 
   Future<void> _open(List<_Story> stories, int start) async {
+    var deleted = false;
     await Navigator.of(context, rootNavigator: true).push(
       PageRouteBuilder<void>(
         opaque: true,
@@ -249,12 +270,25 @@ class _MentorStoriesRowState extends ConsumerState<MentorStoriesRow> {
           onSeen: (s) {
             if (s.hasPosts) _seen.add(s.id);
           },
+          // Only the author's own story can be deleted; the server checks too.
+          onDelete: (postId) async {
+            try {
+              await ref.read(communityApiProvider).delete(postId);
+            } on CommunityException {
+              return false;
+            }
+            deleted = true;
+            ref.invalidate(storyPostsProvider);
+            return true;
+          },
         ),
         transitionsBuilder: (_, a, __, child) =>
             FadeTransition(opacity: a, child: child),
       ),
     );
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {});
+    if (deleted) showAppSnackBar(context, 'Story deleted.');
   }
 
   /// Opens the call-request sheet for the mentor whose story was playing.
@@ -605,9 +639,13 @@ class _StoryViewer extends StatefulWidget {
     required this.onSeen,
     required this.canTalk,
     required this.onTalk,
+    required this.onDelete,
   });
   final List<_Story> stories;
   final int start;
+
+  /// Deletes the story post with this id; true when it worked.
+  final Future<bool> Function(String postId) onDelete;
 
   /// Whether the viewer may book a call (aspirants only) and what to do when
   /// they tap "Talk to …" (runs after the viewer closes).
@@ -675,9 +713,66 @@ class _StoryViewerState extends State<_StoryViewer>
     _c.forward(from: 0);
   }
 
+  /// Press and hold pauses the story, like Instagram; a quick tap still goes
+  /// to the next or previous one.
+  final _hold = Stopwatch();
+
+  void _holdStart() {
+    _hold
+      ..reset()
+      ..start();
+    _c.stop();
+  }
+
+  void _holdEnd(TapUpDetails d) {
+    _hold.stop();
+    final held = _hold.elapsed > const Duration(milliseconds: 250);
+    if (held) {
+      _c.forward();
+    } else if (d.localPosition.dx < MediaQuery.of(context).size.width / 3) {
+      _prev();
+    } else {
+      _next();
+    }
+  }
+
+  Future<void> _delete(_Slide slide) async {
+    final postId = slide.postId;
+    if (postId == null) return;
+    _c.stop();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete this story?'),
+        content: const Text('It will be removed for everyone.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (ok != true) {
+      _c.forward();
+      return;
+    }
+    if (await widget.onDelete(postId)) {
+      if (mounted) Navigator.of(context).maybePop();
+    } else if (mounted) {
+      showAppSnackBar(context, 'Could not delete the story. Try again.');
+      _c.forward();
+    }
+  }
+
   void _openTarget(_Slide slide) {
     final router = GoRouter.of(context);
-    final path = slide.postId != null
+    final path = slide.postId != null && slide.moment == null
         ? '/community/post/${slide.postId}'
         : '/mentors/${_s.id}';
     Navigator.of(context).pop();
@@ -687,7 +782,7 @@ class _StoryViewerState extends State<_StoryViewer>
   @override
   Widget build(BuildContext context) {
     final slide = _s.slides[_slide];
-    final isPost = slide.postId != null;
+    final isPost = slide.postId != null && slide.moment == null;
     final ink = slide.ink ?? Colors.white;
     final colors =
         slide.colors ??
@@ -696,10 +791,11 @@ class _StoryViewerState extends State<_StoryViewer>
       backgroundColor: colors.first,
       body: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTapUp: (d) =>
-            d.localPosition.dx < MediaQuery.of(context).size.width / 3
-            ? _prev()
-            : _next(),
+        onTapDown: (_) => _holdStart(),
+        onTapUp: _holdEnd,
+        onTapCancel: () {
+          if (!_c.isCompleted) _c.forward();
+        },
         onVerticalDragEnd: (d) {
           if ((d.primaryVelocity ?? 0) > 300) Navigator.of(context).maybePop();
         },
@@ -809,6 +905,12 @@ class _StoryViewerState extends State<_StoryViewer>
                           ],
                         ),
                       ),
+                      if (_s.mine && slide.postId != null)
+                        IconButton(
+                          tooltip: 'Delete story',
+                          onPressed: () => _delete(slide),
+                          icon: Icon(Icons.delete_outline_rounded, color: ink),
+                        ),
                       IconButton(
                         tooltip: 'Close',
                         onPressed: () => Navigator.of(context).maybePop(),
@@ -819,37 +921,50 @@ class _StoryViewerState extends State<_StoryViewer>
                   const Spacer(),
                   AnimatedSwitcher(
                     duration: const Duration(milliseconds: 250),
-                    child: Column(
-                      key: ValueKey('$_story-$_slide'),
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (slide.title != null) ...[
-                          Text(
-                            slide.title!,
-                            style: TextStyle(
-                              color: ink,
-                              fontSize: 32,
-                              height: 1.1,
-                              fontWeight: FontWeight.w800,
+                    child: slide.moment != null
+                        ? SizedBox(
+                            key: ValueKey('$_story-$_slide'),
+                            width: double.infinity,
+                            child: StoryMomentCard(
+                              moment: slide.moment!,
+                              colors: colors,
+                              ink: ink,
+                              big: true,
+                              font: slide.font,
+                              level: slide.level,
                             ),
+                          )
+                        : Column(
+                            key: ValueKey('$_story-$_slide'),
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (slide.title != null) ...[
+                                Text(
+                                  slide.title!,
+                                  style: TextStyle(
+                                    color: ink,
+                                    fontSize: 32,
+                                    height: 1.1,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                const SizedBox(height: 14),
+                              ],
+                              Text(
+                                slide.body,
+                                maxLines: 12,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: ink,
+                                  fontSize: isPost ? 26 : 17,
+                                  height: isPost ? 1.3 : 1.4,
+                                  fontWeight: isPost
+                                      ? FontWeight.w700
+                                      : FontWeight.w400,
+                                ),
+                              ),
+                            ],
                           ),
-                          const SizedBox(height: 14),
-                        ],
-                        Text(
-                          slide.body,
-                          maxLines: 12,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: ink,
-                            fontSize: isPost ? 26 : 17,
-                            height: isPost ? 1.3 : 1.4,
-                            fontWeight: isPost
-                                ? FontWeight.w700
-                                : FontWeight.w400,
-                          ),
-                        ),
-                      ],
-                    ),
                   ),
                   const SizedBox(height: 22),
                   Wrap(
@@ -894,7 +1009,7 @@ class _StoryViewerState extends State<_StoryViewer>
                             ),
                           ),
                         ),
-                      if (isPost || _s.isMentor)
+                      if ((isPost || _s.isMentor) && !_s.mine)
                         Material(
                           color: ink,
                           borderRadius: BorderRadius.circular(99),

@@ -35,7 +35,7 @@ export function ReportCard({ report }: { report: CommunityReportData }) {
         {report.target && report.target.status !== 'VISIBLE' && (
           <Badge tone="warning">
             {report.target.autoHidden
-              ? 'Auto-hidden after 3 reports'
+              ? 'Auto-hidden after 10 reports'
               : `Content ${report.target.status.toLowerCase()}`}
           </Badge>
         )}

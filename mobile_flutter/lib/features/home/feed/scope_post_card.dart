@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -7,6 +8,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../widgets/app_widgets.dart';
 import 'reaction_badge.dart';
 import 'reactions_sheet.dart';
+import 'rich_text.dart';
 import 'scope_post.dart';
 
 /// The Uniscope signature: a magnifying "scope" lens, echoing the logo. It is
@@ -145,10 +147,188 @@ class ScopeCanvas extends StatelessWidget {
   /// Shown at the right of the footer (the composer puts the counter here).
   final Widget? trailing;
 
+  Widget _typeChip(Color ink) {
+    // Ask and poll wear a solid pill in the type's colour; the rest a tile.
+    if (type == PostType.ask || type == PostType.poll) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+        decoration: BoxDecoration(
+          color: type.accent,
+          borderRadius: BorderRadius.circular(99),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(type.icon, size: 15, color: Colors.white),
+            const SizedBox(width: 6),
+            Text(
+              type == PostType.ask ? 'QUESTION' : 'POLL',
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 1.2,
+                color: Colors.white,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    if (type == PostType.insight) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(type.icon, size: 30, color: type.accent),
+          const SizedBox(width: 8),
+          Text(
+            'INSIGHT',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 1.3,
+              color: ink.withValues(alpha: 0.8),
+            ),
+          ),
+        ],
+      );
+    }
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 26,
+          height: 26,
+          decoration: BoxDecoration(
+            color: type.accent,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.85),
+              width: 1.2,
+            ),
+          ),
+          child: Icon(type.icon, size: 15, color: Colors.white),
+        ),
+        const SizedBox(width: 8),
+        Text(
+          type.label.toUpperCase(),
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 1.3,
+            color: ink,
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Height of everything on the card but the text: padding, the label, the
+  /// gaps and the footer.
+  static const _chromeHeight = 112.0;
+
+  Widget _footer(Color ink) => Row(
+    children: [
+      MiniLens(color: ink.withValues(alpha: 0.75)),
+      const SizedBox(width: 6),
+      Text(
+        'uniscope',
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w800,
+          letterSpacing: 0.4,
+          color: ink.withValues(alpha: 0.75),
+        ),
+      ),
+      Expanded(
+        child: Text(
+          '  ·  $author',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: ink.withValues(alpha: 0.6),
+          ),
+        ),
+      ),
+      ?trailing,
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
     final ink = theme.ink;
-    final compact = type == PostType.tip;
+    final isTip = type == PostType.tip;
+
+    // A tip is a short sticker: a round bolt beside the words, a dashed edge.
+    final Widget content = isTip
+        ? Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 18, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: type.accent,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(type.icon, size: 22, color: Colors.white),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'QUICK TIP',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1.2,
+                              color: ink.withValues(alpha: 0.75),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          body,
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                _footer(ink),
+              ],
+            ),
+          )
+        : Padding(
+            padding: const EdgeInsets.fromLTRB(22, 18, 22, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Align(alignment: Alignment.centerLeft, child: _typeChip(ink)),
+                const SizedBox(height: 16),
+                // A short text sits in the middle of the card, not stuck in a
+                // corner; a long one fills it and the card grows.
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minHeight: math.max(
+                      0,
+                      (minHeight ?? type.canvasMinHeight) - _chromeHeight,
+                    ),
+                  ),
+                  child: Align(alignment: Alignment.centerLeft, child: body),
+                ),
+                const SizedBox(height: 20),
+                _footer(ink),
+              ],
+            ),
+          );
+
     return ClipRRect(
       borderRadius: type.canvasRadius,
       child: DecoratedBox(
@@ -161,82 +341,25 @@ class ScopeCanvas extends StatelessWidget {
         ),
         child: CustomPaint(
           painter: LensPainter(ink.withValues(alpha: theme.dark ? 0.12 : 0.08)),
+          foregroundPainter: isTip
+              ? _DashedEdgePainter(
+                  type.accent.withValues(alpha: 0.8),
+                  type.canvasRadius,
+                )
+              : null,
           child: ConstrainedBox(
             constraints: BoxConstraints(
               minHeight: minHeight ?? type.canvasMinHeight,
             ),
-            child: Padding(
-              padding: compact
-                  ? const EdgeInsets.fromLTRB(20, 14, 20, 12)
-                  : const EdgeInsets.fromLTRB(22, 18, 22, 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        // The type's own coloured tile, then its name.
-                        Container(
-                          width: 26,
-                          height: 26,
-                          decoration: BoxDecoration(
-                            color: type.accent,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.85),
-                              width: 1.2,
-                            ),
-                          ),
-                          child: Icon(type.icon, size: 15, color: Colors.white),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          type.label.toUpperCase(),
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 1.3,
-                            color: ink,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  SizedBox(height: compact ? 10 : 16),
-                  body,
-                  SizedBox(height: compact ? 12 : 20),
-                  Row(
-                    children: [
-                      MiniLens(color: ink.withValues(alpha: 0.75)),
-                      const SizedBox(width: 6),
-                      Text(
-                        'uniscope',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.4,
-                          color: ink.withValues(alpha: 0.75),
-                        ),
-                      ),
-                      Expanded(
-                        child: Text(
-                          '  ·  $author',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: ink.withValues(alpha: 0.6),
-                          ),
-                        ),
-                      ),
-                      ?trailing,
-                    ],
-                  ),
-                ],
-              ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // An insight has a thick bar of its colour along the top.
+                if (type == PostType.insight)
+                  Container(height: 6, color: type.accent),
+                content,
+              ],
             ),
           ),
         ),
@@ -245,19 +368,60 @@ class ScopeCanvas extends StatelessWidget {
   }
 }
 
+/// A dashed outline following the card's own rounded shape.
+class _DashedEdgePainter extends CustomPainter {
+  const _DashedEdgePainter(this.color, this.radius);
+  final Color color;
+  final BorderRadius radius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rrect = radius.toRRect(Offset.zero & size).deflate(1.5);
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2;
+    final path = Path()..addRRect(rrect);
+    for (final m in path.computeMetrics()) {
+      for (var d = 0.0; d < m.length; d += 12) {
+        canvas.drawPath(m.extractPath(d, math.min(d + 7, m.length)), paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DashedEdgePainter old) =>
+      old.color != color || old.radius != radius;
+}
+
 TextStyle scopeTextStyle(
   ScopeTheme theme,
-  PostSize size,
+  int size,
   bool bold, {
   PostType? type,
-}) => TextStyle(
-  fontSize: size.fontSize,
-  height: 1.3,
-  fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
-  // A story reads like a personal note.
-  fontStyle: type == PostType.story ? FontStyle.italic : FontStyle.normal,
-  color: theme.ink,
-);
+  PostFont font = PostFont.classic,
+}) {
+  // Classic is the app's own look, which still varies by kind of post; the
+  // other fonts are the author's choice and look the same everywhere.
+  final classic = font == PostFont.classic;
+  return TextStyle(
+    fontSize: sizePx(size),
+    height: 1.3,
+    fontWeight: font.weight ?? (bold ? FontWeight.w800 : FontWeight.w600),
+    // A story reads like a personal note.
+    fontStyle: classic && (type == PostType.story || type == PostType.insight)
+        ? FontStyle.italic
+        : FontStyle.normal,
+    // An insight reads like a pulled quote, so it is set in a serif.
+    fontFamily: classic
+        ? (type == PostType.insight ? 'Georgia' : null)
+        : font.family,
+    fontFamilyFallback: classic && type == PostType.insight
+        ? const ['Times New Roman', 'serif']
+        : null,
+    color: theme.ink,
+  );
+}
 
 /// A post as the feed shows it: who wrote it, the styled card, then reactions,
 /// comments, save and share.
@@ -270,7 +434,6 @@ class ScopePostCard extends StatelessWidget {
     required this.onShare,
     required this.onComments,
     this.onVote,
-    this.onEdit,
     this.onDelete,
     this.onReport,
     this.onOpenAuthor,
@@ -294,7 +457,6 @@ class ScopePostCard extends StatelessWidget {
 
   /// Called with the option id when the viewer taps a poll option.
   final void Function(String optionId)? onVote;
-  final VoidCallback? onEdit;
   final VoidCallback? onDelete;
   final VoidCallback? onReport;
 
@@ -415,7 +577,6 @@ class ScopePostCard extends StatelessWidget {
                   color: AppColors.textSecondary,
                 ),
                 onSelected: (v) => switch (v) {
-                  'edit' => onEdit?.call(),
                   'delete' => onDelete?.call(),
                   'profile' => onOpenAuthor?.call(),
                   'chat' => onChatAuthor?.call(),
@@ -423,7 +584,6 @@ class ScopePostCard extends StatelessWidget {
                 },
                 itemBuilder: (_) => post.mine
                     ? const [
-                        PopupMenuItem(value: 'edit', child: Text('Edit post')),
                         PopupMenuItem(
                           value: 'delete',
                           child: Text('Delete post'),
@@ -465,6 +625,7 @@ class ScopePostCard extends StatelessWidget {
                         post.size,
                         post.bold,
                         type: post.type,
+                        font: postFontAt(fontOf(post.theme)),
                       ),
                       theme,
                     ),
@@ -875,6 +1036,28 @@ class _ReactionChipState extends State<_ReactionChip>
     widget.onReact(chosen == mine ? null : chosen);
   }
 
+  /// A plain tap likes with Spark at once and also opens the list, so someone
+  /// who wants a different reaction can switch without a long press. Tapping a
+  /// reaction you already gave takes it back.
+  Future<void> _tap(BuildContext context) async {
+    if (widget.post.myReaction != null) {
+      widget.onReact(null);
+      return;
+    }
+    final box = context.findRenderObject() as RenderBox?;
+    widget.onReact(Reaction.helpful);
+    if (box == null) return;
+    final chosen = await showReactionPicker(
+      context,
+      box.localToGlobal(Offset.zero) & box.size,
+      current: Reaction.helpful,
+      autoClose: const Duration(milliseconds: 2500),
+    );
+    // Dismissing, or choosing Spark again, keeps the like that was just given.
+    if (chosen == null || chosen == Reaction.helpful) return;
+    widget.onReact(chosen);
+  }
+
   @override
   Widget build(BuildContext context) {
     final post = widget.post;
@@ -887,11 +1070,11 @@ class _ReactionChipState extends State<_ReactionChip>
           builder: (ctx) => Semantics(
             button: true,
             label: mine == null
-                ? 'React'
-                : 'Your reaction: ${mine.label}. Tap to change',
+                ? 'Like with Spark, or pick another reaction'
+                : 'Your reaction: ${mine.label}. Tap to take it back, hold to change',
             child: InkWell(
               borderRadius: BorderRadius.circular(99),
-              onTap: () => _pick(ctx),
+              onTap: () => _tap(ctx),
               onLongPress: () => _pick(ctx),
               onSecondaryTap: () => _pick(ctx),
               child: SizedBox(
@@ -1084,16 +1267,18 @@ Future<Reaction?> showReactionPicker(
   BuildContext context,
   Rect anchor, {
   Reaction? current,
+  Duration? autoClose,
 }) {
   return showGeneralDialog<Reaction>(
     context: context,
     useRootNavigator: true,
     barrierDismissible: true,
     barrierLabel: 'Close reactions',
-    barrierColor: const Color(0x1A000000),
+    // No dimming: the post stays fully visible behind the small bar.
+    barrierColor: Colors.transparent,
     transitionDuration: const Duration(milliseconds: 160),
     pageBuilder: (_, __, ___) =>
-        _ReactionPicker(anchor: anchor, current: current),
+        _ReactionPicker(anchor: anchor, current: current, autoClose: autoClose),
     transitionBuilder: (_, anim, __, child) =>
         FadeTransition(opacity: anim, child: child),
   );
@@ -1103,9 +1288,13 @@ Future<Reaction?> showReactionPicker(
 /// hovering, or sliding a finger across them enlarges the one under the
 /// pointer and shows its name above it; letting go (or clicking) chooses it.
 class _ReactionPicker extends StatefulWidget {
-  const _ReactionPicker({required this.anchor, this.current});
+  const _ReactionPicker({required this.anchor, this.current, this.autoClose});
   final Rect anchor;
   final Reaction? current;
+
+  /// Closes the bar by itself after this long (used after a plain tap, so it
+  /// never lingers over the post).
+  final Duration? autoClose;
 
   @override
   State<_ReactionPicker> createState() => _ReactionPickerState();
@@ -1120,9 +1309,22 @@ class _ReactionPickerState extends State<_ReactionPicker>
 
   /// Index of the reaction under the pointer, if any.
   int? _hot;
+  Timer? _autoClose;
+
+  @override
+  void initState() {
+    super.initState();
+    final d = widget.autoClose;
+    if (d != null) {
+      _autoClose = Timer(d, () {
+        if (mounted && _hot == null) Navigator.of(context).maybePop();
+      });
+    }
+  }
 
   @override
   void dispose() {
+    _autoClose?.cancel();
     _pop.dispose();
     super.dispose();
   }
@@ -1142,17 +1344,16 @@ class _ReactionPickerState extends State<_ReactionPicker>
   @override
   Widget build(BuildContext context) {
     final screen = MediaQuery.of(context).size;
-    // Eight items must fit a narrow phone: size them to the screen width
-    // (never above 52 px each).
-    final itemW = ((screen.width - 48) / kPickerReactions.length)
-        .clamp(34.0, 52.0)
+    // A small bar: eight items fit a narrow phone (never above 38 px each).
+    final itemW = ((screen.width - 40) / kPickerReactions.length)
+        .clamp(30.0, 38.0)
         .toDouble();
     final ring = itemW - 4;
-    const pad = 10.0;
-    const labelH = 38.0;
+    const pad = 6.0;
+    const labelH = 28.0;
     final rowW = kPickerReactions.length * itemW;
     final pillW = rowW + pad * 2;
-    final pillH = ring + pad * 2 + 8;
+    final pillH = ring + 12;
     final left = widget.anchor.left.clamp(
       8.0,
       (screen.width - pillW - 8).clamp(8.0, screen.width),
@@ -1184,8 +1385,8 @@ class _ReactionPickerState extends State<_ReactionPicker>
                 translation: const Offset(-0.5, 0),
                 child: Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
+                    horizontal: 10,
+                    vertical: 4,
                   ),
                   decoration: BoxDecoration(
                     color: const Color(0xFF1F2A37),
@@ -1195,7 +1396,7 @@ class _ReactionPickerState extends State<_ReactionPicker>
                     hotR.label,
                     style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 12.5,
+                      fontSize: 11.5,
                       fontWeight: FontWeight.w700,
                       // The label sits outside the white bar's Material, so it
                       // would otherwise get the debug double underline.
@@ -1210,12 +1411,12 @@ class _ReactionPickerState extends State<_ReactionPicker>
     );
 
     final pill = Material(
-      elevation: 12,
-      shadowColor: const Color(0x40102A43),
+      elevation: 5,
+      shadowColor: const Color(0x33102A43),
       color: Colors.white,
       borderRadius: BorderRadius.circular(40),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(pad, pad + 4, pad, pad + 4),
+        padding: const EdgeInsets.fromLTRB(pad, 6, pad, 6),
         child: MouseRegion(
           onExit: (_) => _setHot(null),
           child: Listener(
@@ -1264,12 +1465,12 @@ class _ReactionPickerState extends State<_ReactionPicker>
                             duration: const Duration(milliseconds: 140),
                             curve: Curves.easeOut,
                             offset: _hot == i
-                                ? const Offset(0, -0.28)
+                                ? const Offset(0, -0.2)
                                 : Offset.zero,
                             child: AnimatedScale(
                               duration: const Duration(milliseconds: 140),
                               curve: Curves.easeOutBack,
-                              scale: _hot == i ? 1.45 : 1,
+                              scale: _hot == i ? 1.3 : 1,
                               child: Center(
                                 child: Container(
                                   width: ring,

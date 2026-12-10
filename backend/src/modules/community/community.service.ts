@@ -42,7 +42,7 @@ import { questionForDay } from './daily-questions.js';
 
 /** A post or comment reported by this many different people is hidden at
  * once, until an admin looks at it. */
-export const AUTO_HIDE_REPORTERS = 3;
+export const AUTO_HIDE_REPORTERS = 10;
 
 /** hiddenBy value for content hidden by the report threshold, not an admin. */
 export const SYSTEM_HIDER = 'system';
@@ -59,6 +59,8 @@ const FEED_WINDOW = 300;
 /** How far back Home highlights look for answers and unanswered questions. */
 const HIGHLIGHT_DAYS = 30;
 const ADMIN_LIMIT = 50;
+/** A story shows in the Home circles for this many hours, then it is gone. */
+const STORY_HOURS = 24;
 
 /** Per-user limits, counted over the last hour, so nobody can flood the feed. */
 const POSTS_PER_HOUR = 10;
@@ -150,12 +152,21 @@ const emptyCounts = (): Record<CommunityReaction, number> => ({
   HONEST: 0,
 });
 
-/** Characters the reader sees (the *highlight* stars are formatting). */
-const visibleLength = (text: string) => text.replace(/\*/g, '').trim().length;
+/** The invisible characters that mark a run of words with its own size. */
+const SIZE_MARKS = /[-]/g;
+
+/** Text without the size characters (they split words, so strip them before
+ * any word check). */
+const withoutSizeMarks = (text: string) => text.replace(SIZE_MARKS, '');
+
+/** Characters the reader sees (the *highlight* stars and size characters are
+ * formatting). */
+const visibleLength = (text: string) =>
+  withoutSizeMarks(text).replace(/\*/g, '').trim().length;
 
 /** The start of a post or comment, for a notification line. */
 const snippet = (text: string, max = 60) => {
-  const plain = text.replace(/\*/g, '').replace(/\s+/g, ' ').trim();
+  const plain = withoutSizeMarks(text).replace(/\*/g, '').replace(/\s+/g, ' ').trim();
   return plain.length > max ? `${plain.slice(0, max - 1).trimEnd()}…` : plain;
 };
 
@@ -322,7 +333,7 @@ export class CommunityService {
     if (visible > MAX_POST_CHARS) {
       throw new BadRequestException(`Keep it under ${MAX_POST_CHARS} characters.`);
     }
-    await this.rejectAbuse(trimmed);
+    await this.rejectAbuse(withoutSizeMarks(trimmed));
     return trimmed;
   }
 
@@ -614,7 +625,11 @@ export class CommunityService {
     }
     const where: Prisma.CommunityPostWhereInput = {
       status: CommunityContentStatus.VISIBLE,
-      ...(q.type && { type: q.type }),
+      // Stories are not feed posts: they only show in the Home circles, and
+      // only for 24 hours. Everything else lists every other kind of post.
+      ...(q.type === CommunityPostType.STORY
+        ? { type: q.type, createdAt: { gte: new Date(Date.now() - STORY_HOURS * 3_600_000) } }
+        : { type: q.type ?? { not: CommunityPostType.STORY } }),
       ...(q.mine && { authorId: viewerId }),
       ...(!q.mine && blocked.length > 0 && { authorId: { notIn: blocked } }),
       ...(q.saved && { saves: { some: { userId: viewerId } } }),
@@ -655,6 +670,7 @@ export class CommunityService {
       this.prisma.communityPost.findMany({
         where: {
           status: CommunityContentStatus.VISIBLE,
+          type: { not: CommunityPostType.STORY },
           ...(blocked.length > 0 && { authorId: { notIn: blocked } }),
         },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],

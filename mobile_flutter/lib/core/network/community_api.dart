@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/home/feed/blocked_words.dart';
+import '../../features/home/feed/rich_text.dart';
 import '../../features/home/feed/scope_post.dart';
 import 'dio_client.dart';
 import 'reports_api.dart' show ReportReason, ReportReasonValue;
@@ -103,7 +104,7 @@ class CommunityApi {
     required String text,
     required int theme,
     required TextAlign align,
-    required PostSize size,
+    required int size,
     required bool bold,
     List<String>? options,
     int? pollDays,
@@ -113,7 +114,7 @@ class CommunityApi {
         'text': text,
         'theme': theme,
         'align': align == TextAlign.center ? 'center' : 'left',
-        'size': size.label,
+        'size': sizeLevelToWire(size),
         'bold': bold,
         'options': ?options,
         'pollDays': ?pollDays,
@@ -125,7 +126,7 @@ class CommunityApi {
     required String text,
     required int theme,
     required TextAlign align,
-    required PostSize size,
+    required int size,
     required bool bold,
     List<String>? options,
     int? pollDays,
@@ -154,7 +155,7 @@ class CommunityApi {
     required String text,
     required int theme,
     required TextAlign align,
-    required PostSize size,
+    required int size,
     required bool bold,
     List<String>? options,
   }) =>

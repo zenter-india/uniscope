@@ -92,7 +92,7 @@ class MainShell extends ConsumerWidget {
                 ),
                 child: Row(
                   children: [
-                    for (var i = 0; i < tabs.length; i++)
+                    for (var i = 0; i < tabs.length; i++) ...[
                       Expanded(
                         child: _TabButton(
                           item: tabs[i],
@@ -104,6 +104,7 @@ class MainShell extends ConsumerWidget {
                           showDot: tabs[i].label == 'Profile' && referIsNew,
                         ),
                       ),
+                    ],
                   ],
                 ),
               ),

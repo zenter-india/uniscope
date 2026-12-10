@@ -3,12 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/network/community_api.dart'
     show communityBannedProvider, homeHighlightsProvider;
-import '../../core/network/users_api.dart';
 import '../mentors/mentor_list_screen.dart'
     show kNoMentorFilters, mentorsListProvider;
 import '../../core/theme/app_theme.dart';
-import '../../state/auth_controller.dart';
-import '../referrals/refer_home_card.dart';
 import 'feed/community_feed_controller.dart';
 
 import 'feed/home_feed.dart';
@@ -26,19 +23,8 @@ class HomeScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
-  String get _greeting {
-    final hour = DateTime.now().hour;
-    if (hour < 12) return 'Good morning';
-    if (hour < 17) return 'Good afternoon';
-    return 'Good evening';
-  }
-
   @override
   Widget build(BuildContext context) {
-    final displayName = ref.watch(authControllerProvider).user?.displayName;
-    final firstName = displayName?.split(' ').first;
-    final myProfile = ref.watch(myProfileProvider).asData?.value;
-
     return Scaffold(
       backgroundColor: const Color(0xFFF4F8F7),
       body: RefreshIndicator(
@@ -57,12 +43,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              HomeTopBar(
-                greeting: _greeting,
-                firstName: firstName,
-                displayName: displayName,
-                avatarUrl: myProfile?.avatarUrl,
-              ),
+              const HomeTopBar(),
               Padding(
                 padding: const EdgeInsets.fromLTRB(
                   AppSpacing.md,
@@ -72,11 +53,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const HomeFeed(showMentors: true),
-                    const SizedBox(height: AppSpacing.lg),
-                    const ReferHomeCard(),
-                  ],
+                  children: [const HomeFeed(showMentors: true)],
                 ),
               ),
             ],

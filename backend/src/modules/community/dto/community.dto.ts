@@ -23,12 +23,25 @@ import {
 export const POST_TYPES = Object.values(CommunityPostType);
 export const REACTIONS = Object.values(CommunityReaction);
 
-/** Highest theme index the app offers (themes 0..6). */
-export const MAX_THEME = 6;
+/**
+ * Highest saved theme number. The app packs the card theme (0..9), the
+ * author's text colour (0..7) and the card font (0..4) into one number:
+ * theme + 10 x colour + 80 x font, so 80 x 5 - 1. Older posts saved themes 0..6
+ * with no colour or font, which read the same.
+ */
+export const MAX_THEME = 399;
+
+/**
+ * Text sizes a post can save: the old S / M / L, or a level 0..9 from the size
+ * bar. Words with their own size are wrapped in invisible private-use
+ * characters inside the text (U+E000..U+E00A); they are formatting, so they
+ * count toward neither the visible length nor the word check.
+ */
+export const POST_SIZES = ['S', 'M', 'L', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
 
 /** Visible characters in a post (the *highlight* stars don't count). */
 export const MAX_POST_CHARS = 280;
-export const MAX_COMMENT_CHARS = 500;
+export const MAX_COMMENT_CHARS = 150;
 
 /** Polls: 2 to 4 options of up to 40 characters, open for 1, 3 or 7 days. */
 export const POLL_MIN_OPTIONS = 2;
@@ -57,7 +70,7 @@ export class CreateCommunityPostDto {
   align?: string;
 
   @IsOptional()
-  @IsIn(['S', 'M', 'L'])
+  @IsIn(POST_SIZES)
   size?: string;
 
   @IsOptional()
@@ -101,7 +114,7 @@ export class UpdateCommunityPostDto {
   align?: string;
 
   @IsOptional()
-  @IsIn(['S', 'M', 'L'])
+  @IsIn(POST_SIZES)
   size?: string;
 
   @IsOptional()

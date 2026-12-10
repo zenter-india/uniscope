@@ -55,7 +55,6 @@ dependencies:
   share_plus: ^13.3.1
   gal: ^3.0.1
   app_links: ^7.2.2
-  share_plus: ^13.3.1
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -106,6 +105,22 @@ flutter:
           weight: 700
         - asset: assets/fonts/Manrope-ExtraBold.ttf
           weight: 800
+    # The five card fonts for posts and stories (Google Fonts, SIL OFL; see
+    # assets/fonts/post/OFL-licenses.txt).
+    - family: PostModern
+      fonts:
+        - asset: assets/fonts/post/Lato-Light.ttf
+          weight: 300
+    - family: PostNeon
+      fonts:
+        - asset: assets/fonts/post/Pacifico-Regular.ttf
+    - family: PostTypewriter
+      fonts:
+        - asset: assets/fonts/post/CourierPrime-Bold.ttf
+          weight: 700
+    - family: PostStrong
+      fonts:
+        - asset: assets/fonts/post/Anton-Regular.ttf
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

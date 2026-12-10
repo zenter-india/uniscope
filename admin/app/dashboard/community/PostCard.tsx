@@ -62,7 +62,7 @@ export function PostCard({ post }: { post: CommunityPostData }) {
       <div className="flex flex-wrap items-center gap-2">
         <Badge tone="info">{post.type.charAt(0) + post.type.slice(1).toLowerCase()}</Badge>
         <Badge tone={STATUS_TONE[status]}>{status.toLowerCase()}</Badge>
-        {post.autoHidden && status === 'HIDDEN' && <Badge tone="warning">auto-hidden after 3 reports</Badge>}
+        {post.autoHidden && status === 'HIDDEN' && <Badge tone="warning">auto-hidden after 10 reports</Badge>}
         {post.openReports > 0 && (
           <Badge tone="danger">
             {post.openReports} open report{post.openReports > 1 ? 's' : ''}

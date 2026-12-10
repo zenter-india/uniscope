@@ -1,4 +1,8 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+
+import 'rich_text.dart';
 
 /// "Scope posts" (UNI-41): short, text-only posts on the Home feed, shown as
 /// styled cards. Written by aspirants and mentors, stored by the backend
@@ -237,27 +241,6 @@ class ReactionPerson {
   final bool mine;
 }
 
-enum PostSize { small, medium, large }
-
-extension PostSizeX on PostSize {
-  double get fontSize => switch (this) {
-    PostSize.small => 18,
-    PostSize.medium => 23,
-    PostSize.large => 30,
-  };
-
-  String get label => switch (this) {
-    PostSize.small => 'S',
-    PostSize.medium => 'M',
-    PostSize.large => 'L',
-  };
-}
-
-PostSize postSizeFromWire(String? s) => PostSize.values.firstWhere(
-  (z) => z.label == s,
-  orElse: () => PostSize.medium,
-);
-
 /// A card theme: the background colours of the post plus its text colours.
 class ScopeTheme {
   const ScopeTheme(
@@ -275,14 +258,21 @@ class ScopeTheme {
   /// Text colour.
   final Color ink;
 
+  /// The same theme with the author's own text colour.
+  ScopeTheme withInk(Color c) =>
+      ScopeTheme(name, colors, c, mark, markInk, dark: dark);
+
   /// Highlighter colour and the text colour used on top of it.
   final Color mark;
   final Color markInk;
   final bool dark;
 }
 
-/// The first theme is the Uniscope signature one (brand teal) and the default.
-/// The backend accepts theme indexes 0..6, so keep this list at 7 entries.
+/// The card colours come from the Uniscope logo: its teal and navy, the warm
+/// orange of the mark, plus plain black and white. The first one is the
+/// Uniscope signature (brand teal) and the default. The saved number holds the
+/// theme and the text colour together (see [packTheme]), and the backend
+/// accepts up to [kThemePackBase] themes, so do not grow this past 10.
 const kScopeThemes = <ScopeTheme>[
   ScopeTheme(
     'Scope',
@@ -302,40 +292,91 @@ const kScopeThemes = <ScopeTheme>[
   ),
   ScopeTheme(
     'Sunrise',
-    [Color(0xFFFFE9D6), Color(0xFFFFC9A3)],
-    Color(0xFF3B1F10),
-    Color(0xFFFFF3A8),
-    Color(0xFF3B1F10),
+    [Color(0xFFFBD7B5), Color(0xFFF4A261)],
+    Color(0xFF001A46),
+    Color(0xFFE6F3F1),
+    Color(0xFF001A46),
   ),
   ScopeTheme(
     'Mint',
-    [Color(0xFFE2F5EC), Color(0xFFB5E4CF)],
-    Color(0xFF0F3D2B),
+    [Color(0xFFE6F3F1), Color(0xFFB5DAD6)],
+    Color(0xFF0F3D38),
     Color(0xFFFFE08A),
-    Color(0xFF0F3D2B),
+    Color(0xFF0F3D38),
   ),
   ScopeTheme(
-    'Lilac',
-    [Color(0xFFEEE8FF), Color(0xFFCDBEFF)],
-    Color(0xFF2A1F5E),
-    Color(0xFFFFD1E1),
-    Color(0xFF2A1F5E),
+    'Lagoon',
+    [Color(0xFF1F5A54), Color(0xFF0F3D38)],
+    Colors.white,
+    Color(0xFFF4A261),
+    Color(0xFF001A46),
+    dark: true,
   ),
   ScopeTheme(
     'Paper',
-    [Color(0xFFFFFBF0), Color(0xFFF3EAD2)],
-    Color(0xFF3A3322),
-    Color(0xFFB5E4CF),
-    Color(0xFF0F3D2B),
+    [Color(0xFFF6F8F9), Color(0xFFE8ECEF)],
+    Color(0xFF001A46),
+    Color(0xFFB5DAD6),
+    Color(0xFF0F3D38),
   ),
   ScopeTheme(
-    'Rose',
-    [Color(0xFFFFE3EE), Color(0xFFFFBFD6)],
-    Color(0xFF5A1634),
-    Color(0xFFFFF0A8),
-    Color(0xFF5A1634),
+    'Ocean',
+    [Color(0xFF2E6B78), Color(0xFF001A46)],
+    Colors.white,
+    Color(0xFF6FD3C4),
+    Color(0xFF001A46),
+    dark: true,
+  ),
+  ScopeTheme(
+    'Black',
+    [Color(0xFF0B0B0F), Color(0xFF1C1C22)],
+    Colors.white,
+    Color(0xFFF4A261),
+    Color(0xFF0B0B0F),
+    dark: true,
+  ),
+  ScopeTheme(
+    'White',
+    [Color(0xFFFFFFFF), Color(0xFFF1F4F5)],
+    Color(0xFF0B0B0F),
+    Color(0xFFE6F3F1),
+    Color(0xFF0B0B0F),
   ),
 ];
+
+/// A text colour the author can pick; [color] null means "the theme's own".
+class InkChoice {
+  const InkChoice(this.name, this.color);
+  final String name;
+  final Color? color;
+}
+
+const kInkChoices = <InkChoice>[
+  InkChoice('Auto', null),
+  InkChoice('White', Color(0xFFFFFFFF)),
+  InkChoice('Black', Color(0xFF1A1A1A)),
+  InkChoice('Teal', Color(0xFF0F6E56)),
+  InkChoice('Navy', Color(0xFF001A46)),
+  InkChoice('Coral', Color(0xFFC2573B)),
+  InkChoice('Gold', Color(0xFFB7791F)),
+  InkChoice('Pink', Color(0xFFC2185B)),
+];
+
+/// The text colour rides inside the saved theme number, so no new field is
+/// needed: theme + (number of themes x colour index). An older app still reads
+/// the theme part and ignores the colour.
+/// Room for this many card themes in the saved number (the backend limit).
+const kThemePackBase = 10;
+
+/// The card font rides in the same number, above the colour: theme + 10 x colour
+/// + 80 x font (an older app reads the theme and colour parts and ignores it).
+const kFontPackBase = kThemePackBase * 8;
+int packTheme(int theme, int ink, [int font = 0]) =>
+    theme + kThemePackBase * ink + kFontPackBase * font;
+int themeOf(int packed) => packed % kThemePackBase;
+int inkOf(int packed) => (packed % kFontPackBase) ~/ kThemePackBase;
+int fontOf(int packed) =>
+    (packed ~/ kFontPackBase).clamp(0, PostFont.values.length - 1);
 
 extension PostTypeTheme on PostType {
   /// The theme a post of this kind starts with (an index into [kScopeThemes]).
@@ -344,7 +385,7 @@ extension PostTypeTheme on PostType {
     PostType.ask => 0, // Scope
     PostType.insight => 5, // Paper
     PostType.tip => 2, // Sunrise
-    PostType.story => 4, // Lilac
+    PostType.story => 4, // Lagoon
     PostType.poll => 1, // Midnight
   };
 }
@@ -405,7 +446,7 @@ class ScopePost {
     this.editedAt,
     this.theme = 0,
     this.align = TextAlign.left,
-    this.size = PostSize.medium,
+    this.size = kDefaultSizeLevel,
     this.bold = true,
     this.counts = const {},
     this.commentCount = 0,
@@ -425,7 +466,9 @@ class ScopePost {
   final CommunityAuthor author;
   final int theme;
   final TextAlign align;
-  final PostSize size;
+
+  /// The size level of the whole text, 0 to 9 (see [sizePx]).
+  final int size;
   final bool bold;
   final Map<Reaction, int> counts;
   final int commentCount;
@@ -453,8 +496,12 @@ class ScopePost {
     return kinds.take(max).toList();
   }
 
-  ScopeTheme get scopeTheme =>
-      kScopeThemes[effectiveTheme(type, theme) % kScopeThemes.length];
+  ScopeTheme get scopeTheme {
+    final base = kScopeThemes[effectiveTheme(type, themeOf(theme))];
+    final i = inkOf(theme);
+    final c = i > 0 && i < kInkChoices.length ? kInkChoices[i].color : null;
+    return c == null ? base : base.withInk(c);
+  }
 
   factory ScopePost.fromJson(Map<String, dynamic> j) => ScopePost(
     id: j['id'] as String,
@@ -467,7 +514,7 @@ class ScopePost {
     author: CommunityAuthor.fromJson(j['author'] as Map<String, dynamic>),
     theme: (j['theme'] as num?)?.toInt() ?? 0,
     align: j['align'] == 'center' ? TextAlign.center : TextAlign.left,
-    size: postSizeFromWire(j['size'] as String?),
+    size: sizeLevelFromWire(j['size'] as String?),
     bold: j['bold'] as bool? ?? true,
     counts: reactionCountsFromJson(j['counts']),
     commentCount: (j['commentCount'] as num?)?.toInt() ?? 0,
@@ -653,36 +700,138 @@ String timeAgo(DateTime t) {
 
 final _markRe = RegExp(r'\*([^*\n]+)\*');
 
-/// Turns post text into spans. `*word*` becomes highlighted. While editing
-/// ([showMarks]) the stars stay visible but faded so the cursor still lines up.
+/// Turns post text into spans: *word* is highlighted, and a run of words
+/// saved with a size (see rich_text.dart) is drawn at that size. While editing
+/// ([showMarks]) every character stays in the spans, so the cursor still lines
+/// up: the stars show faded and the size characters take no room.
+///
+/// [sizeOf] turns a size level into a font size; posts use [sizePx], a story
+/// card scales it to its own size.
 List<InlineSpan> scopeSpans(
   String text,
   TextStyle base,
   ScopeTheme theme, {
   bool showMarks = false,
+  double Function(int level)? sizeOf,
 }) {
-  final spans = <InlineSpan>[];
-  var i = 0;
-  final star = base.copyWith(color: base.color?.withValues(alpha: 0.35));
-  final hot = base.copyWith(color: theme.markInk, backgroundColor: theme.mark);
+  final px = sizeOf ?? sizePx;
+  // A post card keeps a sensible height: when big letters and many of them
+  // would make a wall of text, every size is scaled down by the same amount.
+  // (A story card fits its own text instead, so it passes [sizeOf].)
+  final fit = sizeOf == null
+      ? textFitFactor(text, base.fontSize ?? 23, px, kPostTextBudget)
+      : 1.0;
+  final star = List<bool>.filled(text.length, false);
+  final hot = List<bool>.filled(text.length, false);
   for (final m in _markRe.allMatches(text)) {
-    if (m.start > i)
-      spans.add(TextSpan(text: text.substring(i, m.start), style: base));
-    if (showMarks) spans.add(TextSpan(text: '*', style: star));
-    spans.add(TextSpan(text: m.group(1), style: hot));
-    if (showMarks) spans.add(TextSpan(text: '*', style: star));
-    i = m.end;
+    star[m.start] = true;
+    star[m.end - 1] = true;
+    for (var i = m.start + 1; i < m.end - 1; i++) {
+      hot[i] = true;
+    }
   }
-  if (i < text.length)
-    spans.add(TextSpan(text: text.substring(i), style: base));
+
+  final spans = <InlineSpan>[];
+  final run = StringBuffer();
+  int? level;
+  var runKind = 0; // 0 words, 1 star
+  var runHot = false;
+  int? runLevel;
+
+  TextStyle sized(TextStyle s, int? l) {
+    if (l == null && fit == 1.0) return s;
+    final size = (l == null ? (base.fontSize ?? 23) : px(l)) * fit;
+    return s.copyWith(fontSize: size);
+  }
+
+  void flush() {
+    if (run.isEmpty) return;
+    final t = run.toString();
+    run.clear();
+    if (runKind == 1) {
+      if (showMarks) {
+        final faded = base.copyWith(color: base.color?.withValues(alpha: 0.35));
+        spans.add(TextSpan(text: t, style: sized(faded, runLevel)));
+      }
+      return;
+    }
+    final style = runHot
+        ? base.copyWith(color: theme.markInk, backgroundColor: theme.mark)
+        : base;
+    spans.add(TextSpan(text: t, style: sized(style, runLevel)));
+  }
+
+  for (var i = 0; i < text.length; i++) {
+    final u = text.codeUnitAt(i);
+    if (isRichMarker(u)) {
+      flush();
+      level = u == kRichClose ? null : u - kRichOpenBase;
+      if (showMarks) {
+        // Invisible, but still in the text so selections stay aligned.
+        spans.add(
+          TextSpan(
+            text: text[i],
+            style: base.copyWith(
+              fontSize: 0.01,
+              color: Colors.transparent,
+              backgroundColor: Colors.transparent,
+            ),
+          ),
+        );
+      }
+      continue;
+    }
+    final kind = star[i] ? 1 : 0;
+    final isHot = hot[i];
+    if (run.isNotEmpty &&
+        (kind != runKind || isHot != runHot || level != runLevel)) {
+      flush();
+    }
+    if (run.isEmpty) {
+      runKind = kind;
+      runHot = isHot;
+      runLevel = level;
+    }
+    run.write(text[i]);
+  }
+  flush();
   return spans;
 }
 
-/// Characters that count toward the limit (stars are formatting, not text).
-int visibleLength(String text) => text.replaceAll('*', '').length;
+/// How much to scale every size so the text stays within about [budget]
+/// (letters x size squared, which tracks the area it fills). 1 for any text
+/// that fits; for a post that includes a full 280 characters at the default
+/// size, so ordinary posts are never touched.
+double textFitFactor(
+  String text,
+  double baseSize,
+  double Function(int) px,
+  double budget,
+) {
+  var weight = 0.0;
+  int? level;
+  for (var i = 0; i < text.length; i++) {
+    final u = text.codeUnitAt(i);
+    if (isRichMarker(u)) {
+      level = u == kRichClose ? null : u - kRichOpenBase;
+    } else if (u != 0x2A) {
+      final size = level == null ? baseSize : px(level);
+      weight += size * size;
+    }
+  }
+  if (weight <= budget) return 1.0;
+  return math.sqrt(budget / weight);
+}
 
-/// Post text without the highlight stars (for sharing as plain text).
-String plainPostText(String text) => text.replaceAll('*', '');
+/// Characters that count toward the limit (the stars and size characters are
+/// formatting, not text).
+int visibleLength(String text) => richVisibleLength(text);
+
+/// Post text without the formatting (for sharing as plain text).
+String plainPostText(String text) => stripRichMarkers(text).replaceAll('*', '');
+
+/// See [textFitFactor]. 280 letters at the default size weigh 148,000.
+const kPostTextBudget = 160000.0;
 
 const kMaxPostChars = 280;
-const kMaxCommentChars = 500;
+const kMaxCommentChars = 150;

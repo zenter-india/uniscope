@@ -1,7 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uniscope_mobile/features/home/feed/scope_post.dart';
 
-ScopePoll _poll({String? myVote, bool closed = false, DateTime? endsAt}) => ScopePoll(
+ScopePoll _poll({String? myVote, bool closed = false, DateTime? endsAt}) =>
+    ScopePoll(
       options: const [
         PollOption(id: 'a', text: 'Faculty', votes: 3),
         PollOption(id: 'b', text: 'Hostel', votes: 1),
@@ -37,7 +38,12 @@ void main() {
       'type': 'INSIGHT',
       'text': 'hi',
       'createdAt': '2030-01-01T00:00:00.000Z',
-      'author': {'id': 'u', 'displayName': 'A', 'role': 'ASPIRANT', 'detail': ''},
+      'author': {
+        'id': 'u',
+        'displayName': 'A',
+        'role': 'ASPIRANT',
+        'detail': '',
+      },
       'poll': null,
     });
     expect(post.poll, isNull);
@@ -65,10 +71,36 @@ void main() {
 
   test('says how long is left', () {
     expect(_poll().timeLeft, '2d left');
-    expect(_poll(endsAt: DateTime.now().add(const Duration(days: 3, seconds: -5))).timeLeft, '3d left');
-    expect(_poll(endsAt: DateTime.now().add(const Duration(hours: 30, minutes: 1))).timeLeft, '30h left');
-    expect(_poll(endsAt: DateTime.now().add(const Duration(hours: 5, minutes: 1))).timeLeft, '5h left');
-    expect(_poll(endsAt: DateTime.now().add(const Duration(minutes: 20, seconds: 5))).timeLeft, '20m left');
-    expect(_poll(closed: true, endsAt: DateTime.now().subtract(const Duration(hours: 1))).timeLeft, 'Ended');
+    expect(
+      _poll(
+        endsAt: DateTime.now().add(const Duration(days: 3, seconds: -5)),
+      ).timeLeft,
+      '3d left',
+    );
+    expect(
+      _poll(
+        endsAt: DateTime.now().add(const Duration(hours: 30, minutes: 1)),
+      ).timeLeft,
+      '30h left',
+    );
+    expect(
+      _poll(
+        endsAt: DateTime.now().add(const Duration(hours: 5, minutes: 1)),
+      ).timeLeft,
+      '5h left',
+    );
+    expect(
+      _poll(
+        endsAt: DateTime.now().add(const Duration(minutes: 20, seconds: 5)),
+      ).timeLeft,
+      '20m left',
+    );
+    expect(
+      _poll(
+        closed: true,
+        endsAt: DateTime.now().subtract(const Duration(hours: 1)),
+      ).timeLeft,
+      'Ended',
+    );
   });
 }
