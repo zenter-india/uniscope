@@ -770,6 +770,16 @@ class _StoryViewerState extends State<_StoryViewer>
     }
   }
 
+  /// A mentor's avatar and name open their profile. Your own story and a
+  /// student's story have no profile page to open, so they do nothing.
+  VoidCallback? get _profileTap => _s.isMentor && !_s.mine
+      ? () {
+          final router = GoRouter.of(context);
+          Navigator.of(context).pop();
+          router.push('/mentors/${_s.id}');
+        }
+      : null;
+
   void _openTarget(_Slide slide) {
     final router = GoRouter.of(context);
     final path = slide.postId != null && slide.moment == null
@@ -850,59 +860,67 @@ class _StoryViewerState extends State<_StoryViewer>
                   const SizedBox(height: AppSpacing.md),
                   Row(
                     children: [
-                      AppAvatar(
-                        name: _s.name,
-                        size: 40,
-                        solid: true,
-                        avatarUrl: _s.avatarUrl,
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: _profileTap,
+                        child: AppAvatar(
+                          name: _s.name,
+                          size: 40,
+                          solid: true,
+                          avatarUrl: _s.avatarUrl,
+                        ),
                       ),
                       const SizedBox(width: 10),
                       Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    _s.mine ? 'Your story' : _s.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: _profileTap,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      _s.mine ? 'Your story' : _s.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: ink,
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 15,
+                                      ),
+                                    ),
+                                  ),
+                                  if (_s.verified) ...[
+                                    const SizedBox(width: 4),
+                                    Icon(
+                                      Icons.verified_rounded,
+                                      size: 16,
                                       color: ink,
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 15,
                                     ),
-                                  ),
-                                ),
-                                if (_s.verified) ...[
-                                  const SizedBox(width: 4),
-                                  Icon(
-                                    Icons.verified_rounded,
-                                    size: 16,
-                                    color: ink,
-                                  ),
-                                ],
-                                if (slide.meta != null) ...[
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    slide.meta!,
-                                    style: TextStyle(
-                                      color: ink.withValues(alpha: 0.7),
-                                      fontSize: 12,
+                                  ],
+                                  if (slide.meta != null) ...[
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      slide.meta!,
+                                      style: TextStyle(
+                                        color: ink.withValues(alpha: 0.7),
+                                        fontSize: 12,
+                                      ),
                                     ),
-                                  ),
+                                  ],
                                 ],
-                              ],
-                            ),
-                            Text(
-                              _s.caption,
-                              style: TextStyle(
-                                color: ink.withValues(alpha: 0.75),
-                                fontSize: 12,
                               ),
-                            ),
-                          ],
+                              Text(
+                                _s.caption,
+                                style: TextStyle(
+                                  color: ink.withValues(alpha: 0.75),
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                       if (_s.mine && slide.postId != null)

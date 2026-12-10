@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/network/community_api.dart';
 import '../../../core/theme/app_theme.dart';
@@ -222,95 +223,108 @@ class _PersonRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final u = person.user;
     final r = person.reaction.shown;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 52,
-            height: 48,
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                AppAvatar(
-                  name: u.displayName,
-                  size: 44,
-                  solid: true,
-                  avatarUrl: u.avatarUrl,
-                ),
-                Positioned(
-                  right: 0,
-                  bottom: 0,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(color: Colors.white, width: 2),
-                    ),
-                    child: ReactionBadge(r, size: 22),
+    // A mentor's row opens their profile (a student has no profile page).
+    final canOpen = u.isMentor && !person.mine;
+    return InkWell(
+      onTap: !canOpen
+          ? null
+          : () {
+              final router = GoRouter.of(context);
+              Navigator.of(context).pop();
+              router.push('/mentors/${u.id}');
+            },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 52,
+              height: 48,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  AppAvatar(
+                    name: u.displayName,
+                    size: 44,
+                    solid: true,
+                    avatarUrl: u.avatarUrl,
                   ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        person.mine ? '${u.displayName} (you)' : u.displayName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 14.5,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.textPrimary,
-                        ),
+                  Positioned(
+                    right: 0,
+                    bottom: 0,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white, width: 2),
                       ),
+                      child: ReactionBadge(r, size: 22),
                     ),
-                    if (u.isMentor && u.isVerified) ...[
-                      const SizedBox(width: 3),
-                      const Icon(
-                        Icons.verified_rounded,
-                        size: 15,
-                        color: AppColors.primary,
-                      ),
-                    ],
-                  ],
-                ),
-                Text.rich(
-                  TextSpan(
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
                     children: [
-                      TextSpan(
-                        text: r.label,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          color: r.color,
+                      Flexible(
+                        child: Text(
+                          person.mine
+                              ? '${u.displayName} (you)'
+                              : u.displayName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.textPrimary,
+                          ),
                         ),
                       ),
-                      TextSpan(
-                        text: [
-                          '',
-                          u.roleLabel,
-                          if (u.detail.isNotEmpty) u.detail,
-                        ].join('  ·  '),
-                      ),
+                      if (u.isMentor && u.isVerified) ...[
+                        const SizedBox(width: 3),
+                        const Icon(
+                          Icons.verified_rounded,
+                          size: 15,
+                          color: AppColors.primary,
+                        ),
+                      ],
                     ],
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: AppColors.textSecondary,
+                  Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                          text: r.label,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            color: r.color,
+                          ),
+                        ),
+                        TextSpan(
+                          text: [
+                            '',
+                            u.roleLabel,
+                            if (u.detail.isNotEmpty) u.detail,
+                          ].join('  ·  '),
+                        ),
+                      ],
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.textSecondary,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
