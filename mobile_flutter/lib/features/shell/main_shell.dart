@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/network/referrals_api.dart' show referralsProvider;
+import '../../core/network/users_api.dart'
+    show myProfileProvider, syncOfficialFlag;
 import '../../core/referrals/referral_nudges.dart';
 import '../../core/sharing/share_impact_nudge.dart';
 import '../../core/theme/app_theme.dart';
@@ -45,13 +47,26 @@ class MainShell extends ConsumerWidget {
     // Share your impact live) until the user has opened each once. Also keeps the summary
     // loaded for the whole shell, so Home, Wallet and the prompt share it.
     ref.watch(referralsProvider);
+    // Keep the saved "official" flag current: an admin may have switched it
+    // after this person logged in (the app saves the user at login).
+    final updatedUser = syncOfficialFlag(
+      ref.watch(authControllerProvider.select((s) => s.user)),
+      ref.watch(myProfileProvider).asData?.value,
+    );
+    if (updatedUser != null) {
+      Future.microtask(
+        () => ref.read(authControllerProvider.notifier).setUser(updatedUser),
+      );
+    }
     // The official Uniscope account has no Sessions or Wallet and no referral
     // prompts: it never calls, chats or earns.
     final isOfficial = ref.watch(
       authControllerProvider.select((s) => s.user?.isOfficial ?? false),
     );
+    // No dot for the official account: the rows it points to are hidden for it.
     final referIsNew =
-        ref.watch(referralIsNewProvider) || ref.watch(shareImpactIsNewProvider);
+        !isOfficial &&
+        (ref.watch(referralIsNewProvider) || ref.watch(shareImpactIsNewProvider));
 
     return Scaffold(
       body: navigationShell,
