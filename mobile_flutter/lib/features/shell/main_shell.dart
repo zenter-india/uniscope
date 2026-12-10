@@ -6,6 +6,7 @@ import '../../core/network/referrals_api.dart' show referralsProvider;
 import '../../core/referrals/referral_nudges.dart';
 import '../../core/sharing/share_impact_nudge.dart';
 import '../../core/theme/app_theme.dart';
+import '../../state/auth_controller.dart';
 import '../../widgets/app_widgets.dart';
 import '../promotions/promotion_popup.dart';
 import '../referrals/referral_prompt_host.dart';
@@ -44,6 +45,11 @@ class MainShell extends ConsumerWidget {
     // Share your impact live) until the user has opened each once. Also keeps the summary
     // loaded for the whole shell, so Home, Wallet and the prompt share it.
     ref.watch(referralsProvider);
+    // The official Uniscope account has no Sessions or Wallet and no referral
+    // prompts: it never calls, chats or earns.
+    final isOfficial = ref.watch(
+      authControllerProvider.select((s) => s.user?.isOfficial ?? false),
+    );
     final referIsNew =
         ref.watch(referralIsNewProvider) || ref.watch(shareImpactIsNewProvider);
 
@@ -71,7 +77,7 @@ class MainShell extends ConsumerWidget {
           // UNI-43: "Earn ₹50 for every mentor you invite" prompt, and the
           // "You earned ₹50!" celebration. Renders nothing until it has
           // something helpful to say.
-          const ReferralPromptHost(),
+          if (!isOfficial) const ReferralPromptHost(),
           Container(
             decoration: const BoxDecoration(
               color: AppColors.surface,
@@ -93,7 +99,10 @@ class MainShell extends ConsumerWidget {
                 child: Row(
                   children: [
                     for (var i = 0; i < tabs.length; i++)
-                      Expanded(
+                      if (!isOfficial ||
+                          (tabs[i].label != 'Sessions' &&
+                              tabs[i].label != 'Wallet'))
+                        Expanded(
                         child: _TabButton(
                           item: tabs[i],
                           focused: i == navigationShell.currentIndex,
