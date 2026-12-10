@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { NotificationType } from '@prisma/client';
 import type { App } from 'firebase-admin/app';
 import { getMessaging } from 'firebase-admin/messaging';
+import type { MulticastMessage } from 'firebase-admin/messaging';
 import { PrismaService } from '../../database/prisma/prisma.service.js';
 import { FIREBASE_APP } from '../../firebase/firebase.constants.js';
 import {
@@ -46,6 +47,87 @@ function deliveryConfig(type: NotificationType) {
       payload: { aps: { sound: 'default' } },
     },
   };
+}
+
+/**
+ * Android "wake the screen" delivery. A push carrying a `notification` block is
+ * drawn by the system tray while the app is backgrounded/killed, so the app
+ * can never turn the screen on for it. A data-only, high-priority message
+ * instead runs the app's background handler (`push_service.dart`), which draws
+ * the notification itself on a fresh channel with a full-screen intent + wake
+ * lock — that is what lights the display. Gated by ANDROID_DATA_ONLY_PUSH so it
+ * is only switched on once the build containing that handler is in users'
+ * hands (older builds would show nothing for a data-only push).
+ */
+function androidDataOnlyEnabled(): boolean {
+  return process.env.ANDROID_DATA_ONLY_PUSH === 'true';
+}
+
+interface PushTarget {
+  token: string;
+  platform: string | null;
+}
+
+/** Sends one logical push to many tokens, splitting Android (data-only when
+ * enabled) from everything else. Returns results aligned to `targets`. */
+async function multicastPush(
+  messaging: ReturnType<typeof getMessaging>,
+  targets: PushTarget[],
+  params: {
+    type: NotificationType;
+    title: string;
+    body?: string;
+    metadata?: Record<string, string>;
+  },
+): Promise<{
+  successCount: number;
+  failureCount: number;
+  responses: { success: boolean; error?: { code?: string; message?: string } }[];
+}> {
+  const dataPayload = { type: params.type, ...(params.metadata ?? {}) };
+  const dataOnly = androidDataOnlyEnabled();
+  const androidIdx: number[] = [];
+  const otherIdx: number[] = [];
+  targets.forEach((t, i) =>
+    (dataOnly && t.platform === 'android' ? androidIdx : otherIdx).push(i),
+  );
+
+  const responses: {
+    success: boolean;
+    error?: { code?: string; message?: string };
+  }[] = new Array(targets.length);
+  let successCount = 0;
+  let failureCount = 0;
+
+  const run = async (
+    idx: number[],
+    message: Omit<MulticastMessage, 'tokens'>,
+  ) => {
+    if (idx.length === 0) return;
+    const res = await messaging.sendEachForMulticast({
+      ...message,
+      tokens: idx.map((i) => targets[i].token),
+    });
+    successCount += res.successCount;
+    failureCount += res.failureCount;
+    res.responses.forEach((r, j) => (responses[idx[j]] = r));
+  };
+
+  await run(androidIdx, {
+    data: {
+      ...dataPayload,
+      title: params.title,
+      body: params.body ?? '',
+    },
+    android: { priority: 'high' as const },
+  });
+  await run(otherIdx, {
+    notification: { title: params.title, body: params.body },
+    data: dataPayload,
+    ...deliveryConfig(params.type),
+  });
+
+  return { successCount, failureCount, responses };
 }
 
 export interface SendNotificationParams {
@@ -170,7 +252,7 @@ export class NotificationsService {
     }
     const tokens = await this.prisma.pushToken.findMany({
       where: { userId: { in: userIds } },
-      select: { id: true, token: true },
+      select: { id: true, token: true, platform: true },
     });
     if (tokens.length === 0) {
       this.logger.log(
@@ -180,7 +262,6 @@ export class NotificationsService {
     }
 
     const messaging = getMessaging(this.firebaseApp);
-    const dataPayload = { type: params.type, ...(params.metadata ?? {}) };
     const CHUNK = 500;
     const staleTokenIds: string[] = [];
     let success = 0;
@@ -188,12 +269,7 @@ export class NotificationsService {
 
     for (let i = 0; i < tokens.length; i += CHUNK) {
       const batch = tokens.slice(i, i + CHUNK);
-      const response = await messaging.sendEachForMulticast({
-        tokens: batch.map((t) => t.token),
-        notification: { title: params.title, body: params.body },
-        data: dataPayload,
-        ...deliveryConfig(params.type),
-      });
+      const response = await multicastPush(messaging, batch, params);
       success += response.successCount;
       failure += response.failureCount;
       response.responses.forEach((r, j) => {
@@ -228,7 +304,7 @@ export class NotificationsService {
 
     const tokens = await this.prisma.pushToken.findMany({
       where: { userId: params.userId },
-      select: { id: true, token: true },
+      select: { id: true, token: true, platform: true },
     });
     if (tokens.length === 0) {
       this.logger.log(
@@ -246,12 +322,7 @@ export class NotificationsService {
       `[notify] push dispatch type=${params.type} userId=${params.userId} ` +
         `devices=${tokens.length} dataKeys=[${Object.keys(dataPayload).join(',')}]`,
     );
-    const response = await messaging.sendEachForMulticast({
-      tokens: tokens.map((t) => t.token),
-      notification: { title: params.title, body: params.body },
-      data: dataPayload,
-      ...deliveryConfig(params.type),
-    });
+    const response = await multicastPush(messaging, tokens, params);
     this.logger.log(
       `[notify] push result type=${params.type} userId=${params.userId} ` +
         `success=${response.successCount} failure=${response.failureCount}`,
