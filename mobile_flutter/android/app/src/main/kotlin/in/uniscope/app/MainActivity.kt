@@ -92,11 +92,37 @@ class MainActivity : FlutterActivity() {
                     )
                     result.success(null)
                 }
+                // Opens the system's notification settings for one channel (so the
+                // user can switch "Allow playing sound" on), or the app-wide
+                // notification settings when no channel id is given.
+                "openChannelSettings" -> {
+                    val channelId = call.argument<String>("channelId")
+                    val intent = if (channelId != null) {
+                        Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
+                            putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                            putExtra(Settings.EXTRA_CHANNEL_ID, channelId)
+                        }
+                    } else {
+                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                            putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                        }
+                    }
+                    try {
+                        startActivity(intent)
+                    } catch (_: Exception) {
+                        startActivity(
+                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                data = Uri.fromParts("package", packageName, null)
+                            },
+                        )
+                    }
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
         }
 
-        callChannel = MethodChannel(messenger, callChannelName).also { channel ->
+        callChannel =MethodChannel(messenger, callChannelName).also { channel ->
             channel.setMethodCallHandler { call, result ->
                 when (call.method) {
                     "startCallService" -> {
