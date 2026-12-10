@@ -16,6 +16,7 @@ describe('toMentorResponse (AUTH-007)', () => {
     verificationStatus: 'VERIFIED',
     isActive: true,
     isBanned: false,
+    isOfficial: false,
     refreshTokenHash: 'super-secret-refresh-hash',
     lastActiveAt: null,
     createdAt: new Date('2026-01-01'),
