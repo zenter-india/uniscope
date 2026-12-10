@@ -18,12 +18,16 @@ class ChatPartyHeader extends StatelessWidget {
     this.avatarUrl,
     this.uniqueId,
     this.onTap,
+    this.isOfficial = false,
   });
 
   final String name;
   final String? avatarUrl;
   final String? uniqueId;
   final VoidCallback? onTap;
+
+  /// The other party is the official Uniscope account: show its badge.
+  final bool isOfficial;
 
   @override
   Widget build(BuildContext context) {
@@ -37,7 +41,16 @@ class ChatPartyHeader extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(name, overflow: TextOverflow.ellipsis),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(child: Text(name, overflow: TextOverflow.ellipsis)),
+                  if (isOfficial) ...[
+                    const SizedBox(width: 4),
+                    const OfficialBadge(),
+                  ],
+                ],
+              ),
               if (uniqueId != null)
                 Text(
                   '@$uniqueId',

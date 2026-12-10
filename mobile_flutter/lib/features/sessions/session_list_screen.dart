@@ -843,13 +843,25 @@ class _AspirantMentorRow extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      mentorName,
-                      style: const TextStyle(
-                        fontWeight: AppFont.bold,
-                        fontSize: AppFont.md,
-                      ),
-                      overflow: TextOverflow.ellipsis,
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            mentorName,
+                            style: const TextStyle(
+                              fontWeight: AppFont.bold,
+                              fontSize: AppFont.md,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        // The official Uniscope account is marked so it can't
+                        // be mistaken for a look-alike name.
+                        if (first.mentorIsOfficial) ...[
+                          const SizedBox(width: 4),
+                          const OfficialBadge(),
+                        ],
+                      ],
                     ),
                     // Only a chat-message preview ever shows here now —
                     // name-only otherwise (status line dropped per request).

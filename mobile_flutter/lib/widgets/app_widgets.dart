@@ -390,6 +390,29 @@ class UnreadBadge extends StatelessWidget {
   }
 }
 
+/// Small teal "verified" tick shown next to the name of the official Uniscope
+/// account (Sessions row, chat header), so users can tell the real account
+/// from a look-alike name. Reads "Official Uniscope account" to a screen reader.
+class OfficialBadge extends StatelessWidget {
+  const OfficialBadge({super.key, this.size = 16});
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: 'Official Uniscope account',
+      child: Semantics(
+        label: 'Official Uniscope account',
+        child: Icon(
+          Icons.verified_rounded,
+          size: size,
+          color: AppColors.primary,
+        ),
+      ),
+    );
+  }
+}
+
 /// Pulsing placeholder block shown while content loads. Compose several
 /// into a list to sketch the layout that's coming.
 class Skeleton extends StatefulWidget {
