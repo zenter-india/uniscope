@@ -354,6 +354,7 @@ class _UniversityListScreenState extends ConsumerState<UniversityListScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: GradientAppBar(
+        leading: const AppBarLogo(),
         title: const Text('Colleges'),
         actions: [
           if (showCallsSwitch) ...[

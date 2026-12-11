@@ -657,6 +657,31 @@ class NotificationBell extends ConsumerWidget {
   }
 }
 
+/// The small Uniscope logo on a white chip, placed at the left of a tab's app
+/// bar (the `leading` of a [GradientAppBar]) so the main screens share the
+/// same branded header as the Profile screen.
+class AppBarLogo extends StatelessWidget {
+  const AppBarLogo({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(10),
+      child: Container(
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(AppRadius.sm),
+        ),
+        child: Image.asset(
+          'assets/logo/uniscope_icon.png',
+          fit: BoxFit.contain,
+        ),
+      ),
+    );
+  }
+}
+
 /// Screen AppBar for the six bottom-nav tabs. Previously carried a green
 /// canopy gradient, then a solid green fill; reverted to a plain neutral
 /// bar — same off-white ground and near-black title as the theme's default

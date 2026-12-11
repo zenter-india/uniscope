@@ -275,6 +275,7 @@ class SessionListScreen extends ConsumerWidget {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: GradientAppBar(
+        leading: const AppBarLogo(),
         title: const Text('Sessions'),
         // GradientAppBar is a neutral near-white bar now — a white bell was
         // invisible on it (same as home_screen.dart's own bell).

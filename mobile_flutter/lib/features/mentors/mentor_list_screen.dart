@@ -377,6 +377,7 @@ class _MentorListScreenState extends ConsumerState<MentorListScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: GradientAppBar(
+        leading: const AppBarLogo(),
         title: const Text('Mentors'),
         actions: [
           if (showCallsSwitch) ...[
