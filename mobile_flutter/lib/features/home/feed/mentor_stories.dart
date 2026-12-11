@@ -20,6 +20,7 @@ import '../../sessions/session_list_screen.dart' show sessionsListProvider;
 import '../../mentors/mentor_list_screen.dart'
     show kNoMentorFilters, mentorsListProvider;
 import '../../profile/profile_options.dart' show kStreamOptions;
+import 'coach_targets.dart';
 import 'compose_fab.dart' show composeFromHome;
 import 'reaction_badge.dart' show ReactionBadge;
 import 'story_reply.dart';
@@ -452,7 +453,9 @@ class _MentorStoriesRowState extends ConsumerState<MentorStoriesRow> {
               itemBuilder: (_, i) {
                 // No story of mine yet: the first circle adds one.
                 if (mine == null && i == 0) {
-                  return _Bubble(
+                  return KeyedSubtree(
+                    key: CoachTargets.story,
+                    child: _Bubble(
                     name: 'Your story',
                     caption: 'Add',
                     avatarName: me?.displayName ?? 'You',
@@ -461,6 +464,7 @@ class _MentorStoriesRowState extends ConsumerState<MentorStoriesRow> {
                     ring: _Ring.none,
                     plus: true,
                     onTap: addStory,
+                  ),
                   );
                 }
                 final idx = mine == null ? i - 1 : i;

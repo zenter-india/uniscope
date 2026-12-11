@@ -613,7 +613,14 @@ class ScopePostCard extends StatelessWidget {
     this.onChatAuthor,
     this.talkLabel,
     this.onTalk,
+    this.reactKey,
+    this.commentKey,
   });
+
+  /// Keys for the reaction and comment buttons, given to the first post in
+  /// the feed so the first-time tour can point at them.
+  final GlobalKey? reactKey;
+  final GlobalKey? commentKey;
 
   /// "Talk to Asha · 6 Uniminutes": shown under a mentor's post when they are
   /// taking call bookings (null hides it). [onTalk] opens the call request.
@@ -950,13 +957,19 @@ class ScopePostCard extends StatelessWidget {
                         // to pick another reaction.
                         Padding(
                           padding: const EdgeInsets.only(right: 6),
-                          child: _ReactionChip(post: post, onReact: onReact),
+                          child: KeyedSubtree(
+                            key: reactKey,
+                            child: _ReactionChip(post: post, onReact: onReact),
+                          ),
                         ),
-                        _CountChip(
-                          icon: Icons.chat_bubble_outline_rounded,
-                          count: post.commentCount,
-                          tooltip: 'Comments',
-                          onTap: onComments,
+                        KeyedSubtree(
+                          key: commentKey,
+                          child: _CountChip(
+                            icon: Icons.chat_bubble_outline_rounded,
+                            count: post.commentCount,
+                            tooltip: 'Comments',
+                            onTap: onComments,
+                          ),
                         ),
                       ],
                     ),

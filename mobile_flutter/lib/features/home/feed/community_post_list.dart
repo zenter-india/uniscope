@@ -13,6 +13,7 @@ import '../../../widgets/app_widgets.dart';
 import '../../mentors/mentor_list_screen.dart'
     show kNoMentorFilters, mentorsListProvider, startChatWithMentor;
 import '../../sessions/call_request_sheet.dart' show showCallRequestSheet;
+import 'coach_targets.dart';
 import 'community_feed_controller.dart';
 import 'scope_comments_sheet.dart';
 import 'scope_post.dart';
@@ -211,6 +212,9 @@ class _CommunityPostListState extends ConsumerState<CommunityPostList> {
               child: ScopePostCard(
                 key: ValueKey(p.id),
                 post: p,
+                // The first post is the one the first-time tour points at.
+                reactKey: i == 0 ? CoachTargets.react : null,
+                commentKey: i == 0 ? CoachTargets.comment : null,
                 onReact: (r) => _react(p, r),
                 onSave: () => _save(p),
                 onShare: () => _share(p),

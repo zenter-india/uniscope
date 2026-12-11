@@ -1,34 +1,38 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../state/auth_controller.dart';
-import '../../../widgets/primary_button.dart';
 import '../../calls/call_overlay.dart' show CallOverlayController;
-import 'reaction_badge.dart';
-import 'scope_post.dart';
+import 'coach_targets.dart';
 
-/// Where the phone remembers that this person has seen the walkthrough. One
-/// key per user, so two people sharing a phone each see it once.
+/// Where the phone remembers that this person has seen the tour. One key per
+/// user, so two people sharing a phone each see it once.
 String homeWalkthroughKey(String userId) => 'home_walkthrough_seen_$userId';
 
-/// An invisible widget on Home that, the first time a person lands there, opens
-/// a short walkthrough of posts and stories, and never again.
+/// An invisible widget on Home that, the first time a person lands there,
+/// starts the guided tour, and never again.
 ///
-/// It is marked as seen the moment it opens, so swiping it away, closing the
-/// app or tapping Skip all count: it is shown once, ever. It waits for a free
-/// moment (never over a call, a popup or a page the user has opened), which also
-/// lets the Refer and earn prompt, which has the same rule, come after it.
+/// It is marked as seen the moment it starts, so tapping Skip, closing the app
+/// or finishing all count: it is shown once, ever. It waits for a free moment
+/// (never over a call, a popup or a page the user has opened), which also lets
+/// the Refer and earn prompt, which has the same rule, come after it.
 class HomeWalkthroughHost extends ConsumerStatefulWidget {
   const HomeWalkthroughHost({
     super.key,
     this.delay = const Duration(milliseconds: 1500),
+    this.targetWait = const Duration(seconds: 3),
   });
 
-  /// How long after Home appears before it may open. Short in tests.
+  /// How long after Home appears before it may start. Short in tests.
   final Duration delay;
+
+  /// How long a step waits for its button to show up (a post, say, that is
+  /// still loading) before that step is skipped. Short in tests.
+  final Duration targetWait;
 
   @override
   ConsumerState<HomeWalkthroughHost> createState() =>
@@ -80,15 +84,14 @@ class _HomeWalkthroughHostState extends ConsumerState<HomeWalkthroughHost> {
         return;
       }
       // Wait for a free moment: not over a call, a dialog or a pushed page.
-      if (CallOverlayController.instance.isActive ||
-          ModalRoute.of(context)?.isCurrent != true) {
+      if (CallOverlayController.instance.isActive || !_homeIsIdle(context)) {
         return _retry();
       }
       _done = true;
       // Remember it before showing, so it really is only once.
       await storage.write(key: key, value: '1').catchError((_) {});
       if (!mounted) return;
-      await showHomeWalkthrough(context);
+      startHomeTour(context, targetWait: widget.targetWait);
     } finally {
       _busy = false;
     }
@@ -98,505 +101,462 @@ class _HomeWalkthroughHostState extends ConsumerState<HomeWalkthroughHost> {
   Widget build(BuildContext context) => const SizedBox.shrink();
 }
 
-/// Opens the walkthrough: four swipeable cards (posts, reactions, comments,
-/// stories) with Skip and Next / Got it.
-Future<void> showHomeWalkthrough(BuildContext context) {
-  return showModalBottomSheet<void>(
-    context: context,
-    useRootNavigator: true,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
-    builder: (_) => const _WalkthroughSheet(),
-  );
+/// True when Home is the screen the person is looking at: nothing has been
+/// pushed over it (a page, a menu, a sheet or a dialog).
+bool _homeIsIdle(BuildContext home) {
+  if (!home.mounted) return false;
+  final route = ModalRoute.of(home);
+  if (route != null && !route.isCurrent) return false;
+  return !Navigator.of(home, rootNavigator: true).canPop();
 }
 
-class _WalkthroughSheet extends StatefulWidget {
-  const _WalkthroughSheet();
+/// One stop on the tour: a real button on Home, and what to do with it.
+class _TourStep {
+  const _TourStep(this.target, this.title, this.body, {this.scrollTo = false});
 
-  @override
-  State<_WalkthroughSheet> createState() => _WalkthroughSheetState();
-}
-
-class _WalkthroughSheetState extends State<_WalkthroughSheet> {
-  static const _pages = <Widget>[
-    _Step(
-      art: _PostsArt(),
-      title: 'Share what you know',
-      body:
-          'Tap the pen at the top left of Home to write a post: an Insight, a '
-          'Question, a Tip or a Poll. Keep it kind and helpful.',
-    ),
-    _Step(
-      art: _ReactionsArt(),
-      title: 'React to posts',
-      body:
-          'Tap the icon under a post to show you liked it. Hold it to pick '
-          'from 8 reactions, like Got in or Honest take.',
-    ),
-    _Step(
-      art: _CommentsArt(),
-      title: 'Comment or answer',
-      body:
-          'Tap the chat bubble to comment, or to answer a question. A '
-          "mentor's answer shows first. On a poll, tap an option to vote.",
-    ),
-    _Step(
-      art: _StoriesArt(),
-      title: 'Stories last 24 hours',
-      body:
-          'Tap + on Your story to add a campus moment. Tap a circle to '
-          'watch: tap right to skip, left to go back, hold to pause.',
-    ),
-  ];
-
-  final _controller = PageController();
-  int _page = 0;
-
-  bool get _last => _page == _pages.length - 1;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _close() => Navigator.of(context).pop();
-
-  void _next() {
-    if (_last) return _close();
-    _controller.nextPage(
-      duration: const Duration(milliseconds: 250),
-      curve: Curves.easeOut,
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.md,
-            AppSpacing.sm,
-            AppSpacing.md,
-            AppSpacing.md,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Align(
-                alignment: Alignment.centerRight,
-                // Kept (but hidden) on the last card so nothing jumps.
-                child: Visibility(
-                  visible: !_last,
-                  maintainSize: true,
-                  maintainAnimation: true,
-                  maintainState: true,
-                  child: TextButton(
-                    onPressed: _close,
-                    child: const Text(
-                      'Skip',
-                      style: TextStyle(color: AppColors.textSecondary),
-                    ),
-                  ),
-                ),
-              ),
-              SizedBox(
-                height: 330,
-                child: PageView(
-                  controller: _controller,
-                  onPageChanged: (i) => setState(() => _page = i),
-                  children: _pages,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              Semantics(
-                label: 'Step ${_page + 1} of ${_pages.length}',
-                excludeSemantics: true,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    for (var i = 0; i < _pages.length; i++)
-                      AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
-                        margin: const EdgeInsets.symmetric(horizontal: 3),
-                        width: i == _page ? 18 : 7,
-                        height: 7,
-                        decoration: BoxDecoration(
-                          color: i == _page
-                              ? AppColors.primary
-                              : AppColors.border,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              PrimaryButton(label: _last ? 'Got it' : 'Next', onPressed: _next),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// One card: a small picture, a title and two lines of explanation.
-class _Step extends StatelessWidget {
-  const _Step({required this.art, required this.title, required this.body});
-
-  final Widget art;
+  final GlobalKey target;
   final String title;
   final String body;
 
-  @override
-  Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
-      child: Column(
-        children: [
-          // At least 150 tall; grows (and the card scrolls) with large text.
-          ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 150),
-            child: Center(child: art),
-          ),
-          const SizedBox(height: AppSpacing.md),
-          Text(
-            title,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: AppFont.xl,
-              fontWeight: AppFont.extraBold,
-              color: AppColors.textPrimary,
-            ),
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          Text(
-            body,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: AppFont.sm,
-              height: 1.45,
-              color: AppColors.textSecondary,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  /// Scroll the feed so the button is on screen before pointing at it.
+  final bool scrollTo;
 }
 
-/// The pen and the four kinds of post.
-class _PostsArt extends StatelessWidget {
-  const _PostsArt();
+List<_TourStep> _tourSteps() => [
+  _TourStep(
+    CoachTargets.pen,
+    'Write a post',
+    'Tap the pen to share an Insight, a Question, a Tip or a Poll.',
+  ),
+  _TourStep(
+    CoachTargets.story,
+    'Add a story',
+    'Tap your circle to share a campus moment. It lasts 24 hours.',
+  ),
+  _TourStep(
+    CoachTargets.react,
+    'React to a post',
+    'Tap to like it. Press and hold to pick from 8 reactions.',
+    scrollTo: true,
+  ),
+  _TourStep(
+    CoachTargets.comment,
+    'Join the conversation',
+    'Tap the bubble to comment, or to answer a question.',
+    scrollTo: true,
+  ),
+];
+
+/// Starts the guided tour over Home: the screen goes dim, one real button is
+/// lit up with an arrow and what to do, and the person actually taps it. When
+/// what they opened is closed again, the next button is lit.
+///
+/// Also what a "Show me around again" entry would call.
+void startHomeTour(
+  BuildContext home, {
+  Duration targetWait = const Duration(seconds: 3),
+}) {
+  final overlay = Overlay.maybeOf(home, rootOverlay: true);
+  if (overlay == null) return;
+  late final OverlayEntry entry;
+  entry = OverlayEntry(
+    builder: (_) => _TourOverlay(
+      home: home,
+      steps: _tourSteps(),
+      targetWait: targetWait,
+      onDone: ({required bool finished}) {
+        entry.remove();
+        if (finished && home.mounted) {
+          ScaffoldMessenger.maybeOf(home)?.showSnackBar(
+            const SnackBar(content: Text("You're all set. Enjoy Uniscope!")),
+          );
+        }
+      },
+    ),
+  );
+  overlay.insert(entry);
+}
+
+class _TourOverlay extends StatefulWidget {
+  const _TourOverlay({
+    required this.home,
+    required this.steps,
+    required this.targetWait,
+    required this.onDone,
+  });
+
+  final BuildContext home;
+  final List<_TourStep> steps;
+  final Duration targetWait;
+  final void Function({required bool finished}) onDone;
+
+  @override
+  State<_TourOverlay> createState() => _TourOverlayState();
+}
+
+class _TourOverlayState extends State<_TourOverlay>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1400),
+  )..repeat();
+  Timer? _measure;
+  int _index = 0;
+  Rect? _hole;
+  bool _hidden = true;
+  bool _closed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _goTo(0);
+  }
+
+  @override
+  void dispose() {
+    _closed = true;
+    _measure?.cancel();
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  void _finish({required bool finished}) {
+    if (_closed) return;
+    _closed = true;
+    _measure?.cancel();
+    widget.onDone(finished: finished);
+  }
+
+  /// Waits (up to [targetWait]) for a step's button to exist.
+  Future<bool> _waitForTarget(GlobalKey key) async {
+    const tick = Duration(milliseconds: 150);
+    var waited = Duration.zero;
+    while (true) {
+      final box = key.currentContext?.findRenderObject();
+      if (box is RenderBox && box.attached && box.hasSize) return true;
+      if (_closed || waited >= widget.targetWait) return false;
+      await Future<void>.delayed(tick);
+      waited += tick;
+    }
+  }
+
+  Future<void> _goTo(int start) async {
+    var i = start;
+    // A step whose button isn't there (no posts yet, a story already added)
+    // is skipped, not left hanging.
+    while (i < widget.steps.length &&
+        !await _waitForTarget(widget.steps[i].target)) {
+      if (_closed) return;
+      i++;
+    }
+    if (_closed) return;
+    if (i >= widget.steps.length) return _finish(finished: start > 0);
+    final step = widget.steps[i];
+    final ctx = step.target.currentContext;
+    if (step.scrollTo && ctx != null && ctx.mounted) {
+      await Scrollable.ensureVisible(
+        ctx,
+        alignment: 0.35,
+        duration: const Duration(milliseconds: 350),
+        curve: Curves.easeOut,
+      );
+    }
+    if (_closed || !mounted) return;
+    setState(() {
+      _index = i;
+      _hole = _measureHole(step);
+      _hidden = false;
+    });
+    _measure?.cancel();
+    // The feed can shift while it loads; keep the spotlight on the button.
+    _measure = Timer.periodic(const Duration(milliseconds: 200), (_) {
+      if (!mounted || _hidden) return;
+      final hole = _measureHole(widget.steps[_index]);
+      if (hole != null && hole != _hole) setState(() => _hole = hole);
+    });
+  }
+
+  Rect? _measureHole(_TourStep step) {
+    final box = step.target.currentContext?.findRenderObject();
+    final me = context.findRenderObject();
+    if (box is! RenderBox || !box.attached || me is! RenderBox) return null;
+    final topLeft = box.localToGlobal(Offset.zero, ancestor: me);
+    return (topLeft & box.size).inflate(6);
+  }
+
+  /// The person tapped the lit button (and the button itself got the tap too).
+  /// Step aside while what it opened is on screen, then light the next one.
+  Future<void> _onTappedTarget() async {
+    if (_hidden || _closed) return;
+    _measure?.cancel();
+    setState(() => _hidden = true);
+    // Give a menu or page time to open (or a reaction time to register).
+    await Future<void>.delayed(const Duration(milliseconds: 700));
+    while (!_closed && widget.home.mounted && !_homeIsIdle(widget.home)) {
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    }
+    if (_closed) return;
+    if (!widget.home.mounted) return _finish(finished: false);
+    if (_index + 1 >= widget.steps.length) return _finish(finished: true);
+    await _goTo(_index + 1);
+  }
 
   @override
   Widget build(BuildContext context) {
-    const kinds = [
-      (Icons.lightbulb_outline_rounded, 'Insight'),
-      (Icons.help_outline_rounded, 'Question'),
-      (Icons.tips_and_updates_outlined, 'Tip'),
-      (Icons.poll_outlined, 'Poll'),
-    ];
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 64,
-          height: 64,
-          decoration: const BoxDecoration(
-            shape: BoxShape.circle,
-            color: AppColors.primaryLight,
+    final hole = _hole;
+    if (_hidden || hole == null) return const SizedBox.shrink();
+    final step = widget.steps[_index];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final size = constraints.biggest;
+        final radius = math.min(hole.shortestSide / 2, 20.0);
+        // Tapping anywhere dark does nothing: the person is meant to try the
+        // lit button. Four blocks around the hole, so the hole stays open and
+        // the tap goes through to the real button underneath.
+        Widget block(Rect r) => Positioned.fromRect(
+          rect: r,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            child: SizedBox.expand(),
           ),
-          child: const Icon(
-            Icons.edit_outlined,
-            size: 30,
-            color: AppColors.primaryDark,
-          ),
-        ),
-        const SizedBox(height: AppSpacing.sm + 4),
-        Wrap(
-          alignment: WrapAlignment.center,
-          spacing: 8,
-          runSpacing: 8,
+        );
+        return Stack(
           children: [
-            for (final (icon, label) in kinds)
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: AppColors.primaryLight,
-                  borderRadius: BorderRadius.circular(AppRadius.full),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(icon, size: 15, color: AppColors.primaryDark),
-                    const SizedBox(width: 5),
-                    Text(
-                      label,
-                      style: const TextStyle(
-                        fontSize: AppFont.xs,
-                        fontWeight: AppFont.bold,
-                        color: AppColors.primaryDark,
-                      ),
-                    ),
-                  ],
+            Positioned.fill(
+              child: IgnorePointer(
+                child: AnimatedBuilder(
+                  animation: _pulse,
+                  builder: (_, __) => CustomPaint(
+                    painter: _ScrimPainter(hole, radius, _pulse.value),
+                  ),
                 ),
               ),
+            ),
+            block(Rect.fromLTRB(0, 0, size.width, hole.top)),
+            block(Rect.fromLTRB(0, hole.bottom, size.width, size.height)),
+            block(Rect.fromLTRB(0, hole.top, hole.left, hole.bottom)),
+            block(Rect.fromLTRB(hole.right, hole.top, size.width, hole.bottom)),
+            // Sees the tap on the lit button without taking it from the button.
+            Positioned.fromRect(
+              rect: hole,
+              child: Listener(
+                behavior: HitTestBehavior.translucent,
+                onPointerUp: (_) => _onTappedTarget(),
+                child: const SizedBox.expand(),
+              ),
+            ),
+            _TourCard(
+              hole: hole,
+              screen: size,
+              title: step.title,
+              body: step.body,
+              step: _index,
+              total: widget.steps.length,
+              onSkip: () => _finish(finished: false),
+            ),
           ],
-        ),
-      ],
+        );
+      },
     );
   }
 }
 
-/// The eight reactions, drawn with the real reaction icons.
-class _ReactionsArt extends StatelessWidget {
-  const _ReactionsArt();
+/// The dim layer with a rounded window cut out of it, and a soft ring that
+/// pulses around the window to draw the eye.
+class _ScrimPainter extends CustomPainter {
+  _ScrimPainter(this.hole, this.radius, this.t);
+
+  final Rect hole;
+  final double radius;
+  final double t;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final window = RRect.fromRectAndRadius(hole, Radius.circular(radius));
+    final path = Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRect(Offset.zero & size)
+      ..addRRect(window);
+    canvas.drawPath(path, Paint()..color = const Color(0xB8101820));
+    final ring = window.inflate(2 + 10 * t);
+    canvas.drawRRect(
+      ring,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.5
+        ..color = Colors.white.withValues(alpha: 0.85 * (1 - t)),
+    );
+    canvas.drawRRect(
+      window,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..color = Colors.white.withValues(alpha: 0.9),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_ScrimPainter old) =>
+      old.hole != hole || old.radius != radius || old.t != t;
+}
+
+/// The instruction card with an arrow pointing at the lit button. It sits
+/// below the button, or above it when the button is low on the screen.
+class _TourCard extends StatelessWidget {
+  const _TourCard({
+    required this.hole,
+    required this.screen,
+    required this.title,
+    required this.body,
+    required this.step,
+    required this.total,
+    required this.onSkip,
+  });
+
+  final Rect hole;
+  final Size screen;
+  final String title;
+  final String body;
+  final int step;
+  final int total;
+  final VoidCallback onSkip;
+
+  static const _side = 16.0;
+  static const _arrowW = 22.0;
+  static const _arrowH = 11.0;
 
   @override
   Widget build(BuildContext context) {
-    return Wrap(
-      alignment: WrapAlignment.center,
-      spacing: 6,
-      runSpacing: 10,
-      children: [
-        for (final r in kPickerReactions)
-          SizedBox(
-            width: 74,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
+    final below = hole.center.dy < screen.height * 0.55;
+    final arrowLeft = (hole.center.dx - _side - _arrowW / 2).clamp(
+      14.0,
+      screen.width - 2 * _side - _arrowW - 14,
+    );
+    final arrow = Padding(
+      padding: EdgeInsets.only(left: arrowLeft),
+      child: CustomPaint(
+        size: const Size(_arrowW, _arrowH),
+        painter: _ArrowPainter(pointsUp: below),
+      ),
+    );
+    final card = Material(
+      color: Colors.white,
+      elevation: 6,
+      borderRadius: BorderRadius.circular(AppRadius.lg),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 8, 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
               children: [
-                ReactionBadge(r, size: 38),
-                const SizedBox(height: 4),
-                Text(
-                  r.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: AppFont.semibold,
-                    color: AppColors.textSecondary,
+                for (var i = 0; i < total; i++)
+                  Container(
+                    margin: const EdgeInsets.only(right: 5),
+                    width: i == step ? 16 : 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: i == step ? AppColors.primary : AppColors.border,
+                      borderRadius: BorderRadius.circular(3),
+                    ),
                   ),
+                const Spacer(),
+                TextButton(
+                  onPressed: onSkip,
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    foregroundColor: AppColors.textSecondary,
+                  ),
+                  child: const Text('Skip tour'),
                 ),
               ],
             ),
-          ),
-      ],
-    );
-  }
-}
-
-/// A small comment with the "Mentor answer" badge.
-class _CommentsArt extends StatelessWidget {
-  const _CommentsArt();
-
-  @override
-  Widget build(BuildContext context) {
-    Widget line(double w) => Container(
-      width: w,
-      height: 8,
-      decoration: BoxDecoration(
-        color: AppColors.border,
-        borderRadius: BorderRadius.circular(4),
-      ),
-    );
-    // A picture, not content: it keeps its own size whatever the system text
-    // size is (the title and the explanation under it still scale).
-    return MediaQuery.withNoTextScaling(
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Container(
-          width: 270,
-          padding: const EdgeInsets.all(AppSpacing.md - 2),
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(AppRadius.md),
-            border: Border.all(color: AppColors.border),
-            boxShadow: AppShadows.card,
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const CircleAvatar(
-                radius: 16,
-                backgroundColor: AppColors.primaryLight,
-                child: Icon(
-                  Icons.person_rounded,
-                  size: 18,
-                  color: AppColors.primaryDark,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.primaryLight,
-                        borderRadius: BorderRadius.circular(AppRadius.full),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.verified_rounded,
-                            size: 13,
-                            color: AppColors.primary,
-                          ),
-                          SizedBox(width: 4),
-                          Text(
-                            'Mentor answer',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: AppFont.bold,
-                              color: AppColors.primaryDark,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    line(double.infinity),
-                    const SizedBox(height: 6),
-                    line(150),
-                    const SizedBox(height: 12),
-                    const Row(
-                      children: [
-                        Icon(
-                          Icons.chat_bubble_outline_rounded,
-                          size: 16,
-                          color: AppColors.textSecondary,
-                        ),
-                        SizedBox(width: 6),
-                        Text(
-                          'Reply',
-                          style: TextStyle(
-                            fontSize: AppFont.xs,
-                            fontWeight: AppFont.semibold,
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// "Your story" with its plus, next to a story with a new-story ring.
-class _StoriesArt extends StatelessWidget {
-  const _StoriesArt();
-
-  @override
-  Widget build(BuildContext context) {
-    Widget avatar(Widget? badge) => Stack(
-      clipBehavior: Clip.none,
-      children: [
-        const CircleAvatar(
-          radius: 28,
-          backgroundColor: AppColors.primaryLight,
-          child: Icon(
-            Icons.person_rounded,
-            size: 30,
-            color: AppColors.primaryDark,
-          ),
-        ),
-        if (badge != null) Positioned(right: -2, bottom: -2, child: badge),
-      ],
-    );
-    Widget label(String t) => Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Text(
-        t,
-        style: const TextStyle(
-          fontSize: AppFont.xs,
-          fontWeight: AppFont.bold,
-          color: AppColors.textPrimary,
-        ),
-      ),
-    );
-    return FittedBox(
-      fit: BoxFit.scaleDown,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Padding(
-                padding: const EdgeInsets.all(6),
-                child: avatar(
-                  Container(
-                    width: 22,
-                    height: 22,
-                    decoration: BoxDecoration(
-                      color: AppColors.primary,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: AppColors.surface, width: 2),
-                    ),
-                    child: const Icon(
-                      Icons.add_rounded,
-                      size: 14,
-                      color: Colors.white,
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textPrimary,
                     ),
                   ),
-                ),
-              ),
-              label('Your story'),
-            ],
-          ),
-          const SizedBox(width: AppSpacing.lg),
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // The ring that marks a story you have not watched yet.
-              Container(
-                padding: const EdgeInsets.all(3),
-                decoration: const BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: SweepGradient(
-                    colors: [
-                      AppColors.primary,
-                      AppColors.accent,
-                      AppColors.primary,
+                  const SizedBox(height: 4),
+                  Text(
+                    body,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      height: 1.35,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  const Row(
+                    children: [
+                      Icon(
+                        Icons.touch_app_rounded,
+                        size: 18,
+                        color: AppColors.primary,
+                      ),
+                      SizedBox(width: 6),
+                      Text(
+                        'Try it: tap the lit button',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.primary,
+                        ),
+                      ),
                     ],
                   ),
-                ),
-                child: Container(
-                  padding: const EdgeInsets.all(3),
-                  decoration: const BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: AppColors.surface,
-                  ),
-                  child: avatar(null),
-                ),
+                ],
               ),
-              label('New story'),
-            ],
-          ),
-        ],
+            ),
+          ],
+        ),
+      ),
+    );
+    return Positioned(
+      left: _side,
+      right: _side,
+      top: below ? hole.bottom + 6 : null,
+      bottom: below ? null : screen.height - hole.top + 6,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: below ? [arrow, card] : [card, arrow],
       ),
     );
   }
+}
+
+class _ArrowPainter extends CustomPainter {
+  _ArrowPainter({required this.pointsUp});
+
+  final bool pointsUp;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path();
+    if (pointsUp) {
+      path
+        ..moveTo(0, size.height)
+        ..lineTo(size.width / 2, 0)
+        ..lineTo(size.width, size.height);
+    } else {
+      path
+        ..moveTo(0, 0)
+        ..lineTo(size.width / 2, size.height)
+        ..lineTo(size.width, 0);
+    }
+    path.close();
+    canvas.drawPath(path, Paint()..color = Colors.white);
+  }
+
+  @override
+  bool shouldRepaint(_ArrowPainter old) => old.pointsUp != pointsUp;
 }

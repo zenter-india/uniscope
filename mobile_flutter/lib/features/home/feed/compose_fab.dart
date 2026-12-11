@@ -5,6 +5,7 @@ import '../../../core/network/community_api.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../state/auth_controller.dart';
 import '../../../widgets/app_widgets.dart' show showAppSnackBar;
+import 'coach_targets.dart';
 import 'community_feed_controller.dart';
 import 'mentor_stories.dart' show storyPostsProvider;
 import 'scope_composer.dart';
@@ -228,21 +229,24 @@ class CreatePostButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return Semantics(
-      button: true,
-      label: 'Create a post',
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => _open(context, ref),
-        // 44px square: the icon is plain now, the tap area stays comfortable.
-        child: const SizedBox(
-          width: 44,
-          height: 44,
-          child: Center(
-            child: Icon(
-              Icons.edit_outlined,
-              size: kHomeHeaderIconSize,
-              color: AppColors.textPrimary,
+    return KeyedSubtree(
+      key: CoachTargets.pen,
+      child: Semantics(
+        button: true,
+        label: 'Create a post',
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => _open(context, ref),
+          // 44px square: the icon is plain now, the tap area stays comfortable.
+          child: const SizedBox(
+            width: 44,
+            height: 44,
+            child: Center(
+              child: Icon(
+                Icons.edit_outlined,
+                size: kHomeHeaderIconSize,
+                color: AppColors.textPrimary,
+              ),
             ),
           ),
         ),
