@@ -943,8 +943,10 @@ class _StoryViewerState extends State<_StoryViewer>
         behavior: HitTestBehavior.opaque,
         onTapDown: (_) => _holdStart(),
         onTapUp: _holdEnd,
+        // Tapping the reply box cancels this tap; the story must stay paused
+        // then, or it keeps running while you type.
         onTapCancel: () {
-          if (!_c.isCompleted) _c.forward();
+          if (!_c.isCompleted && !_replyFocus.hasFocus) _c.forward();
         },
         onVerticalDragEnd: (d) {
           if ((d.primaryVelocity ?? 0) > 300) Navigator.of(context).maybePop();
