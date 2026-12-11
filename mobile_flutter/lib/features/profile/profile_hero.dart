@@ -111,6 +111,7 @@ class ProfileHero extends StatelessWidget {
                       const SizedBox(height: 2),
                       Text(
                         subtitle!,
+                        textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 13,
                           color: Colors.white.withValues(alpha: 0.85),
