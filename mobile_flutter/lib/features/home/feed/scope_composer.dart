@@ -610,6 +610,7 @@ class _ComposerState extends ConsumerState<_Composer> {
                             type: _type,
                             author: widget.author,
                             fixedHeight: cardH,
+                            centerText: _align == TextAlign.center,
                             fitBody: (w, h) {
                               final pollH = poll == null
                                   ? 0.0
