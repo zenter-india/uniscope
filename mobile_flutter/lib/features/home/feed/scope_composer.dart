@@ -47,6 +47,9 @@ class _MarkController extends TextEditingController {
   _MarkController({super.text, required this.theme});
   ScopeTheme theme;
 
+  /// How much the words are scaled down to fit the card (1 = not at all).
+  double fit = 1;
+
   @override
   TextSpan buildTextSpan({
     required BuildContext context,
@@ -60,6 +63,7 @@ class _MarkController extends TextEditingController {
         style ?? const TextStyle(),
         theme,
         showMarks: true,
+        sizeOf: fit == 1 ? null : (l) => sizePx(l) * fit,
       ),
     );
   }
@@ -282,9 +286,12 @@ class _ComposerState extends ConsumerState<_Composer> {
   }
 
   /// The post text field, drawn like the post itself (same fonts and marks).
-  Widget _field(ScopeTheme t) {
+  Widget _field(ScopeTheme t, [double fit = 1]) {
+    final base = scopeTextStyle(t, _size, _bold, type: _type, font: _font);
     return TextField(
-      controller: _c..theme = t,
+      controller: _c
+        ..theme = t
+        ..fit = fit,
       focusNode: _focus,
       autofocus: true,
       minLines: 2,
@@ -292,10 +299,12 @@ class _ComposerState extends ConsumerState<_Composer> {
       textAlign: _align,
       // Line height follows the words actually on the line, not
       // the base size, so a scaled-down long text keeps tidy lines.
-      strutStyle: const StrutStyle(fontSize: 14, height: 1.3),
+      strutStyle: StrutStyle(fontSize: 14 * fit, height: 1.3),
       cursorColor: t.ink,
       inputFormatters: [RichInputFormatter(maxVisible: kMaxPostChars)],
-      style: scopeTextStyle(t, _size, _bold, type: _type, font: _font),
+      style: fit == 1
+          ? base
+          : base.copyWith(fontSize: (base.fontSize ?? 23) * fit),
       decoration: InputDecoration(
         isCollapsed: true,
         filled: false,
@@ -549,29 +558,99 @@ class _ComposerState extends ConsumerState<_Composer> {
                       // follows its width, and the words scroll inside it when
                       // there are more than fit.
                       child: LayoutBuilder(
-                        builder: (context, c) => ScopeCanvas(
-                          theme: t,
-                          type: _type,
-                          author: widget.author,
-                          fixedHeight: c.maxWidth * ScopePostCard.cardAspect,
-                          fitBody: (w, h) => ConstrainedBox(
-                            constraints: BoxConstraints(maxHeight: h),
-                            child: SingleChildScrollView(
-                              child: SizedBox(width: w, child: _field(t)),
-                            ),
-                          ),
-                          trailing: Text(
-                            '$left',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800,
-                              color: t.ink.withValues(
-                                alpha: left < 20 ? 1 : 0.6,
+                        builder: (context, c) {
+                          // A poll's options sit under the words, as in the feed.
+                          final poll = _isPoll
+                              ? ScopePoll(
+                                  options: [
+                                    for (final (i, o) in [
+                                      ..._filledOptions,
+                                      if (_filledOptions.length <
+                                          kPollMinOptions)
+                                        for (
+                                          var k = _filledOptions.length;
+                                          k < kPollMinOptions;
+                                          k++
+                                        )
+                                          'Option ${k + 1}',
+                                    ].indexed)
+                                      PollOption(id: '$i', text: o, votes: 0),
+                                  ],
+                                  totalVotes: 0,
+                                  endsAt: DateTime.now(),
+                                  closed: false,
+                                )
+                              : null;
+                          final cardH = poll == null
+                              ? c.maxWidth * ScopePostCard.cardAspect
+                              : pollCardHeight(c.maxWidth, poll, context);
+                          return ScopeCanvas(
+                            theme: t,
+                            type: _type,
+                            author: widget.author,
+                            fixedHeight: cardH,
+                            fitBody: (w, h) {
+                              final pollH = poll == null
+                                  ? 0.0
+                                  : 12.0 + pollHeight(poll, w, context);
+                              final textH = math.max(48.0, h - pollH);
+                              final base = scopeTextStyle(
+                                t,
+                                _size,
+                                _bold,
+                                type: _type,
+                                font: _font,
+                              );
+                              final fit = cardTextFit(
+                                text: _c.text,
+                                base: base,
+                                align: _align,
+                                theme: t,
+                                maxW: w,
+                                maxH: textH,
+                                scaler: MediaQuery.textScalerOf(context),
+                              );
+                              return Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      maxHeight: textH,
+                                    ),
+                                    child: SingleChildScrollView(
+                                      child: SizedBox(
+                                        width: w,
+                                        child: _field(t, fit),
+                                      ),
+                                    ),
+                                  ),
+                                  if (poll != null) ...[
+                                    const SizedBox(height: 12),
+                                    IgnorePointer(
+                                      child: PollView(
+                                        poll: poll,
+                                        theme: t,
+                                        compact: true,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              );
+                            },
+                            trailing: Text(
+                              '$left',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: t.ink.withValues(
+                                  alpha: left < 20 ? 1 : 0.6,
+                                ),
                               ),
                             ),
-                          ),
-                          body: _field(t),
-                        ),
+                            body: _field(t),
+                          );
+                        },
                       ),
                     ),
                   ),

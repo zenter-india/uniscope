@@ -484,6 +484,82 @@ class _DashedEdgePainter extends CustomPainter {
       old.color != color || old.radius != radius;
 }
 
+/// The smallest size the words shrink to on a card. Below this they would be
+/// too small to read, so the rest scrolls (writing) or is scaled down (feed).
+const kMinCardTextPx = 11.0;
+
+/// What a fixed card spends on itself: its padding, the type label, the gaps
+/// and the footer. The words get the rest.
+const kFixedCardChrome = 111.0;
+
+/// Room kept for a poll's question above its options.
+const kPollQuestionRoom = 64.0;
+
+/// Side padding of the card's words (see [ScopeCanvas]).
+const kFixedCardSide = 44.0;
+
+/// How much to scale the words (1 = not at all) so [text] fits [maxW] by
+/// [maxH]: the more letters, or the bigger the sizes, the smaller everything
+/// gets, down to [kMinCardTextPx]. The feed card and the writing card both use
+/// this, so what you write is what people see.
+double cardTextFit({
+  required String text,
+  required TextStyle base,
+  required TextAlign align,
+  required ScopeTheme theme,
+  required double maxW,
+  required double maxH,
+  required TextScaler scaler,
+}) {
+  double heightAt(double f) {
+    final tp = TextPainter(
+      text: TextSpan(
+        children: scopeSpans(
+          text,
+          f == 1 ? base : base.copyWith(fontSize: (base.fontSize ?? 23) * f),
+          theme,
+          sizeOf: (l) => sizePx(l) * f,
+        ),
+      ),
+      textAlign: align,
+      textDirection: TextDirection.ltr,
+      textScaler: scaler,
+    )..layout(maxWidth: maxW);
+    final h = tp.height;
+    tp.dispose();
+    return h;
+  }
+
+  if (heightAt(1) <= maxH) return 1.0;
+  final floor = (kMinCardTextPx / (base.fontSize ?? 23)).clamp(0.2, 1.0);
+  if (heightAt(floor) > maxH) return floor;
+  var lo = floor;
+  var hi = 1.0;
+  for (var i = 0; i < 9; i++) {
+    final mid = (lo + hi) / 2;
+    if (heightAt(mid) <= maxH) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo;
+}
+
+/// A poll card is the usual card, made taller only when its options would not
+/// fit with room left for the question (so voting always stays on the card).
+/// It depends on the options alone, so it does not change as the question is
+/// typed; a long question just shrinks to fit.
+double pollCardHeight(double width, ScopePoll poll, BuildContext context) {
+  final areaW = math.max(40.0, width - kFixedCardSide);
+  final need =
+      kFixedCardChrome +
+      kPollQuestionRoom +
+      12 +
+      pollHeight(poll, areaW, context);
+  return math.max(width * ScopePostCard.cardAspect, need);
+}
+
 TextStyle scopeTextStyle(
   ScopeTheme theme,
   int size,
@@ -554,8 +630,9 @@ class ScopePostCard extends StatelessWidget {
   final VoidCallback? onOpenAuthor;
   final VoidCallback? onChatAuthor;
 
-  /// Every card in the feed is this much taller than it is wide.
-  static const cardAspect = 1.05;
+  /// Every card in the feed is this much taller than it is wide (a poll grows
+  /// taller only as far as its options need, see [pollCardHeight]).
+  static const cardAspect = 0.6;
 
   /// The post's words at the largest size that fits [maxW] by [maxH]: the more
   /// letters (or the bigger the sizes), the smaller everything gets, so the
@@ -578,6 +655,15 @@ class ScopePostCard extends StatelessWidget {
     final textMaxH = math.max(48.0, maxH - pollH);
     final scaler = MediaQuery.textScalerOf(context);
 
+    final fit = cardTextFit(
+      text: post.text,
+      base: base,
+      align: post.align,
+      theme: theme,
+      maxW: maxW,
+      maxH: textMaxH,
+      scaler: scaler,
+    );
     TextSpan spansAt(double f) => TextSpan(
       children: scopeSpans(
         post.text,
@@ -586,33 +672,6 @@ class ScopePostCard extends StatelessWidget {
         sizeOf: (l) => sizePx(l) * f,
       ),
     );
-
-    double heightAt(double f) {
-      final tp = TextPainter(
-        text: spansAt(f),
-        textAlign: post.align,
-        textDirection: TextDirection.ltr,
-        textScaler: scaler,
-      )..layout(maxWidth: maxW);
-      final h = tp.height;
-      tp.dispose();
-      return h;
-    }
-
-    var fit = 1.0;
-    if (heightAt(1) > textMaxH) {
-      var lo = 0.3;
-      var hi = 1.0;
-      for (var i = 0; i < 9; i++) {
-        final mid = (lo + hi) / 2;
-        if (heightAt(mid) <= textMaxH) {
-          lo = mid;
-        } else {
-          hi = mid;
-        }
-      }
-      fit = lo;
-    }
 
     // The scale-down is only a safety net (the smallest size, a long poll).
     return FittedBox(
@@ -791,7 +850,9 @@ class ScopePostCard extends StatelessWidget {
               type: post.type,
               author: a.displayName,
               // c.maxWidth is already inside the card's own border.
-              fixedHeight: c.maxWidth * cardAspect,
+              fixedHeight: post.poll == null
+                  ? c.maxWidth * cardAspect
+                  : pollCardHeight(c.maxWidth, post.poll!, context),
               fitBody: (w, h) => _fitBody(context, theme, w, h),
               body: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -960,7 +1021,8 @@ double pollHeight(ScopePoll poll, double width, BuildContext context) {
     tp.dispose();
   }
   // the 2px spacer and the votes / time line
-  return h + 2 + 18 * scaler.scale(1);
+  // (a few pixels of slack: fonts differ a little between phones)
+  return h + 2 + 18 * scaler.scale(1) + 8;
 }
 
 /// The options of a poll, drawn on the post's own theme. Before the viewer
@@ -1030,6 +1092,9 @@ class _PollViewState extends State<PollView> {
                   if (!poll.closed && !poll.voted) 'tap to vote',
                   if (!poll.closed && poll.voted) 'you can change your vote',
                 ].join('  ·  '),
+                // One line in the fixed card, so its height can be planned.
+                maxLines: widget.compact ? 1 : null,
+                overflow: widget.compact ? TextOverflow.ellipsis : null,
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,

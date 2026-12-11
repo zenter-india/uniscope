@@ -58,10 +58,18 @@ void main() {
       await _open(tester, type);
       final canvas = find.byType(ScopeCanvas);
       final empty = tester.getSize(canvas);
-      expect(
-        empty.height,
-        closeTo(empty.width * ScopePostCard.cardAspect, 0.5),
-      );
+      if (type == PostType.poll) {
+        // taller only as far as its options need
+        expect(
+          empty.height,
+          greaterThanOrEqualTo(empty.width * ScopePostCard.cardAspect - 0.5),
+        );
+      } else {
+        expect(
+          empty.height,
+          closeTo(empty.width * ScopePostCard.cardAspect, 0.5),
+        );
+      }
 
       await tester.enterText(
         find.byType(TextField).first,

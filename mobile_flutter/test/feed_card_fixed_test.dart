@@ -147,7 +147,11 @@ void main() {
       expect(t.takeException(), isNull);
       final canvas = find.byType(ScopeCanvas);
       final size = t.getSize(canvas);
-      expect(size.height, closeTo(size.width * ScopePostCard.cardAspect, 0.5));
+      // A poll is the usual card, only taller when its options need room.
+      expect(
+        size.height,
+        greaterThanOrEqualTo(size.width * ScopePostCard.cardAspect - 0.5),
+      );
 
       // Whatever the words and options need is scaled down to fit, never cut.
       final box = t.getRect(canvas);
