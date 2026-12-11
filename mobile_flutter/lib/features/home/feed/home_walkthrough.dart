@@ -13,6 +13,23 @@ import 'coach_targets.dart';
 /// user, so two people sharing a phone each see it once.
 String homeWalkthroughKey(String userId) => 'home_walkthrough_seen_$userId';
 
+/// Whether the guided tour is on screen right now, so other first-time popups (the Refer and earn prompt) can wait for it instead
+/// of appearing on top of it.
+class HomeTour {
+  HomeTour._();
+  static final HomeTour instance = HomeTour._();
+
+  /// True from the moment the tour starts until it is closed or finished.
+  final ValueNotifier<bool> running = ValueNotifier(false);
+
+  void begin() => running.value = true;
+
+  void end() => running.value = false;
+
+  /// Back to the start (tests).
+  void reset() => running.value = false;
+}
+
 /// An invisible widget on Home that, the first time a person lands there,
 /// starts the guided tour, and never again.
 ///
@@ -88,9 +105,14 @@ class _HomeWalkthroughHostState extends ConsumerState<HomeWalkthroughHost> {
         return _retry();
       }
       _done = true;
+      // From here until it closes, other popups wait for the tour.
+      HomeTour.instance.begin();
       // Remember it before showing, so it really is only once.
       await storage.write(key: key, value: '1').catchError((_) {});
-      if (!mounted) return;
+      if (!mounted) {
+        HomeTour.instance.end();
+        return;
+      }
       startHomeTour(
         context,
         targetWait: widget.targetWait,
@@ -222,7 +244,11 @@ void startHomeTour(
   bool isMentor = false,
 }) {
   final overlay = Overlay.maybeOf(home, rootOverlay: true);
-  if (overlay == null) return;
+  if (overlay == null) {
+    HomeTour.instance.end();
+    return;
+  }
+  HomeTour.instance.begin();
   late final OverlayEntry entry;
   entry = OverlayEntry(
     builder: (_) => _TourOverlay(
@@ -231,6 +257,7 @@ void startHomeTour(
       targetWait: targetWait,
       onDone: ({required bool finished}) {
         entry.remove();
+        HomeTour.instance.end();
         if (finished && home.mounted) {
           ScaffoldMessenger.maybeOf(home)?.showSnackBar(
             const SnackBar(content: Text("You're all set. Enjoy Uniscope!")),

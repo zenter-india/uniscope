@@ -13,6 +13,7 @@ import 'package:go_router/go_router.dart';
 import 'package:uniscope_mobile/core/network/referrals_api.dart';
 import 'package:uniscope_mobile/core/referrals/referral_nudges.dart';
 import 'package:uniscope_mobile/core/theme/app_theme.dart';
+import 'package:uniscope_mobile/features/home/feed/home_walkthrough.dart';
 import 'package:uniscope_mobile/features/referrals/refer_home_card.dart';
 import 'package:uniscope_mobile/features/referrals/referral_prompt_host.dart';
 import 'package:uniscope_mobile/state/auth_controller.dart';
@@ -84,6 +85,7 @@ Map<String, dynamic> _summary({
 /// What the phone remembers for user "u1".
 void _remember(Map<String, dynamic> nudges) =>
     FlutterSecureStorage.setMockInitialValues({
+      homeWalkthroughKey('u1'): '1',
       'referral_nudges_u1': jsonEncode(nudges),
     });
 
@@ -142,7 +144,12 @@ Future<void> _loadAppFont(WidgetTester t) => t.runAsync(() async {
 const _host = ReferralPromptHost(delay: Duration(milliseconds: 20));
 
 void main() {
-  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  // By default the person has already seen the Home tour, so the prompt is not
+  // waiting for it; the tour tests below change that.
+  setUp(() {
+    HomeTour.instance.reset();
+    FlutterSecureStorage.setMockInitialValues({homeWalkthroughKey('u1'): '1'});
+  });
 
   group('rules', () {
     final s = ReferralsSummary.fromJson(_summary());
@@ -325,6 +332,50 @@ void main() {
   });
 
   group('prompt and celebration', () {
+    testWidgets('waits for the Home tour, then comes after it', (t) async {
+      // A new person: the tour has not been shown yet.
+      FlutterSecureStorage.setMockInitialValues({});
+      await _pump(t, _host, _summary());
+      await t.pump(const Duration(seconds: 4));
+      expect(find.text('Maybe later'), findsNothing);
+
+      // The tour starts (it marks itself seen) and is on screen.
+      await t.runAsync(
+        () => const FlutterSecureStorage().write(
+          key: homeWalkthroughKey('u1'),
+          value: '1',
+        ),
+      );
+      HomeTour.instance.begin();
+      await t.pump(const Duration(seconds: 4));
+      expect(find.text('Maybe later'), findsNothing);
+
+      // It is finished: a short pause, then the prompt.
+      HomeTour.instance.end();
+      await t.pump(const Duration(milliseconds: 500));
+      expect(find.text('Maybe later'), findsNothing);
+      await t.pump(const Duration(seconds: 4));
+      await t.pumpAndSettle();
+      expect(find.text('Maybe later'), findsOneWidget);
+    });
+
+    testWidgets('stops waiting for a tour that never starts', (t) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      await _pump(
+        t,
+        const ReferralPromptHost(
+          delay: Duration(milliseconds: 20),
+          tourWait: Duration(seconds: 5),
+        ),
+        _summary(),
+      );
+      await t.pump(const Duration(seconds: 3));
+      expect(find.text('Maybe later'), findsNothing);
+      await t.pump(const Duration(seconds: 6));
+      await t.pumpAndSettle();
+      expect(find.text('Maybe later'), findsOneWidget);
+    });
+
     testWidgets('invites a new user, once, and "Maybe later" closes it', (
       t,
     ) async {
