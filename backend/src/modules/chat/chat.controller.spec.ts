@@ -76,7 +76,12 @@ describe('ChatController', () => {
       isBlockedEitherDirection: jest.fn().mockResolvedValue(isBlocked),
     } as unknown as BlocksService;
     return Object.assign(new ChatController(chatService, blocksService, prisma), {
-      mocks: chatService,
+      // Typed as the jest mocks they really are, so `expect(mocks.x)` does not
+      // look like passing an unbound class method around (unbound-method).
+      mocks: chatService as unknown as {
+        resolveStoryRef: jest.Mock;
+        sendMessage: jest.Mock;
+      },
     });
   }
 
