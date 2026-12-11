@@ -34,12 +34,15 @@ describe('ChatController', () => {
     isBlocked = false,
     verificationStatus = VerificationStatus.VERIFIED,
     officialInChat = false,
+    storyAuthorOk = true,
   }: {
     session: ReturnType<typeof baseSession> | null;
     isBlocked?: boolean;
     verificationStatus?: VerificationStatus;
     /** One of the two people in the chat is the official Uniscope account. */
     officialInChat?: boolean;
+    /** Whether a story id the caller sends is a live story by the other person. */
+    storyAuthorOk?: boolean;
   }) {
     const prisma = {
       session: {
@@ -61,13 +64,20 @@ describe('ChatController', () => {
         .fn()
         .mockResolvedValue({ messages: [], hasMore: false }),
       sendMessage: jest.fn().mockResolvedValue({ id: 'm1' }),
+      resolveStoryRef: jest
+        .fn()
+        .mockImplementation((postId: string) =>
+          Promise.resolve(storyAuthorOk ? postId : null),
+        ),
       connectionInfo: jest.fn().mockReturnValue({}),
       markRead: jest.fn().mockResolvedValue(undefined),
     } as unknown as ChatService;
     const blocksService = {
       isBlockedEitherDirection: jest.fn().mockResolvedValue(isBlocked),
     } as unknown as BlocksService;
-    return new ChatController(chatService, blocksService, prisma);
+    return Object.assign(new ChatController(chatService, blocksService, prisma), {
+      mocks: chatService,
+    });
   }
 
   it('404s a caller who is not a party to the session (existence not leaked)', async () => {
@@ -191,5 +201,69 @@ describe('ChatController', () => {
       { text: 'hello' },
     );
     expect(result).toEqual({ id: 'm1' });
+  });
+
+  describe('replying to a story', () => {
+    const storyId = '11111111-1111-4111-8111-111111111111';
+
+    it('keeps the story and the reaction when it is a live story by the other person', async () => {
+      const controller = controllerWith({ session: baseSession() });
+      await controller.sendMessage(sessionId, { sub: aspirantId } as JwtPayload, {
+        text: 'Loved it',
+        storyPostId: storyId,
+        storyReaction: 'LOVED',
+      });
+      // the other person in the chat (not the caller) must own the story
+      expect(controller.mocks.resolveStoryRef).toHaveBeenCalledWith(
+        storyId,
+        mentorId,
+      );
+      expect(controller.mocks.sendMessage).toHaveBeenCalledWith(
+        'channel-1',
+        aspirantId,
+        'Loved it',
+        undefined,
+        { postId: storyId, reaction: 'LOVED' },
+      );
+    });
+
+    it('works the other way round: a mentor replying to a student', async () => {
+      const controller = controllerWith({ session: baseSession() });
+      await controller.sendMessage(sessionId, { sub: mentorId } as JwtPayload, {
+        text: 'Nice',
+        storyPostId: storyId,
+      });
+      expect(controller.mocks.resolveStoryRef).toHaveBeenCalledWith(
+        storyId,
+        aspirantId,
+      );
+    });
+
+    it('sends a plain message when the story has expired or is not theirs', async () => {
+      const controller = controllerWith({
+        session: baseSession(),
+        storyAuthorOk: false,
+      });
+      await controller.sendMessage(sessionId, { sub: aspirantId } as JwtPayload, {
+        text: 'Nice',
+        storyPostId: storyId,
+        storyReaction: 'LOVED',
+      });
+      expect(controller.mocks.sendMessage).toHaveBeenCalledWith(
+        'channel-1',
+        aspirantId,
+        'Nice',
+        undefined,
+        undefined,
+      );
+    });
+
+    it('does not look anything up for an ordinary message', async () => {
+      const controller = controllerWith({ session: baseSession() });
+      await controller.sendMessage(sessionId, { sub: aspirantId } as JwtPayload, {
+        text: 'hello',
+      });
+      expect(controller.mocks.resolveStoryRef).not.toHaveBeenCalled();
+    });
   });
 });

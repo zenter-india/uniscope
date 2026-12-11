@@ -14,8 +14,10 @@ class InkPicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // The colour names grow with the text size, so the row has to as well.
+    final label = MediaQuery.textScalerOf(context).scale(11) * 1.45;
     return SizedBox(
-      height: 62,
+      height: 46 + label,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         itemCount: kInkChoices.length,

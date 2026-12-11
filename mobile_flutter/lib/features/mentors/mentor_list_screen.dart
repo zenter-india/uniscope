@@ -370,12 +370,21 @@ class _MentorListScreenState extends ConsumerState<MentorListScreen> {
     // aspirant-only on the backend).
     final viewer = ref.watch(authControllerProvider).user;
     final isMentorViewer = viewer?.role == UserRole.mentor;
+    // The mentor's "Calls" switch sits in the app bar of Discover, Mentors and
+    // Sessions (not Home). The official account takes no calls.
+    final showCallsSwitch = isMentorViewer && !(viewer?.isOfficial ?? false);
 
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: GradientAppBar(
         title: const Text('Mentors'),
         actions: [
+          if (showCallsSwitch) ...[
+            const MentorCallsToggleChip(),
+            // The saved-mentors heart is aspirant-only, so here the switch is
+            // the last item; keep it off the screen edge.
+            const SizedBox(width: AppSpacing.md),
+          ],
           if (!isMentorViewer)
             IconButton(
               onPressed: () => context.push('/mentors/saved'),

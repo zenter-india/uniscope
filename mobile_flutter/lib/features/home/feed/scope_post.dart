@@ -701,9 +701,10 @@ String timeAgo(DateTime t) {
 final _markRe = RegExp(r'\*([^*\n]+)\*');
 
 /// Turns post text into spans: *word* is highlighted, and a run of words
-/// saved with a size (see rich_text.dart) is drawn at that size. While editing
-/// ([showMarks]) every character stays in the spans, so the cursor still lines
-/// up: the stars show faded and the size characters take no room.
+/// saved with a size or bold (see rich_text.dart) is drawn that way. While
+/// editing ([showMarks]) every character stays in the spans, so the cursor
+/// still lines up: the stars show faded and the size and bold characters take
+/// no room.
 ///
 /// [sizeOf] turns a size level into a font size; posts use [sizePx], a story
 /// card scales it to its own size.
@@ -733,10 +734,15 @@ List<InlineSpan> scopeSpans(
 
   final spans = <InlineSpan>[];
   final run = StringBuffer();
-  int? level;
+  var cur = kPlainRun;
   var runKind = 0; // 0 words, 1 star
   var runHot = false;
+  var runBold = false;
   int? runLevel;
+
+  // Bold words are drawn a clear step heavier than the text around them.
+  TextStyle weighted(TextStyle s, bool bold) =>
+      bold ? s.copyWith(fontWeight: boldWeightOf(s.fontWeight)) : s;
 
   TextStyle sized(TextStyle s, int? l) {
     if (l == null && fit == 1.0) return s;
@@ -751,21 +757,25 @@ List<InlineSpan> scopeSpans(
     if (runKind == 1) {
       if (showMarks) {
         final faded = base.copyWith(color: base.color?.withValues(alpha: 0.35));
-        spans.add(TextSpan(text: t, style: sized(faded, runLevel)));
+        spans.add(
+          TextSpan(text: t, style: sized(weighted(faded, runBold), runLevel)),
+        );
       }
       return;
     }
     final style = runHot
         ? base.copyWith(color: theme.markInk, backgroundColor: theme.mark)
         : base;
-    spans.add(TextSpan(text: t, style: sized(style, runLevel)));
+    spans.add(
+      TextSpan(text: t, style: sized(weighted(style, runBold), runLevel)),
+    );
   }
 
   for (var i = 0; i < text.length; i++) {
     final u = text.codeUnitAt(i);
     if (isRichMarker(u)) {
       flush();
-      level = u == kRichClose ? null : u - kRichOpenBase;
+      cur = richRunOf(u);
       if (showMarks) {
         // Invisible, but still in the text so selections stay aligned.
         spans.add(
@@ -784,13 +794,17 @@ List<InlineSpan> scopeSpans(
     final kind = star[i] ? 1 : 0;
     final isHot = hot[i];
     if (run.isNotEmpty &&
-        (kind != runKind || isHot != runHot || level != runLevel)) {
+        (kind != runKind ||
+            isHot != runHot ||
+            cur.level != runLevel ||
+            cur.bold != runBold)) {
       flush();
     }
     if (run.isEmpty) {
       runKind = kind;
       runHot = isHot;
-      runLevel = level;
+      runLevel = cur.level;
+      runBold = cur.bold;
     }
     run.write(text[i]);
   }
@@ -813,7 +827,7 @@ double textFitFactor(
   for (var i = 0; i < text.length; i++) {
     final u = text.codeUnitAt(i);
     if (isRichMarker(u)) {
-      level = u == kRichClose ? null : u - kRichOpenBase;
+      level = richRunOf(u).level;
     } else if (u != 0x2A) {
       final size = level == null ? baseSize : px(level);
       weight += size * size;
@@ -823,8 +837,8 @@ double textFitFactor(
   return math.sqrt(budget / weight);
 }
 
-/// Characters that count toward the limit (the stars and size characters are
-/// formatting, not text).
+/// Characters that count toward the limit (the stars and the size and bold
+/// characters are formatting, not text).
 int visibleLength(String text) => richVisibleLength(text);
 
 /// Post text without the formatting (for sharing as plain text).

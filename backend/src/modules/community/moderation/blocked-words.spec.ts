@@ -48,6 +48,23 @@ describe('findBlockedWords', () => {
     expect(findBlockedWords('this is *bullshit*')).toEqual(['bullshit']);
   });
 
+  it('does not read the *highlight* stars as masked letters', () => {
+    // "*all*" used to match dalla (the two stars standing in for d and a).
+    for (const ok of [
+      'we *all* want this',
+      '*all*',
+      '*also I have left some space so that we*',
+      '*all* *and* *any*',
+    ]) {
+      expect(findBlockedWords(ok)).toEqual([]);
+    }
+  });
+
+  it('still catches masked words and abuse inside a highlight', () => {
+    expect(findBlockedWords('what the f*ck')).toEqual(['f*ck']);
+    expect(findBlockedWords('you are a *bitch* today')).toEqual(['bitch']);
+  });
+
   it('returns each word once', () => {
     expect(findBlockedWords('shit shit shit')).toEqual(['shit']);
   });

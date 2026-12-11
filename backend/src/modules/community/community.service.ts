@@ -23,6 +23,7 @@ import { PrismaService } from '../../database/prisma/prisma.service.js';
 import { AvatarService } from '../avatar/avatar.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { WordListService } from './moderation/word-list.service.js';
+import { STORY_HOURS } from './story.constants.js';
 import {
   CreateCommunityBanDto,
   CreateCommunityCommentDto,
@@ -38,6 +39,7 @@ import {
 } from './dto/community.dto.js';
 import { BLOCKED_WORDS } from './moderation/blocked-words.js';
 import { findContactInfo } from './moderation/contact-info.js';
+import { visibleLength, withoutSizeMarks } from './moderation/rich-marks.js';
 import { questionForDay } from './daily-questions.js';
 import { mixByRole } from './feed-mix.js';
 
@@ -61,7 +63,6 @@ const FEED_WINDOW = 300;
 const HIGHLIGHT_DAYS = 30;
 const ADMIN_LIMIT = 50;
 /** A story shows in the Home circles for this many hours, then it is gone. */
-const STORY_HOURS = 24;
 
 /** Per-user limits, counted over the last hour, so nobody can flood the feed. */
 const POSTS_PER_HOUR = 10;
@@ -153,18 +154,6 @@ const emptyCounts = (): Record<CommunityReaction, number> => ({
   HONEST: 0,
 });
 
-/** The invisible characters that mark a run of words with its own size. */
-const SIZE_MARKS = /[-]/g;
-
-/** Text without the size characters (they split words, so strip them before
- * any word check). */
-const withoutSizeMarks = (text: string) => text.replace(SIZE_MARKS, '');
-
-/** Characters the reader sees (the *highlight* stars and size characters are
- * formatting). */
-const visibleLength = (text: string) =>
-  withoutSizeMarks(text).replace(/\*/g, '').trim().length;
-
 /** The start of a post or comment, for a notification line. */
 const snippet = (text: string, max = 60) => {
   const plain = withoutSizeMarks(text).replace(/\*/g, '').replace(/\s+/g, ' ').trim();
@@ -253,21 +242,11 @@ export class CommunityService {
     return rows.map((r) => (r.blockerId === viewerId ? r.blockedId : r.blockerId));
   }
 
-  /** Rejects text with abusive words or contact details. The 422 carries a
-   * `reason` ('ABUSE' | 'CONTACT') and the exact strings to remove in
-   * `blockedWords`, so the app can point at them. */
-  private async rejectAbuse(text: string): Promise<void> {
-    const words = await this.wordList.find(text);
-    if (words.length > 0) {
-      throw new UnprocessableEntityException({
-        statusCode: HttpStatus.UNPROCESSABLE_ENTITY,
-        error: 'Unprocessable Entity',
-        reason: 'ABUSE',
-        message:
-          'Please keep it respectful. Remove the highlighted words and try again.',
-        blockedWords: words,
-      });
-    }
+  /** Rejects text with contact details. The 422 carries `reason: 'CONTACT'`
+   * and the exact strings to remove in `blockedWords`, so the app can point at
+   * them. Abusive words are NOT rejected: people are free to post, and the app
+   * warns them strictly (permanent account restriction) before they do. */
+  private rejectAbuse(text: string): void {
     const contacts = findContactInfo(text);
     if (contacts.length > 0) {
       throw new UnprocessableEntityException({
@@ -327,14 +306,14 @@ export class CommunityService {
     }
   }
 
-  private async checkPostText(text: string): Promise<string> {
+  private checkPostText(text: string): string {
     const trimmed = text.trim();
     const visible = visibleLength(trimmed);
     if (visible === 0) throw new BadRequestException('Write something first.');
     if (visible > MAX_POST_CHARS) {
       throw new BadRequestException(`Keep it under ${MAX_POST_CHARS} characters.`);
     }
-    await this.rejectAbuse(withoutSizeMarks(trimmed));
+    this.rejectAbuse(withoutSizeMarks(trimmed));
     return trimmed;
   }
 
@@ -448,7 +427,7 @@ export class CommunityService {
   }
 
   /** Trims, checks and returns a poll's options (2 to 4, all different, clean). */
-  private async checkPollOptions(raw: string[] | undefined): Promise<string[]> {
+  private checkPollOptions(raw: string[] | undefined): string[] {
     const options = (raw ?? []).map((o) => o.replace(/\s+/g, ' ').trim());
     if (options.length < POLL_MIN_OPTIONS || options.length > POLL_MAX_OPTIONS) {
       throw new BadRequestException(
@@ -466,7 +445,7 @@ export class CommunityService {
     if (new Set(options.map((o) => o.toLowerCase())).size !== options.length) {
       throw new BadRequestException('Each option must be different.');
     }
-    for (const o of options) await this.rejectAbuse(o);
+    for (const o of options) this.rejectAbuse(o);
     return options;
   }
 
@@ -704,12 +683,12 @@ export class CommunityService {
 
   async createPost(userId: string, dto: CreateCommunityPostDto): Promise<CommunityPostResponse> {
     await this.assertCanWrite(userId);
-    const text = await this.checkPostText(dto.text);
+    const text = this.checkPostText(dto.text);
     const isPoll = dto.type === CommunityPostType.POLL;
     if (!isPoll && (dto.options || dto.pollDays !== undefined)) {
       throw new BadRequestException('Only polls have options.');
     }
-    const options = isPoll ? await this.checkPollOptions(dto.options) : [];
+    const options = isPoll ? this.checkPollOptions(dto.options) : [];
     await this.assertUnderLimit('post', userId);
     const row = await this.prisma.communityPost.create({
       data: {
@@ -741,7 +720,7 @@ export class CommunityService {
     const post = await this.findVisiblePost(id);
     if (post.authorId !== userId) throw new ForbiddenException('You can only edit your own posts.');
     await this.assertCanWrite(userId);
-    const text = dto.text !== undefined ? await this.checkPostText(dto.text) : undefined;
+    const text = dto.text !== undefined ? this.checkPostText(dto.text) : undefined;
 
     const isPoll = post.type === CommunityPostType.POLL;
     if (dto.type && (dto.type === CommunityPostType.POLL) !== isPoll) {
@@ -752,7 +731,7 @@ export class CommunityService {
     let newOptions: string[] | undefined;
     if (dto.options) {
       if (!isPoll) throw new BadRequestException('Only polls have options.');
-      newOptions = await this.checkPollOptions(dto.options);
+      newOptions = this.checkPollOptions(dto.options);
       const votes = await this.prisma.communityPollVote.count({ where: { postId: id } });
       if (votes > 0) {
         throw new ConflictException("The options can't change once people have voted.");
@@ -1043,7 +1022,7 @@ export class CommunityService {
     await this.assertCanWrite(userId);
     const text = dto.text.trim();
     if (!text) throw new BadRequestException('Write something first.');
-    await this.rejectAbuse(text);
+    this.rejectAbuse(text);
 
     // Replies are one level deep: a reply to a reply goes under the same
     // top-level comment, but the person replied to is still notified.

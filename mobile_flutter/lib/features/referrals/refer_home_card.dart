@@ -10,7 +10,8 @@ import '../home/feed/scope_post_card.dart' show LensPainter;
 
 /// UNI-43 — the Refer & Earn card at the top of Home. Bigger and brighter than
 /// the small card on Wallet: it says what you earn, shows how you're doing
-/// once you've started, and has a clear "Invite now" button.
+/// once you've started, and has a clear "Invite now" button. Kept compact so
+/// the posts below it stay in view.
 /// Hidden while an admin has paused the programme, and until the summary has
 /// loaded (it never blocks or delays the screen).
 class ReferHomeCard extends ConsumerWidget {
@@ -64,7 +65,7 @@ class ReferHomeCard extends ConsumerWidget {
                     ),
                   ),
                   Padding(
-                    padding: const EdgeInsets.all(AppSpacing.md + 2),
+                    padding: const EdgeInsets.all(AppSpacing.md - 2),
                     child: Row(
                       children: [
                         Expanded(
@@ -75,7 +76,7 @@ class ReferHomeCard extends ConsumerWidget {
                                 Container(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 8,
-                                    vertical: 2,
+                                    vertical: 1,
                                   ),
                                   decoration: BoxDecoration(
                                     color: AppColors.accent,
@@ -91,7 +92,7 @@ class ReferHomeCard extends ConsumerWidget {
                                     ),
                                   ),
                                 ),
-                                const SizedBox(height: 6),
+                                const SizedBox(height: 4),
                               ],
                               Text.rich(
                                 TextSpan(
@@ -101,7 +102,7 @@ class ReferHomeCard extends ConsumerWidget {
                                       text: reward,
                                       style: const TextStyle(
                                         color: AppColors.accent,
-                                        fontSize: AppFont.xxl,
+                                        fontSize: AppFont.xl,
                                         fontWeight: AppFont.extraBold,
                                       ),
                                     ),
@@ -111,13 +112,13 @@ class ReferHomeCard extends ConsumerWidget {
                                   ],
                                 ),
                                 style: const TextStyle(
-                                  fontSize: AppFont.lg,
+                                  fontSize: AppFont.md,
                                   fontWeight: AppFont.bold,
                                   color: Colors.white,
                                   height: 1.2,
                                 ),
                               ),
-                              const SizedBox(height: 4),
+                              const SizedBox(height: 2),
                               Text(
                                 started
                                     ? '${summary.earnedLabel} earned · ${summary.invitedCount} invited · ${summary.waitingCount} waiting'
@@ -127,11 +128,11 @@ class ReferHomeCard extends ConsumerWidget {
                                   color: Colors.white,
                                 ),
                               ),
-                              const SizedBox(height: AppSpacing.sm),
+                              const SizedBox(height: 6),
                               Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 14,
-                                  vertical: 8,
+                                  vertical: 6,
                                 ),
                                 decoration: BoxDecoration(
                                   color: Colors.white,
@@ -153,7 +154,7 @@ class ReferHomeCard extends ConsumerWidget {
                                     const SizedBox(width: 4),
                                     const Icon(
                                       Icons.arrow_forward_rounded,
-                                      size: 16,
+                                      size: 15,
                                       color: AppColors.primaryDark,
                                     ),
                                   ],
@@ -164,12 +165,12 @@ class ReferHomeCard extends ConsumerWidget {
                         ),
                         const SizedBox(width: AppSpacing.sm),
                         Container(
-                          width: 68,
-                          height: 68,
+                          width: 52,
+                          height: 52,
                           decoration: BoxDecoration(
                             color: AppColors.accent,
                             shape: BoxShape.circle,
-                            border: Border.all(color: Colors.white, width: 3),
+                            border: Border.all(color: Colors.white, width: 2.5),
                             boxShadow: const [
                               BoxShadow(
                                 color: Color(0x33000000),
@@ -181,7 +182,7 @@ class ReferHomeCard extends ConsumerWidget {
                           child: const Icon(
                             Icons.card_giftcard_rounded,
                             color: Colors.white,
-                            size: 36,
+                            size: 28,
                           ),
                         ),
                       ],

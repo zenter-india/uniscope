@@ -134,6 +134,8 @@ class ScopeCanvas extends StatelessWidget {
     required this.body,
     this.minHeight,
     this.trailing,
+    this.fixedHeight,
+    this.fitBody,
   });
 
   final ScopeTheme theme;
@@ -146,6 +148,21 @@ class ScopeCanvas extends StatelessWidget {
 
   /// Shown at the right of the footer (the composer puts the counter here).
   final Widget? trailing;
+
+  /// When set (the feed), the card is exactly this tall for every post, and the
+  /// words are made to fit the room left for them through [fitBody], which is
+  /// given that room's width and height.
+  final double? fixedHeight;
+  final Widget Function(double maxWidth, double maxHeight)? fitBody;
+
+  /// The words' room on a fixed-height card: [fitBody] fitted into what is left
+  /// after the label and the footer, a short text sitting at the left middle.
+  Widget _fixedArea() => LayoutBuilder(
+    builder: (_, c) => Align(
+      alignment: Alignment.centerLeft,
+      child: fitBody != null ? fitBody!(c.maxWidth, c.maxHeight) : body,
+    ),
+  );
 
   Widget _typeChip(Color ink) {
     // Ask and poll wear a solid pill in the type's colour; the rest a tile.
@@ -259,9 +276,56 @@ class ScopeCanvas extends StatelessWidget {
   Widget build(BuildContext context) {
     final ink = theme.ink;
     final isTip = type == PostType.tip;
+    final fixed = fixedHeight != null;
 
     // A tip is a short sticker: a round bolt beside the words, a dashed edge.
-    final Widget content = isTip
+    final Widget content = isTip && fixed
+        ? Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 18, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: type.accent,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(type.icon, size: 22, color: Colors.white),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'QUICK TIP',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 1.2,
+                                color: ink.withValues(alpha: 0.75),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Expanded(child: _fixedArea()),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                _footer(ink),
+              ],
+            ),
+          )
+        : isTip
         ? Padding(
             padding: const EdgeInsets.fromLTRB(16, 14, 18, 10),
             child: Column(
@@ -301,6 +365,20 @@ class ScopeCanvas extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 10),
+                _footer(ink),
+              ],
+            ),
+          )
+        : fixed
+        ? Padding(
+            padding: const EdgeInsets.fromLTRB(22, 18, 22, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Align(alignment: Alignment.centerLeft, child: _typeChip(ink)),
+                const SizedBox(height: 12),
+                Expanded(child: _fixedArea()),
+                const SizedBox(height: 12),
                 _footer(ink),
               ],
             ),
@@ -347,21 +425,33 @@ class ScopeCanvas extends StatelessWidget {
                   type.canvasRadius,
                 )
               : null,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              minHeight: minHeight ?? type.canvasMinHeight,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // An insight has a thick bar of its colour along the top.
-                if (type == PostType.insight)
-                  Container(height: 6, color: type.accent),
-                content,
-              ],
-            ),
-          ),
+          child: fixed
+              ? SizedBox(
+                  height: fixedHeight,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (type == PostType.insight)
+                        Container(height: 6, color: type.accent),
+                      Expanded(child: content),
+                    ],
+                  ),
+                )
+              : ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minHeight: minHeight ?? type.canvasMinHeight,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // An insight has a thick bar of its colour along the top.
+                      if (type == PostType.insight)
+                        Container(height: 6, color: type.accent),
+                      content,
+                    ],
+                  ),
+                ),
         ),
       ),
     );
@@ -464,6 +554,86 @@ class ScopePostCard extends StatelessWidget {
   final VoidCallback? onOpenAuthor;
   final VoidCallback? onChatAuthor;
 
+  /// Every card in the feed is this much taller than it is wide.
+  static const cardAspect = 1.05;
+
+  /// The post's words at the largest size that fits [maxW] by [maxH]: the more
+  /// letters (or the bigger the sizes), the smaller everything gets, so the
+  /// words never run out of the card. A poll's options sit under the words.
+  Widget _fitBody(
+    BuildContext context,
+    ScopeTheme theme,
+    double maxW,
+    double maxH,
+  ) {
+    final base = scopeTextStyle(
+      theme,
+      post.size,
+      post.bold,
+      type: post.type,
+      font: postFontAt(fontOf(post.theme)),
+    );
+    final poll = post.poll;
+    final pollH = poll == null ? 0.0 : 16.0 + poll.options.length * 52.0;
+    final textMaxH = math.max(48.0, maxH - pollH);
+    final scaler = MediaQuery.textScalerOf(context);
+
+    TextSpan spansAt(double f) => TextSpan(
+      children: scopeSpans(
+        post.text,
+        f == 1 ? base : base.copyWith(fontSize: (base.fontSize ?? 23) * f),
+        theme,
+        sizeOf: (l) => sizePx(l) * f,
+      ),
+    );
+
+    double heightAt(double f) {
+      final tp = TextPainter(
+        text: spansAt(f),
+        textAlign: post.align,
+        textDirection: TextDirection.ltr,
+        textScaler: scaler,
+      )..layout(maxWidth: maxW);
+      final h = tp.height;
+      tp.dispose();
+      return h;
+    }
+
+    var fit = 1.0;
+    if (heightAt(1) > textMaxH) {
+      var lo = 0.3;
+      var hi = 1.0;
+      for (var i = 0; i < 9; i++) {
+        final mid = (lo + hi) / 2;
+        if (heightAt(mid) <= textMaxH) {
+          lo = mid;
+        } else {
+          hi = mid;
+        }
+      }
+      fit = lo;
+    }
+
+    // The scale-down is only a safety net (the smallest size, a long poll).
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: SizedBox(
+        width: maxW,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text.rich(spansAt(fit), textAlign: post.align),
+            if (poll != null) ...[
+              const SizedBox(height: 16),
+              PollView(poll: poll, theme: theme, onVote: onVote),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   (Color, Color) get _roleColors => switch (post.author.role) {
     'MENTOR' => (AppColors.primaryLight, AppColors.primaryDark),
     'ASPIRANT' => (const Color(0xFFEDE7FF), const Color(0xFF4A3F9A)),
@@ -475,8 +645,11 @@ class ScopePostCard extends StatelessWidget {
     final theme = post.scopeTheme;
     final a = post.author;
     final (roleBg, roleFg) = _roleColors;
+    // The coloured card runs edge to edge; the rows around it keep their own
+    // side room.
+    const side = EdgeInsets.symmetric(horizontal: 14);
     return Container(
-      padding: const EdgeInsets.fromLTRB(14, 14, 14, 8),
+      padding: const EdgeInsets.fromLTRB(0, 14, 0, 8),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(28),
@@ -492,245 +665,259 @@ class ScopePostCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              GestureDetector(
-                onTap: onOpenAuthor,
-                child: AppAvatar(
-                  name: a.displayName,
-                  size: 42,
-                  solid: true,
-                  avatarUrl: a.avatarUrl,
+          Padding(
+            padding: side,
+            child: Row(
+              children: [
+                GestureDetector(
+                  onTap: onOpenAuthor,
+                  child: AppAvatar(
+                    name: a.displayName,
+                    size: 42,
+                    solid: true,
+                    avatarUrl: a.avatarUrl,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: GestureDetector(
-                            onTap: onOpenAuthor,
-                            child: Text(
-                              a.displayName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 14.5,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.textPrimary,
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: GestureDetector(
+                              onTap: onOpenAuthor,
+                              child: Text(
+                                a.displayName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 14.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.textPrimary,
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                        if (a.isMentor && a.isVerified) ...[
-                          const SizedBox(width: 3),
-                          const Icon(
-                            Icons.verified_rounded,
-                            size: 15,
-                            color: AppColors.primary,
-                          ),
-                        ],
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: roleBg,
-                            borderRadius: BorderRadius.circular(99),
-                          ),
-                          child: Text(
-                            a.roleLabel,
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w800,
-                              color: roleFg,
+                          if (a.isMentor && a.isVerified) ...[
+                            const SizedBox(width: 3),
+                            const Icon(
+                              Icons.verified_rounded,
+                              size: 15,
+                              color: AppColors.primary,
+                            ),
+                          ],
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: roleBg,
+                              borderRadius: BorderRadius.circular(99),
+                            ),
+                            child: Text(
+                              a.roleLabel,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                                color: roleFg,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
-                    ),
-                    Text(
-                      [
-                        if (a.detail.isNotEmpty) a.detail,
-                        timeAgo(post.createdAt),
-                        if (post.editedAt != null) 'edited',
-                      ].join('  ·  '),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.textSecondary,
+                        ],
                       ),
-                    ),
-                  ],
-                ),
-              ),
-              PopupMenuButton<String>(
-                tooltip: 'More',
-                icon: const Icon(
-                  Icons.more_horiz_rounded,
-                  color: AppColors.textSecondary,
-                ),
-                onSelected: (v) => switch (v) {
-                  'delete' => onDelete?.call(),
-                  'profile' => onOpenAuthor?.call(),
-                  'chat' => onChatAuthor?.call(),
-                  _ => onReport?.call(),
-                },
-                itemBuilder: (_) => post.mine
-                    ? const [
-                        PopupMenuItem(
-                          value: 'delete',
-                          child: Text('Delete post'),
+                      Text(
+                        [
+                          if (a.detail.isNotEmpty) a.detail,
+                          timeAgo(post.createdAt),
+                          if (post.editedAt != null) 'edited',
+                        ].join('  ·  '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.textSecondary,
                         ),
-                      ]
-                    : [
-                        if (onOpenAuthor != null)
-                          const PopupMenuItem(
-                            value: 'profile',
-                            child: Text('View profile'),
+                      ),
+                    ],
+                  ),
+                ),
+                PopupMenuButton<String>(
+                  tooltip: 'More',
+                  icon: const Icon(
+                    Icons.more_horiz_rounded,
+                    color: AppColors.textSecondary,
+                  ),
+                  onSelected: (v) => switch (v) {
+                    'delete' => onDelete?.call(),
+                    'profile' => onOpenAuthor?.call(),
+                    'chat' => onChatAuthor?.call(),
+                    _ => onReport?.call(),
+                  },
+                  itemBuilder: (_) => post.mine
+                      ? const [
+                          PopupMenuItem(
+                            value: 'delete',
+                            child: Text('Delete post'),
                           ),
-                        if (onChatAuthor != null)
+                        ]
+                      : [
+                          if (onOpenAuthor != null)
+                            const PopupMenuItem(
+                              value: 'profile',
+                              child: Text('View profile'),
+                            ),
+                          if (onChatAuthor != null)
+                            const PopupMenuItem(
+                              value: 'chat',
+                              child: Text('Chat with mentor'),
+                            ),
                           const PopupMenuItem(
-                            value: 'chat',
-                            child: Text('Chat with mentor'),
+                            value: 'report',
+                            child: Text('Report post'),
                           ),
-                        const PopupMenuItem(
-                          value: 'report',
-                          child: Text('Report post'),
-                        ),
-                      ],
-              ),
-            ],
+                        ],
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 10),
-          ScopeCanvas(
-            theme: theme,
-            type: post.type,
-            author: a.displayName,
-            body: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text.rich(
-                  TextSpan(
-                    children: scopeSpans(
-                      post.text,
-                      scopeTextStyle(
+          LayoutBuilder(
+            builder: (context, c) => ScopeCanvas(
+              theme: theme,
+              type: post.type,
+              author: a.displayName,
+              // c.maxWidth is already inside the card's own border.
+              fixedHeight: c.maxWidth * cardAspect,
+              fitBody: (w, h) => _fitBody(context, theme, w, h),
+              body: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text.rich(
+                    TextSpan(
+                      children: scopeSpans(
+                        post.text,
+                        scopeTextStyle(
+                          theme,
+                          post.size,
+                          post.bold,
+                          type: post.type,
+                          font: postFontAt(fontOf(post.theme)),
+                        ),
                         theme,
-                        post.size,
-                        post.bold,
-                        type: post.type,
-                        font: postFontAt(fontOf(post.theme)),
                       ),
-                      theme,
                     ),
+                    textAlign: post.align,
                   ),
-                  textAlign: post.align,
-                ),
-                if (post.poll != null) ...[
-                  const SizedBox(height: 16),
-                  PollView(poll: post.poll!, theme: theme, onVote: onVote),
+                  if (post.poll != null) ...[
+                    const SizedBox(height: 16),
+                    PollView(poll: post.poll!, theme: theme, onVote: onVote),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
           if (talkLabel != null && onTalk != null) ...[
             const SizedBox(height: 10),
-            Material(
-              color: const Color(0xFFE6F3F1),
-              shape: const StadiumBorder(),
-              child: InkWell(
-                customBorder: const StadiumBorder(),
-                onTap: onTalk,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 11,
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Icon(
-                        Icons.call_rounded,
-                        size: 17,
-                        color: AppColors.primaryDark,
-                      ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          talkLabel!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.primaryDark,
+            Padding(
+              padding: side,
+              child: Material(
+                color: const Color(0xFFE6F3F1),
+                shape: const StadiumBorder(),
+                child: InkWell(
+                  customBorder: const StadiumBorder(),
+                  onTap: onTalk,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 11,
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(
+                          Icons.call_rounded,
+                          size: 17,
+                          color: AppColors.primaryDark,
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            talkLabel!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.primaryDark,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
           ],
           const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      // Tap = Spark (tap again to take it back); press and hold
-                      // to pick another reaction.
-                      Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: _ReactionChip(post: post, onReact: onReact),
-                      ),
-                      _CountChip(
-                        icon: Icons.chat_bubble_outline_rounded,
-                        count: post.commentCount,
-                        tooltip: 'Comments',
-                        onTap: onComments,
-                      ),
-                    ],
+          Padding(
+            padding: side,
+            child: Row(
+              children: [
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        // Tap = Spark (tap again to take it back); press and hold
+                        // to pick another reaction.
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: _ReactionChip(post: post, onReact: onReact),
+                        ),
+                        _CountChip(
+                          icon: Icons.chat_bubble_outline_rounded,
+                          count: post.commentCount,
+                          tooltip: 'Comments',
+                          onTap: onComments,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              IconButton(
-                tooltip: post.saved ? 'Remove from saved' : 'Save post',
-                visualDensity: VisualDensity.compact,
-                onPressed: onSave,
-                icon: Icon(
-                  post.saved
-                      ? Icons.bookmark_rounded
-                      : Icons.bookmark_border_rounded,
-                  color: post.saved
-                      ? AppColors.primary
-                      : AppColors.textSecondary,
-                ),
-              ),
-              IconButton(
-                tooltip: 'Share',
-                visualDensity: VisualDensity.compact,
-                onPressed: onShare,
-                // A paper plane, like LinkedIn and Instagram: "send this to someone".
-                icon: Transform.rotate(
-                  angle: -0.45,
-                  child: const Icon(
-                    Icons.send_outlined,
-                    size: 22,
-                    color: AppColors.textSecondary,
+                IconButton(
+                  tooltip: post.saved ? 'Remove from saved' : 'Save post',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onSave,
+                  icon: Icon(
+                    post.saved
+                        ? Icons.bookmark_rounded
+                        : Icons.bookmark_border_rounded,
+                    color: post.saved
+                        ? AppColors.primary
+                        : AppColors.textSecondary,
                   ),
                 ),
-              ),
-            ],
+                IconButton(
+                  tooltip: 'Share',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onShare,
+                  // A paper plane, like LinkedIn and Instagram: "send this to someone".
+                  icon: Transform.rotate(
+                    angle: -0.45,
+                    child: const Icon(
+                      Icons.send_outlined,
+                      size: 22,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),

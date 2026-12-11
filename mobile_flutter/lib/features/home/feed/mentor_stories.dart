@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
@@ -15,10 +16,13 @@ import '../../../core/theme/app_theme.dart';
 import '../../../state/auth_controller.dart';
 import '../../../widgets/app_widgets.dart';
 import '../../sessions/call_request_sheet.dart' show showCallRequestSheet;
+import '../../sessions/session_list_screen.dart' show sessionsListProvider;
 import '../../mentors/mentor_list_screen.dart'
     show kNoMentorFilters, mentorsListProvider;
 import '../../profile/profile_options.dart' show kStreamOptions;
 import 'compose_fab.dart' show composeFromHome;
+import 'reaction_badge.dart' show ReactionBadge;
+import 'story_reply.dart';
 import 'rich_text.dart';
 import 'scope_post.dart';
 import 'story_composer.dart' show StoryMomentCard;
@@ -256,6 +260,16 @@ class _MentorStoriesRowState extends ConsumerState<MentorStoriesRow> {
 
   Future<void> _open(List<_Story> stories, int start) async {
     var deleted = false;
+    // The reply bar needs the chats list (a mentor can only reply to a student
+    // they share a session with): keep it loaded while the viewer is open.
+    final keepSessions = ref.listenManual(sessionsListProvider, (_, __) {});
+    try {
+      await ref.read(sessionsListProvider.future);
+    } catch (_) {}
+    if (!mounted) {
+      keepSessions.close();
+      return;
+    }
     await Navigator.of(context, rootNavigator: true).push(
       PageRouteBuilder<void>(
         opaque: true,
@@ -267,6 +281,8 @@ class _MentorStoriesRowState extends ConsumerState<MentorStoriesRow> {
           canTalk:
               ref.read(authControllerProvider).user?.role == UserRole.aspirant,
           onTalk: _talk,
+          canReplyTo: _canReplyTo,
+          onReply: _reply,
           onSeen: (s) {
             if (s.hasPosts) _seen.add(s.id);
           },
@@ -286,9 +302,57 @@ class _MentorStoriesRowState extends ConsumerState<MentorStoriesRow> {
             FadeTransition(opacity: a, child: child),
       ),
     );
+    keepSessions.close();
     if (!mounted) return;
     setState(() {});
     if (deleted) showAppSnackBar(context, 'Story deleted.');
+  }
+
+  /// Whether the viewer can message this person from their story. Chat only
+  /// exists between a student and a mentor: a student can message any mentor,
+  /// a mentor only a student they already share a session with.
+  bool _canReplyTo(_Story s) {
+    final me = ref.read(authControllerProvider).user;
+    if (me == null || s.mine || me.isOfficial) return false;
+    if (me.role == UserRole.mentor) {
+      final sessions = ref.read(sessionsListProvider).asData?.value;
+      return !s.isMentor &&
+          (sessions?.any((x) => x.aspirantId == s.id) ?? false);
+    }
+    return s.isMentor;
+  }
+
+  /// Sends a typed reply or a reaction. A reaction is also kept on the story
+  /// post itself (so the author sees it with the others); the message goes to
+  /// the author's chat in the background. Returns a message to show when it
+  /// failed, null when it worked.
+  Future<String?> _reply(
+    _Story story,
+    _Slide slide, {
+    String? text,
+    Reaction? reaction,
+  }) async {
+    final postId = slide.postId;
+    try {
+      if (reaction != null && postId != null && slide.moment == null) {
+        await ref.read(communityApiProvider).react(postId, reaction);
+      }
+    } on CommunityException catch (e) {
+      return e.message;
+    } catch (_) {
+      return 'Could not send that. Try again.';
+    }
+    if (!_canReplyTo(story)) return null;
+    final body = text ?? reaction?.label;
+    if (body == null || body.trim().isEmpty) return null;
+    return sendStoryReply(
+      ref,
+      authorId: story.id,
+      authorIsMentor: story.isMentor,
+      postId: postId != null && slide.moment == null ? postId : null,
+      text: body.trim(),
+      reaction: reaction,
+    );
   }
 
   /// Opens the call-request sheet for the mentor whose story was playing.
@@ -351,7 +415,7 @@ class _MentorStoriesRowState extends ConsumerState<MentorStoriesRow> {
               child: Text(
                 'Stories',
                 style: TextStyle(
-                  fontSize: 17,
+                  fontSize: 13,
                   fontWeight: FontWeight.w800,
                   color: AppColors.textPrimary,
                 ),
@@ -365,7 +429,7 @@ class _MentorStoriesRowState extends ConsumerState<MentorStoriesRow> {
               ),
               child: const Text(
                 'All mentors',
-                style: TextStyle(fontWeight: FontWeight.w800),
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
               ),
             ),
           ],
@@ -640,8 +704,21 @@ class _StoryViewer extends StatefulWidget {
     required this.canTalk,
     required this.onTalk,
     required this.onDelete,
+    required this.canReplyTo,
+    required this.onReply,
   });
   final List<_Story> stories;
+
+  /// Whether a reply bar is offered under this person's story, and how a reply
+  /// or reaction is sent (returns an error message, or null when it worked).
+  final bool Function(_Story story) canReplyTo;
+  final Future<String?> Function(
+    _Story story,
+    _Slide slide, {
+    String? text,
+    Reaction? reaction,
+  })
+  onReply;
   final int start;
 
   /// Deletes the story post with this id; true when it worked.
@@ -669,17 +746,68 @@ class _StoryViewerState extends State<_StoryViewer>
           if (s == AnimationStatus.completed) _next();
         });
 
+  final _replyText = TextEditingController();
+  final _replyFocus = FocusNode();
+  Timer? _noteTimer;
+  String? _note;
+
   @override
   void initState() {
     super.initState();
     widget.onSeen(_s);
     _c.forward();
+    _replyFocus.addListener(() {
+      // The story waits while you type, like Instagram.
+      if (_replyFocus.hasFocus) {
+        _c.stop();
+      } else if (mounted && !_c.isCompleted) {
+        _c.forward();
+      }
+    });
   }
 
   @override
   void dispose() {
+    _noteTimer?.cancel();
+    _replyText.dispose();
+    _replyFocus.dispose();
     _c.dispose();
     super.dispose();
+  }
+
+  void _flash(String note) {
+    _noteTimer?.cancel();
+    setState(() => _note = note);
+    _noteTimer = Timer(const Duration(milliseconds: 1800), () {
+      if (mounted) setState(() => _note = null);
+    });
+  }
+
+  /// Sends what was typed (or a tapped reaction) without leaving the story.
+  Future<void> _sendReply(_Slide slide, {Reaction? reaction}) async {
+    final text = reaction == null ? _replyText.text.trim() : null;
+    if (reaction == null && (text == null || text.isEmpty)) return;
+    final story = _s;
+    if (reaction == null) {
+      _replyText.clear();
+      _replyFocus.unfocus();
+    }
+    final canDm = widget.canReplyTo(story);
+    _flash(
+      reaction != null
+          ? (canDm ? 'Reaction sent' : 'Reacted')
+          : 'Sent to ${story.name}',
+    );
+    final error = await widget.onReply(
+      story,
+      slide,
+      text: text,
+      reaction: reaction,
+    );
+    if (error != null && mounted) {
+      setState(() => _note = null);
+      showAppSnackBar(context, error);
+    }
   }
 
   _Story get _s => widget.stories[_story];
@@ -726,6 +854,11 @@ class _StoryViewerState extends State<_StoryViewer>
 
   void _holdEnd(TapUpDetails d) {
     _hold.stop();
+    if (_replyFocus.hasFocus) {
+      // A tap outside the reply bar only puts the keyboard away.
+      _replyFocus.unfocus();
+      return;
+    }
     final held = _hold.elapsed > const Duration(milliseconds: 250);
     if (held) {
       _c.forward();
@@ -793,6 +926,9 @@ class _StoryViewerState extends State<_StoryViewer>
   Widget build(BuildContext context) {
     final slide = _s.slides[_slide];
     final isPost = slide.postId != null && slide.moment == null;
+    final canReply = widget.canReplyTo(_s);
+    // Reactions need a post to react on, or a chat to be sent to.
+    final showReply = !_s.mine && (isPost || canReply);
     final ink = slide.ink ?? Colors.white;
     final colors =
         slide.colors ??
@@ -936,138 +1072,299 @@ class _StoryViewerState extends State<_StoryViewer>
                       ),
                     ],
                   ),
-                  const Spacer(),
-                  AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 250),
-                    child: slide.moment != null
-                        ? SizedBox(
-                            key: ValueKey('$_story-$_slide'),
-                            width: double.infinity,
-                            child: StoryMomentCard(
-                              moment: slide.moment!,
-                              colors: colors,
-                              ink: ink,
-                              big: true,
-                              font: slide.font,
-                              level: slide.level,
+                  Expanded(
+                    child: Align(
+                      alignment: const Alignment(-1, -0.35),
+                      child: SingleChildScrollView(
+                        physics: const ClampingScrollPhysics(),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 250),
+                              child: slide.moment != null
+                                  ? SizedBox(
+                                      key: ValueKey('$_story-$_slide'),
+                                      width: double.infinity,
+                                      child: StoryMomentCard(
+                                        moment: slide.moment!,
+                                        colors: colors,
+                                        ink: ink,
+                                        big: true,
+                                        font: slide.font,
+                                        level: slide.level,
+                                      ),
+                                    )
+                                  : Column(
+                                      key: ValueKey('$_story-$_slide'),
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        if (slide.title != null) ...[
+                                          Text(
+                                            slide.title!,
+                                            style: TextStyle(
+                                              color: ink,
+                                              fontSize: 32,
+                                              height: 1.1,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 14),
+                                        ],
+                                        Text(
+                                          slide.body,
+                                          maxLines: 12,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: ink,
+                                            fontSize: isPost ? 26 : 17,
+                                            height: isPost ? 1.3 : 1.4,
+                                            fontWeight: isPost
+                                                ? FontWeight.w700
+                                                : FontWeight.w400,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                             ),
-                          )
-                        : Column(
-                            key: ValueKey('$_story-$_slide'),
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              if (slide.title != null) ...[
-                                Text(
-                                  slide.title!,
-                                  style: TextStyle(
-                                    color: ink,
-                                    fontSize: 32,
-                                    height: 1.1,
-                                    fontWeight: FontWeight.w800,
+                            const SizedBox(height: 22),
+                            Wrap(
+                              spacing: 10,
+                              runSpacing: 10,
+                              children: [
+                                if (widget.canTalk && _s.callsOn && !_s.mine)
+                                  Material(
+                                    color: Colors.transparent,
+                                    shape: StadiumBorder(
+                                      side: BorderSide(color: ink),
+                                    ),
+                                    child: InkWell(
+                                      customBorder: const StadiumBorder(),
+                                      onTap: () {
+                                        final story = _s;
+                                        Navigator.of(context).pop();
+                                        widget.onTalk(story);
+                                      },
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 18,
+                                          vertical: 12,
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              Icons.call_rounded,
+                                              size: 18,
+                                              color: ink,
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Text(
+                                              'Talk to ${_s.name} · ${uniminutesLabel(slotUniminutes(kCallSlotMinutes.first))}',
+                                              style: TextStyle(
+                                                fontSize: 14,
+                                                fontWeight: FontWeight.w800,
+                                                color: ink,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(height: 14),
+                                if ((isPost || _s.isMentor) && !_s.mine)
+                                  Material(
+                                    color: ink,
+                                    borderRadius: BorderRadius.circular(99),
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(99),
+                                      onTap: () => _openTarget(slide),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 20,
+                                          vertical: 12,
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(
+                                              isPost
+                                                  ? 'Open post'
+                                                  : 'View profile',
+                                              style: TextStyle(
+                                                fontSize: 14.5,
+                                                fontWeight: FontWeight.w800,
+                                                color: colors.first,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 6),
+                                            Icon(
+                                              Icons.arrow_forward_rounded,
+                                              size: 18,
+                                              color: colors.first,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
                               ],
-                              Text(
-                                slide.body,
-                                maxLines: 12,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: ink,
-                                  fontSize: isPost ? 26 : 17,
-                                  height: isPost ? 1.3 : 1.4,
-                                  fontWeight: isPost
-                                      ? FontWeight.w700
-                                      : FontWeight.w400,
-                                ),
-                              ),
-                            ],
-                          ),
-                  ),
-                  const SizedBox(height: 22),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
-                    children: [
-                      if (widget.canTalk && _s.callsOn && !_s.mine)
-                        Material(
-                          color: Colors.transparent,
-                          shape: StadiumBorder(side: BorderSide(color: ink)),
-                          child: InkWell(
-                            customBorder: const StadiumBorder(),
-                            onTap: () {
-                              final story = _s;
-                              Navigator.of(context).pop();
-                              widget.onTalk(story);
-                            },
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 18,
-                                vertical: 12,
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.call_rounded,
-                                    size: 18,
-                                    color: ink,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    'Talk to ${_s.name} · ${uniminutesLabel(slotUniminutes(kCallSlotMinutes.first))}',
-                                    style: TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w800,
-                                      color: ink,
-                                    ),
-                                  ),
-                                ],
-                              ),
                             ),
-                          ),
+                          ],
                         ),
-                      if ((isPost || _s.isMentor) && !_s.mine)
-                        Material(
-                          color: ink,
-                          borderRadius: BorderRadius.circular(99),
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(99),
-                            onTap: () => _openTarget(slide),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 20,
-                                vertical: 12,
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    isPost ? 'Open post' : 'View profile',
-                                    style: TextStyle(
-                                      fontSize: 14.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: colors.first,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Icon(
-                                    Icons.arrow_forward_rounded,
-                                    size: 18,
-                                    color: colors.first,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
+                      ),
+                    ),
                   ),
-                  const Spacer(flex: 2),
+                  if (showReply)
+                    _ReplyBar(
+                      controller: _replyText,
+                      focus: _replyFocus,
+                      ink: ink,
+                      name: _s.name,
+                      canType: canReply,
+                      note: _note,
+                      onSend: () => _sendReply(slide),
+                      onReact: (r) => _sendReply(slide, reaction: r),
+                    ),
                 ],
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The bar under a story: quick reactions, then a text box. What is typed (or
+/// the reaction tapped) goes to the author's chat in the background, like
+/// replying to a story on Instagram.
+class _ReplyBar extends StatelessWidget {
+  const _ReplyBar({
+    required this.controller,
+    required this.focus,
+    required this.ink,
+    required this.name,
+    required this.canType,
+    required this.note,
+    required this.onSend,
+    required this.onReact,
+  });
+
+  final TextEditingController controller;
+  final FocusNode focus;
+  final Color ink;
+  final String name;
+
+  /// False when there is no chat to send to (a student's story seen by another
+  /// student): then only reactions are offered.
+  final bool canType;
+
+  /// A short confirmation ("Sent to Priya") shown in place of the reactions.
+  final String? note;
+  final VoidCallback onSend;
+  final ValueChanged<Reaction> onReact;
+
+  static const _quick = [
+    Reaction.loved,
+    Reaction.celebrate,
+    Reaction.support,
+    Reaction.insightful,
+    Reaction.helpful,
+    Reaction.sameHere,
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    // Taps on the bar are the bar's own: they must not skip the story.
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {},
+      child: Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              height: 40,
+              child: note != null
+                  ? Center(
+                      child: Text(
+                        note!,
+                        style: TextStyle(
+                          color: ink,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    )
+                  : Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        for (final r in _quick)
+                          InkResponse(
+                            radius: 24,
+                            onTap: () => onReact(r),
+                            child: ReactionBadge(r, size: 36),
+                          ),
+                      ],
+                    ),
+            ),
+            if (canType) ...[
+              const SizedBox(height: 10),
+              ValueListenableBuilder<TextEditingValue>(
+                valueListenable: controller,
+                builder: (_, value, __) {
+                  final hasText = value.text.trim().isNotEmpty;
+                  return Container(
+                    padding: const EdgeInsets.only(left: 16, right: 4),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(99),
+                      border: Border.all(color: ink.withValues(alpha: 0.7)),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: controller,
+                            focusNode: focus,
+                            cursorColor: ink,
+                            maxLength: 500,
+                            textInputAction: TextInputAction.send,
+                            onSubmitted: (_) => onSend(),
+                            style: TextStyle(color: ink, fontSize: 15),
+                            decoration: InputDecoration(
+                              isDense: true,
+                              counterText: '',
+                              border: InputBorder.none,
+                              hintText: 'Reply to $name...',
+                              hintStyle: TextStyle(
+                                color: ink.withValues(alpha: 0.75),
+                              ),
+                              contentPadding: const EdgeInsets.symmetric(
+                                vertical: 12,
+                              ),
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Send',
+                          onPressed: hasText ? onSend : null,
+                          icon: Icon(
+                            Icons.send_rounded,
+                            color: hasText ? ink : ink.withValues(alpha: 0.4),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ],
+            const SizedBox(height: 4),
+          ],
         ),
       ),
     );
