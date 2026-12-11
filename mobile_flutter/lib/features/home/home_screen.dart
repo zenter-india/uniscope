@@ -45,7 +45,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             children: [
               const HomeTopBar(),
               Padding(
-                padding: const EdgeInsets.fromLTRB(10, 4, 10, 96),
+                padding: const EdgeInsets.fromLTRB(10, 2, 10, 96),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [const HomeFeed(showMentors: true)],
