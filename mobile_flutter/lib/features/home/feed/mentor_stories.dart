@@ -741,7 +741,7 @@ class _StoryViewer extends StatefulWidget {
 }
 
 class _StoryViewerState extends State<_StoryViewer>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late int _story = widget.start;
   int _slide = 0;
   late final AnimationController _c =
@@ -758,20 +758,40 @@ class _StoryViewerState extends State<_StoryViewer>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     widget.onSeen(_s);
     _c.forward();
     _replyFocus.addListener(() {
       // The story waits while you type, like Instagram.
       if (_replyFocus.hasFocus) {
         _c.stop();
-      } else if (mounted && !_c.isCompleted) {
-        _c.forward();
+      } else {
+        _keyboardSeen = false;
+        if (mounted && !_c.isCompleted) _c.forward();
       }
     });
   }
 
+  /// True once the keyboard has actually appeared for the current focus.
+  bool _keyboardSeen = false;
+
+  /// Closing the keyboard with the phone's Back button hides it but leaves
+  /// the text box focused, so the story would stay paused for good. When the
+  /// keyboard goes away, let go of the box so the story plays again.
+  @override
+  void didChangeMetrics() {
+    if (!mounted || !_replyFocus.hasFocus) return;
+    final bottom = View.of(context).viewInsets.bottom;
+    if (bottom > 0) {
+      _keyboardSeen = true;
+    } else if (_keyboardSeen) {
+      _replyFocus.unfocus();
+    }
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _noteTimer?.cancel();
     _replyText.dispose();
     _replyFocus.dispose();
