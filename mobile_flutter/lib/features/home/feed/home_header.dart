@@ -73,10 +73,10 @@ class HomeTopBar extends StatelessWidget {
 /// "U" as in the logo. It is the logo's own lettering
 /// (assets/logo/uniscope_wordmark.png), not text set in a font.
 class UniscopeWordmark extends StatelessWidget {
-  const UniscopeWordmark({super.key, this.height = 44});
+  const UniscopeWordmark({super.key, this.height = 40});
 
   /// Height of the image, cap included; the width follows the image's own
-  /// proportions. 44 makes the name clearly readable (about 65% of a phone's
+  /// proportions. 40 makes the name clearly readable (about 65% of a phone's
   /// width) with the graduation cap large enough to see, so the header is not
   /// an empty band with a tiny mark in it.
   final double height;
