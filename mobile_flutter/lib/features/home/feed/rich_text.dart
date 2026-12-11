@@ -510,3 +510,132 @@ class RichStyleBar extends StatelessWidget {
     );
   }
 }
+
+// ---------------------------------------------------------------------------
+// Highlight: `*words*` in the text. The Highlight button toggles it.
+
+final _highlightRe = RegExp(r'\*([^*\n]+)\*');
+
+bool _isBlankUnit(int u) => u == 0x20 || u == 0x09 || u == 0x0A || u == 0xA0;
+
+/// A character that counts as "a word" for the highlight toggle: not a space,
+/// a size/bold marker or a star.
+bool _isLetterUnit(int u) => !_isBlankUnit(u) && !isRichMarker(u) && u != 0x2A;
+
+/// The text with its highlight stars taken out: every other character with
+/// whether it is highlighted, and for each text offset how many of those
+/// characters come before it.
+class _HighlightCells {
+  _HighlightCells(String text) {
+    final star = List<bool>.filled(text.length, false);
+    final hotAt = List<bool>.filled(text.length, false);
+    for (final m in _highlightRe.allMatches(text)) {
+      star[m.start] = true;
+      star[m.end - 1] = true;
+      for (var i = m.start + 1; i < m.end - 1; i++) {
+        hotAt[i] = true;
+      }
+    }
+    for (var i = 0; i < text.length; i++) {
+      before.add(units.length);
+      if (!star[i]) {
+        units.add(text.codeUnitAt(i));
+        hot.add(hotAt[i]);
+      }
+    }
+    before.add(units.length);
+  }
+
+  final units = <int>[];
+  final hot = <bool>[];
+  final before = <int>[];
+}
+
+(int, int)? _selectedCells(TextEditingValue v, _HighlightCells c) {
+  final s = v.selection;
+  if (!s.isValid || s.isCollapsed) return null;
+  final lo = math.min(s.baseOffset, s.extentOffset).clamp(0, v.text.length);
+  final hi = math.max(s.baseOffset, s.extentOffset).clamp(0, v.text.length);
+  final a = c.before[lo];
+  final b = c.before[hi];
+  return a < b ? (a, b) : null;
+}
+
+/// Whether every selected word is highlighted, or null when the selection has
+/// no words in it (nothing selected, or only spaces).
+bool? highlightAtSelection(TextEditingValue v) {
+  final c = _HighlightCells(v.text);
+  final r = _selectedCells(v, c);
+  if (r == null) return null;
+  var any = false;
+  for (var i = r.$1; i < r.$2; i++) {
+    if (!_isLetterUnit(c.units[i])) continue;
+    any = true;
+    if (!c.hot[i]) return false;
+  }
+  return any ? true : null;
+}
+
+/// Highlights the selected words, or takes the highlight off them when they
+/// are all highlighted already. Only the selected words change: selecting part
+/// of a highlighted phrase leaves the rest highlighted, and highlighting a
+/// stretch that touches an existing highlight joins them, so the text never
+/// gets stars inside stars. Returns null when no words are selected.
+TextEditingValue? toggleHighlightInSelection(TextEditingValue v) {
+  final on = highlightAtSelection(v);
+  if (on == null) return null;
+  final c = _HighlightCells(v.text);
+  final r = _selectedCells(v, c)!;
+  var a = r.$1;
+  var b = r.$2;
+  final turnOn = !on;
+  final n = c.units.length;
+
+  if (turnOn) {
+    // Keep the spaces at the ends of the selection out of the highlight.
+    while (a < b && _isBlankUnit(c.units[a])) {
+      a++;
+    }
+    while (b > a && _isBlankUnit(c.units[b - 1])) {
+      b--;
+    }
+    for (var i = a; i < b; i++) {
+      c.hot[i] = c.units[i] != 0x0A && c.units[i] != 0x2A;
+    }
+  } else {
+    for (var i = a; i < b; i++) {
+      c.hot[i] = false;
+    }
+    // The pieces left either side should not start or end on a space.
+    for (var j = a - 1; j >= 0 && c.hot[j] && _isBlankUnit(c.units[j]); j--) {
+      c.hot[j] = false;
+    }
+    for (var j = b; j < n && c.hot[j] && _isBlankUnit(c.units[j]); j++) {
+      c.hot[j] = false;
+    }
+  }
+
+  final out = StringBuffer();
+  final at = List<int>.filled(n, 0);
+  var len = 0;
+  var open = false;
+  void put(String s) {
+    out.write(s);
+    len += s.length;
+  }
+
+  for (var i = 0; i < n; i++) {
+    if (c.hot[i] != open) {
+      put('*');
+      open = c.hot[i];
+    }
+    at[i] = len;
+    put(String.fromCharCode(c.units[i]));
+  }
+  if (open) put('*');
+
+  return TextEditingValue(
+    text: out.toString(),
+    selection: TextSelection(baseOffset: at[a], extentOffset: at[b - 1] + 1),
+  );
+}

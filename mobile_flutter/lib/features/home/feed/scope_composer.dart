@@ -265,29 +265,19 @@ class _ComposerState extends ConsumerState<_Composer> {
     _focus.requestFocus();
   }
 
+  /// Highlight: highlights the selected words, or takes the highlight off them
+  /// when they all have it already (only the selected words change).
   void _highlight() {
-    final sel = _c.selection;
-    if (!sel.isValid || sel.isCollapsed) {
+    final next = toggleHighlightInSelection(_c.value);
+    if (next == null) {
       showAppSnackBar(context, 'Select the words you want to highlight first.');
       return;
     }
-    final t = _c.text;
-    final picked = t.substring(sel.start, sel.end);
-    if (picked.contains('*') || picked.contains('\n')) {
-      showAppSnackBar(context, 'Highlight one phrase at a time.');
+    if (visibleLength(next.text) > kMaxPostChars ||
+        next.text.length > kMaxSavedChars) {
       return;
     }
-    final next = t.replaceRange(sel.start, sel.end, '*$picked*');
-    if (visibleLength(next) > kMaxPostChars || next.length > kMaxSavedChars) {
-      return;
-    }
-    _c.value = TextEditingValue(
-      text: next,
-      selection: TextSelection(
-        baseOffset: sel.start + 1,
-        extentOffset: sel.end + 1,
-      ),
-    );
+    _c.value = next;
     _focus.requestFocus();
   }
 
@@ -666,7 +656,7 @@ class _ComposerState extends ConsumerState<_Composer> {
                               _Tool(
                                 icon: Icons.border_color_rounded,
                                 label: 'Highlight',
-                                on: false,
+                                on: highlightAtSelection(_c.value) ?? false,
                                 onTap: _highlight,
                               ),
                               _Tool(
