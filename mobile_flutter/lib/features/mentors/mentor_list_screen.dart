@@ -88,6 +88,22 @@ Future<void> startChatWithMentor(
     // that thread (they hold the mentor seat of it) instead of starting a
     // second one with the seats swapped.
     final me = ref.read(authControllerProvider).user;
+    // The official Uniscope account may not start a chat the normal way
+    // (POST /sessions refuses it); it has its own endpoint that opens a chat
+    // with any user, the same one its "New message" screen uses.
+    if (me != null && me.isOfficial) {
+      final session = await api.startChatWithStudent(mentorId);
+      ref.invalidate(sessionsListProvider);
+      if (!context.mounted) return;
+      context.push(
+        '/chats/room',
+        extra: {
+          'sessionId': session.id,
+          if (draft != null && draft.trim().isNotEmpty) 'draft': draft,
+        },
+      );
+      return;
+    }
     if (me != null && me.role == UserRole.mentor) {
       final all = await ref.read(sessionsListProvider.future);
       final theirs =
