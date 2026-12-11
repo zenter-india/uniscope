@@ -136,6 +136,7 @@ class ScopeCanvas extends StatelessWidget {
     this.trailing,
     this.fixedHeight,
     this.fitBody,
+    this.centerText = false,
   });
 
   final ScopeTheme theme;
@@ -154,6 +155,24 @@ class ScopeCanvas extends StatelessWidget {
   /// given that room's width and height.
   final double? fixedHeight;
   final Widget Function(double maxWidth, double maxHeight)? fitBody;
+
+  /// True when the words are centred. A tip's words sit to the right of the
+  /// round icon, so centred words would land right of the card's centre; this
+  /// gives them as much room on the right as the icon takes on the left.
+  final bool centerText;
+
+  /// Room the tip's icon and gap take on the left of the words, beyond what
+  /// the right edge's padding already takes (16 + 40 + 12 on the left, 18 on
+  /// the right).
+  static const _tipIconInset = 16 + 40 + 12 - 18.0;
+
+  /// The words' column on a tip card, kept narrower on the right when centred.
+  Widget _tipWords(Widget words) => centerText
+      ? Padding(
+          padding: const EdgeInsets.only(right: _tipIconInset),
+          child: words,
+        )
+      : words;
 
   /// The words' room on a fixed-height card: [fitBody] fitted into what is left
   /// after the label and the footer, a short text sitting at the left middle.
@@ -313,7 +332,7 @@ class ScopeCanvas extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(height: 4),
-                            Expanded(child: _fixedArea()),
+                            Expanded(child: _tipWords(_fixedArea())),
                           ],
                         ),
                       ),
@@ -358,7 +377,7 @@ class ScopeCanvas extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(height: 4),
-                          body,
+                          _tipWords(body),
                         ],
                       ),
                     ),
@@ -867,6 +886,7 @@ class ScopePostCard extends StatelessWidget {
               fixedHeight: post.poll == null
                   ? c.maxWidth * cardAspect
                   : pollCardHeight(c.maxWidth, post.poll!, context),
+              centerText: post.align == TextAlign.center,
               fitBody: (w, h) => _fitBody(context, theme, w, h),
               body: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,

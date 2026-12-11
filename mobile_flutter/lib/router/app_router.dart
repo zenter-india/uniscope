@@ -238,9 +238,11 @@ List<StatefulShellBranch> _buildMentorBranches() => [
         path: '/mentors',
         builder: (_, __) => const MentorListScreen(),
         routes: [
-          // No 'saved' route here: saving mentors (the wishlist) is
-          // aspirant-only on the backend, and the list hides its heart
-          // for a mentor viewer.
+          // Must precede ':id', as in the aspirant branch above.
+          GoRoute(
+            path: 'saved',
+            builder: (_, __) => const SavedMentorsScreen(),
+          ),
           GoRoute(
             path: ':id',
             builder: (_, state) =>

@@ -429,6 +429,9 @@ class _MentorStoriesRowState extends ConsumerState<MentorStoriesRow> {
               style: TextButton.styleFrom(
                 visualDensity: VisualDensity.compact,
                 foregroundColor: AppColors.primaryDark,
+                minimumSize: const Size(0, 26),
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
               child: const Text(
                 'All mentors',
@@ -437,9 +440,9 @@ class _MentorStoriesRowState extends ConsumerState<MentorStoriesRow> {
             ),
           ],
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 2),
         SizedBox(
-          height: 106,
+          height: 104,
           child: ScrollConfiguration(
             behavior: ScrollConfiguration.of(context).copyWith(
               dragDevices: {
@@ -451,7 +454,7 @@ class _MentorStoriesRowState extends ConsumerState<MentorStoriesRow> {
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               itemCount: viewable.length + (mine == null ? 1 : 0),
-              separatorBuilder: (_, __) => const SizedBox(width: 12),
+              separatorBuilder: (_, __) => const SizedBox(width: 8),
               itemBuilder: (_, i) {
                 // No story of mine yet: the first circle adds one.
                 if (mine == null && i == 0) {
@@ -536,13 +539,13 @@ class _Bubble extends StatelessWidget {
     final avatar = (avatarUrl ?? '').isNotEmpty
         ? AppAvatar(
             name: avatarName,
-            size: 48,
+            size: 56,
             solid: true,
             avatarUrl: avatarUrl,
           )
         : Container(
-            width: 48,
-            height: 48,
+            width: 56,
+            height: 56,
             alignment: Alignment.center,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
@@ -551,7 +554,7 @@ class _Bubble extends StatelessWidget {
             child: Text(
               avatarName.isEmpty ? '?' : avatarName[0].toUpperCase(),
               style: TextStyle(
-                fontSize: 19,
+                fontSize: 22,
                 fontWeight: FontWeight.w800,
                 color: tint,
               ),
@@ -608,7 +611,7 @@ class _Bubble extends StatelessWidget {
         onTap: onTap,
         behavior: HitTestBehavior.opaque,
         child: SizedBox(
-          width: 64,
+          width: 72,
           child: Column(
             children: [
               Stack(
@@ -674,7 +677,7 @@ class _Bubble extends StatelessWidget {
                     ),
                 ],
               ),
-              const SizedBox(height: 5),
+              const SizedBox(height: 3),
               Text(
                 name,
                 maxLines: 1,
