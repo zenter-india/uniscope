@@ -1,7 +1,10 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -9,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:uniscope_mobile/core/network/referrals_api.dart';
 import 'package:uniscope_mobile/core/referrals/referral_nudges.dart';
+import 'package:uniscope_mobile/core/theme/app_theme.dart';
 import 'package:uniscope_mobile/features/referrals/refer_home_card.dart';
 import 'package:uniscope_mobile/features/referrals/referral_prompt_host.dart';
 import 'package:uniscope_mobile/state/auth_controller.dart';
@@ -49,8 +53,10 @@ Map<String, dynamic> _summary({
 };
 
 /// What the phone remembers for user "u1".
-void _remember(Map<String, dynamic> nudges) => FlutterSecureStorage
-    .setMockInitialValues({'referral_nudges_u1': jsonEncode(nudges)});
+void _remember(Map<String, dynamic> nudges) =>
+    FlutterSecureStorage.setMockInitialValues({
+      'referral_nudges_u1': jsonEncode(nudges),
+    });
 
 /// Pretends the person has just finished the sign-up profile steps.
 class _JustOnboarded extends ReferralJustOnboarded {
@@ -86,11 +92,22 @@ Future<void> _pump(
         referralsApiProvider.overrideWithValue(_FakeApi(summary)),
         ...overrides,
       ],
-      child: MaterialApp.router(routerConfig: router),
+      child: MaterialApp.router(routerConfig: router, theme: buildAppTheme()),
     ),
   );
   await t.pumpAndSettle(const Duration(milliseconds: 200));
 }
+
+/// The tests draw in a stand-in font with wide letters unless the app's own is
+/// loaded; a height check needs the real one.
+Future<void> _loadAppFont(WidgetTester t) => t.runAsync(() async {
+  final loader = FontLoader('Manrope');
+  for (final w in ['Regular', 'Medium', 'SemiBold', 'Bold', 'ExtraBold']) {
+    final bytes = File('assets/fonts/Manrope-$w.ttf').readAsBytesSync();
+    loader.addFont(Future.value(ByteData.view(bytes.buffer)));
+  }
+  await loader.load();
+});
 
 const _host = ReferralPromptHost(delay: Duration(milliseconds: 20));
 
@@ -101,9 +118,12 @@ void main() {
     final s = ReferralsSummary.fromJson(_summary());
     const fresh = ReferralNudgeState(loaded: true);
 
-    test('prompt shows for someone who has a code and has done nothing yet', () {
-      expect(shouldShowInvitePrompt(fresh, s), isTrue);
-    });
+    test(
+      'prompt shows for someone who has a code and has done nothing yet',
+      () {
+        expect(shouldShowInvitePrompt(fresh, s), isTrue);
+      },
+    );
 
     test('prompt waits until the saved history has loaded', () {
       expect(shouldShowInvitePrompt(const ReferralNudgeState(), s), isFalse);
@@ -170,6 +190,26 @@ void main() {
       );
       expect(find.text('NEW'), findsOneWidget);
       expect(find.text('Invite now'), findsOneWidget);
+    });
+
+    testWidgets('is a slim banner, so the first post stays in view', (t) async {
+      await _loadAppFont(t);
+      await _pump(t, const ReferHomeCard(), _summary());
+      final size = t.getSize(find.byType(ReferHomeCard));
+      expect(size.height, lessThanOrEqualTo(100));
+      expect(t.takeException(), isNull);
+
+      // Once started it shows progress and is no taller.
+      _remember({'opened': true});
+      await _pump(
+        t,
+        const ReferHomeCard(),
+        _summary(invited: 8, rewarded: 2, waiting: 4),
+      );
+      expect(
+        t.getSize(find.byType(ReferHomeCard)).height,
+        lessThanOrEqualTo(100),
+      );
     });
 
     testWidgets('is no longer NEW once Refer and earn has been opened', (
@@ -282,7 +322,10 @@ void main() {
       _remember({'opened': true, 'seenRewarded': 1});
       await _pump(t, _host, _summary(invited: 3, rewarded: 2));
       expect(find.text('You earned ₹50!'), findsOneWidget);
-      expect(find.textContaining('A mentor you invited just got verified'), findsOneWidget);
+      expect(
+        find.textContaining('A mentor you invited just got verified'),
+        findsOneWidget,
+      );
       await t.tap(find.text('Done'));
       await t.pumpAndSettle();
 
