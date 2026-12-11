@@ -115,6 +115,15 @@ class _ComposerState extends ConsumerState<_Composer> {
   );
   final _focus = FocusNode();
 
+  /// The text box's real height is compared with the room the card gives it
+  /// after each layout; if the words still run over (phones lay text out a
+  /// touch differently from the estimate), the size is nudged down a little
+  /// until they fit, and back up if there is plenty of room.
+  final _fieldBox = GlobalKey();
+  double _fitCorrection = 1.0;
+  double _roomNow = 0;
+  bool _atMinimumSize = false;
+
   /// The type chips scroll sideways; start far enough along that the chosen
   /// one (Poll is last) is in view.
   late final _typeScroll = ScrollController(
@@ -149,6 +158,18 @@ class _ComposerState extends ConsumerState<_Composer> {
     _serverContact = false;
     _error = null;
   });
+
+  void _checkFit() {
+    if (!mounted) return;
+    final box = _fieldBox.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return;
+    final actual = box.size.height;
+    if (actual > _roomNow + 1 && !_atMinimumSize) {
+      setState(() => _fitCorrection *= 0.94);
+    } else if (_fitCorrection < 1 && actual <= _roomNow * 0.8) {
+      setState(() => _fitCorrection = math.min(1.0, _fitCorrection / 0.94));
+    }
+  }
 
   TextEditingController _addOption([String text = '']) {
     final c = TextEditingController(text: text)..addListener(_onTextChanged);
@@ -601,7 +622,7 @@ class _ComposerState extends ConsumerState<_Composer> {
                                 type: _type,
                                 font: _font,
                               );
-                              final fit = cardTextFit(
+                              final planned = cardTextFit(
                                 text: _c.text,
                                 base: base,
                                 align: _align,
@@ -609,6 +630,14 @@ class _ComposerState extends ConsumerState<_Composer> {
                                 maxW: w,
                                 maxH: textH,
                                 scaler: MediaQuery.textScalerOf(context),
+                              );
+                              final fit = planned * _fitCorrection;
+                              _roomNow = textH;
+                              _atMinimumSize =
+                                  fit * (base.fontSize ?? 23) <=
+                                  kMinCardTextPx + 0.01;
+                              WidgetsBinding.instance.addPostFrameCallback(
+                                (_) => _checkFit(),
                               );
                               return Column(
                                 mainAxisSize: MainAxisSize.min,
@@ -620,6 +649,7 @@ class _ComposerState extends ConsumerState<_Composer> {
                                     ),
                                     child: SingleChildScrollView(
                                       child: SizedBox(
+                                        key: _fieldBox,
                                         width: w,
                                         child: _field(t, fit),
                                       ),

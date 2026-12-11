@@ -498,6 +498,12 @@ const kPollQuestionRoom = 64.0;
 /// Side padding of the card's words (see [ScopeCanvas]).
 const kFixedCardSide = 44.0;
 
+/// A little room kept in the fit: a text box reserves a few pixels for its
+/// cursor and fonts differ slightly between phones, so the last line never
+/// ends up clipped.
+const kFitSideSlack = 8.0;
+const kFitHeightSlack = 4.0;
+
 /// How much to scale the words (1 = not at all) so [text] fits [maxW] by
 /// [maxH]: the more letters, or the bigger the sizes, the smaller everything
 /// gets, down to [kMinCardTextPx]. The feed card and the writing card both use
@@ -524,12 +530,13 @@ double cardTextFit({
       textAlign: align,
       textDirection: TextDirection.ltr,
       textScaler: scaler,
-    )..layout(maxWidth: maxW);
+    )..layout(maxWidth: math.max(20.0, maxW - kFitSideSlack));
     final h = tp.height;
     tp.dispose();
     return h;
   }
 
+  maxH -= kFitHeightSlack;
   if (heightAt(1) <= maxH) return 1.0;
   final floor = (kMinCardTextPx / (base.fontSize ?? 23)).clamp(0.2, 1.0);
   if (heightAt(floor) > maxH) return floor;
