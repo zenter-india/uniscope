@@ -91,9 +91,9 @@ export const REASON_LABELS: Record<string, string> = {
 };
 
 /** A post's text as people read it, for review: without the *highlight* stars
- * and the invisible size characters (U+E000..U+E00A). */
+ * and the invisible size and bold characters (U+E000..U+E01F). */
 export const plainText = (text: string) =>
-  text.replace(/[-]/g, '').replace(/\*/g, '');
+  text.replace(/[\uE000-\uE01F]/g, '').replace(/\*/g, '');
 
 export const formatWhen = (iso: string) =>
   new Date(iso).toLocaleString('en-IN', {

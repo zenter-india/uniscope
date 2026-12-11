@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/network/community_api.dart'
     show communityBannedProvider, homeHighlightsProvider;
 import '../../core/theme/app_theme.dart';
-import '../../widgets/app_widgets.dart';
 import 'feed/community_feed_controller.dart';
 import 'feed/home_feed.dart';
 import 'feed/home_header.dart';
@@ -40,7 +39,7 @@ class _MentorLandingScreenState extends ConsumerState<MentorLandingScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const HomeTopBar(trailing: MentorCallsToggleChip()),
+              const HomeTopBar(),
               Padding(
                 padding: const EdgeInsets.fromLTRB(
                   AppSpacing.md,

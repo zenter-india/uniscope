@@ -8,6 +8,8 @@ import '../../core/network/chat_api.dart';
 import '../../core/theme/app_theme.dart';
 import '../../widgets/app_widgets.dart';
 import '../calls/call_overlay.dart';
+import '../home/feed/scope_post.dart' show Reaction, reactionFromWire;
+import '../home/feed/story_reply_card.dart';
 
 const _uuid = Uuid();
 
@@ -115,11 +117,11 @@ class _ChatThreadViewState extends State<ChatThreadView>
           callback: (payload) => _onNewMessagePing(),
         )
         .subscribe((status, error) {
-      // A late status from a channel we already replaced (e.g. the `closed`
-      // fired by our own teardown) must not tear down its replacement.
-      if (!identical(_channel, channel)) return;
-      _onSubscribeStatusChanged(status, error);
-    });
+          // A late status from a channel we already replaced (e.g. the `closed`
+          // fired by our own teardown) must not tear down its replacement.
+          if (!identical(_channel, channel)) return;
+          _onSubscribeStatusChanged(status, error);
+        });
   }
 
   /// A dropped/failed subscription (network hiccup, backgrounded app,
@@ -575,6 +577,27 @@ class _MessageBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final story = message.story;
+    final reaction = reactionFromWire(message.storyReaction);
+    final bubble = _bubble(context, reaction);
+    if (story == null) return bubble;
+    // A reply to a story shows that story above the message.
+    return Align(
+      alignment: isMine ? Alignment.centerRight : Alignment.centerLeft,
+      child: Column(
+        crossAxisAlignment: isMine
+            ? CrossAxisAlignment.end
+            : CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          StoryReplyCard(story: story, isMine: isMine, reaction: reaction),
+          bubble,
+        ],
+      ),
+    );
+  }
+
+  Widget _bubble(BuildContext context, Reaction? reaction) {
     return Align(
       alignment: isMine ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(

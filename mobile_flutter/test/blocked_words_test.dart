@@ -5,12 +5,35 @@ import 'package:uniscope_mobile/features/home/feed/blocked_words.dart';
 /// the app's early warning and the server's check agree.
 void main() {
   final m = BlockedWordsMatcher(const [
-    'fuck', 'shit', 'bullshit', 'bitch', 'ass', 'cock', 'gand', 'randi',
-    'chutiya', 'madarchod', 'चूतिया',
+    'fuck',
+    'shit',
+    'bullshit',
+    'bitch',
+    'ass',
+    'cock',
+    'gand',
+    'randi',
+    'chutiya',
+    'madarchod',
+    'चूतिया',
+    'dalla',
   ]);
 
   test('passes clean text', () {
     expect(m.find('Visit the hostel before you decide.'), isEmpty);
+  });
+
+  test('does not read the *highlight* stars as masked letters', () {
+    // "*all*" used to match dalla (the two stars standing in for d and a).
+    for (final ok in [
+      'we *all* want this',
+      '*all*',
+      '*also I have left some space so that we*',
+    ]) {
+      expect(m.find(ok), isEmpty, reason: ok);
+    }
+    expect(m.find('what the f*ck'), ['f*ck']);
+    expect(m.find('you are a *bitch* today'), ['bitch']);
   });
 
   test('leaves harmless words alone', () {

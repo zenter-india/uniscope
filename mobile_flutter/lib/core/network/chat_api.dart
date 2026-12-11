@@ -6,6 +6,30 @@ import 'dio_client.dart';
 
 const _uuid = Uuid();
 
+/// The story a chat message replies to. [available] is false once the story
+/// has expired or been removed (the chat then says "Story unavailable"); the
+/// text and theme only come while it is still up.
+class StoryReplyRef {
+  const StoryReplyRef({
+    required this.postId,
+    required this.available,
+    this.text,
+    this.theme,
+  });
+
+  final String postId;
+  final bool available;
+  final String? text;
+  final int? theme;
+
+  factory StoryReplyRef.fromJson(Map<String, dynamic> json) => StoryReplyRef(
+    postId: json['postId'] as String,
+    available: json['available'] as bool? ?? false,
+    text: json['text'] as String?,
+    theme: (json['theme'] as num?)?.toInt(),
+  );
+}
+
 class ChatMessage {
   const ChatMessage({
     required this.id,
@@ -13,6 +37,8 @@ class ChatMessage {
     required this.senderId,
     required this.text,
     required this.createdAt,
+    this.story,
+    this.storyReaction,
   });
 
   final String id;
@@ -21,12 +47,22 @@ class ChatMessage {
   final String text;
   final String createdAt;
 
+  /// Set when this message replies to, or reacts to, a story.
+  final StoryReplyRef? story;
+
+  /// A reaction's wire name (for example LOVED) when it is a story reaction.
+  final String? storyReaction;
+
   factory ChatMessage.fromJson(Map<String, dynamic> json) => ChatMessage(
     id: json['id'] as String,
     channelId: json['channelId'] as String,
     senderId: json['senderId'] as String,
     text: json['text'] as String,
     createdAt: json['createdAt'] as String,
+    story: json['story'] is Map<String, dynamic>
+        ? StoryReplyRef.fromJson(json['story'] as Map<String, dynamic>)
+        : null,
+    storyReaction: json['storyReaction'] as String?,
   );
 }
 
@@ -86,10 +122,18 @@ class ChatApi {
     String sessionId,
     String text, {
     String? clientMessageId,
+    String? storyPostId,
+    String? storyReaction,
   }) async {
     final res = await _dio.post<Map<String, dynamic>>(
       '/sessions/$sessionId/chat/messages',
-      data: {'text': text, 'clientMessageId': clientMessageId ?? _uuid.v4()},
+      data: {
+        'text': text,
+        'clientMessageId': clientMessageId ?? _uuid.v4(),
+        if (storyPostId != null) 'storyPostId': storyPostId,
+        if (storyPostId != null && storyReaction != null)
+          'storyReaction': storyReaction,
+      },
     );
     return ChatMessage.fromJson(res.data!);
   }

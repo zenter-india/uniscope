@@ -193,10 +193,7 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
     }.toList();
     final banned = ref.watch(communityBannedProvider).value ?? false;
     final canSend =
-        _input.text.trim().isNotEmpty &&
-        flagged.isEmpty &&
-        contacts.isEmpty &&
-        !_sending;
+        _input.text.trim().isNotEmpty && contacts.isEmpty && !_sending;
     final isAsk = widget.post.type == PostType.ask;
 
     return PopScope(

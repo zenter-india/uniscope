@@ -3,20 +3,67 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// Rich text for posts and stories: a font for the whole card and a size for
-/// the whole text or for single words.
+/// Rich text for posts and stories: a font for the whole card, and a size and
+/// bold for the whole text or for single words.
 ///
-/// Nothing new is stored on the server. A sized run of words is saved inside
-/// the text itself, wrapped in two invisible private-use characters:
-/// U+E000..U+E009 opens a run (the character says which of the 10 sizes) and
-/// U+E00A closes it. They are never shown, never counted as text, and are
-/// stripped before the word check on the server.
+/// Nothing new is stored on the server. A run of words with its own size or
+/// bold is saved inside the text itself, wrapped in two invisible private-use
+/// characters. The first one opens the run and says what the run is:
+///   U+E000..U+E009  a size run (the character says which of the 10 sizes)
+///   U+E010..U+E019  a bold run at that size level
+///   U+E01A          a bold run at the normal size
+/// and U+E00A closes any of them. They are never shown, never counted as text,
+/// and are stripped before the word check on the server (which strips the
+/// whole U+E000..U+E01F range, so it must be deployed before this ships).
+///
+/// Apps from before bold existed do not know U+E010..U+E01A: they show those
+/// characters as empty boxes. Size runs are unchanged, so old posts read the
+/// same everywhere.
 
 const kRichOpenBase = 0xE000;
 const kRichClose = 0xE00A;
+const kRichBoldBase = 0xE010;
+const kRichBoldPlain = 0xE01A;
 
-bool isRichMarker(int unit) => unit >= kRichOpenBase && unit <= kRichClose;
-bool _isOpen(int unit) => unit >= kRichOpenBase && unit < kRichClose;
+bool isRichMarker(int unit) =>
+    (unit >= kRichOpenBase && unit <= kRichClose) ||
+    (unit >= kRichBoldBase && unit <= kRichBoldPlain);
+
+/// What a run of characters looks like: its own size level (null = the base
+/// size) and whether it is bold.
+typedef RichRun = ({int? level, bool bold});
+
+const RichRun kPlainRun = (level: null, bold: false);
+
+/// The run a marker starts. The closing marker ends a run, so it gives the
+/// plain one.
+RichRun richRunOf(int unit) {
+  if (unit >= kRichOpenBase && unit < kRichClose) {
+    return (level: unit - kRichOpenBase, bold: false);
+  }
+  if (unit >= kRichBoldBase && unit < kRichBoldPlain) {
+    return (level: unit - kRichBoldBase, bold: true);
+  }
+  if (unit == kRichBoldPlain) return (level: null, bold: true);
+  return kPlainRun;
+}
+
+int _openerOf(RichRun r) {
+  if (r.bold) {
+    return r.level == null ? kRichBoldPlain : kRichBoldBase + r.level!;
+  }
+  return kRichOpenBase + r.level!;
+}
+
+/// The weight bold words are drawn at, one clear step above the text around
+/// them. The card fonts each bundle a single weight, so on those the engine
+/// thickens the letters itself.
+FontWeight boldWeightOf(FontWeight? w) {
+  final v = w?.value ?? 400;
+  if (v >= 700) return FontWeight.w900;
+  if (v >= 600) return FontWeight.w800;
+  return FontWeight.w700;
+}
 
 /// Most characters the server stores (the formatting characters count here,
 /// not toward the visible limit).
@@ -87,32 +134,34 @@ extension PostFontX on PostFont {
 PostFont postFontAt(int i) =>
     PostFont.values[i.clamp(0, PostFont.values.length - 1)];
 
-// -- Reading and writing the size runs ---------------------------------------
+// -- Reading and writing the runs ---------------------------------------------
 
-/// One character at a time, each with its size level (null = the base size).
-/// Characters are UTF-16 code units, the same unit text selections use.
+/// One character at a time, each with its size level (null = the base size)
+/// and whether it is bold. Characters are UTF-16 code units, the same unit text
+/// selections use.
 class _Cells {
-  _Cells(this.units, this.levels);
+  _Cells(this.units, this.levels, this.bolds);
   final List<int> units;
   final List<int?> levels;
+  final List<bool> bolds;
   int get length => units.length;
 }
 
 _Cells _parse(String text) {
   final units = <int>[];
   final levels = <int?>[];
-  int? cur;
+  final bolds = <bool>[];
+  var cur = kPlainRun;
   for (final u in text.codeUnits) {
-    if (_isOpen(u)) {
-      cur = u - kRichOpenBase;
-    } else if (u == kRichClose) {
-      cur = null;
+    if (isRichMarker(u)) {
+      cur = richRunOf(u);
     } else {
       units.add(u);
-      levels.add(cur);
+      levels.add(cur.level);
+      bolds.add(cur.bold);
     }
   }
-  return _Cells(units, levels);
+  return _Cells(units, levels, bolds);
 }
 
 /// The text written back out, with [offsets]: where each character landed
@@ -121,23 +170,24 @@ _Cells _parse(String text) {
   final b = StringBuffer();
   final offsets = <int>[];
   var len = 0;
-  int? cur;
+  var cur = kPlainRun;
   void put(int u) {
     b.writeCharCode(u);
     len++;
   }
 
   for (var i = 0; i < c.length; i++) {
-    if (c.levels[i] != cur) {
-      if (cur != null) put(kRichClose);
-      if (c.levels[i] != null) put(kRichOpenBase + c.levels[i]!);
-      cur = c.levels[i];
+    final next = (level: c.levels[i], bold: c.bolds[i]);
+    if (next != cur) {
+      if (cur != kPlainRun) put(kRichClose);
+      if (next != kPlainRun) put(_openerOf(next));
+      cur = next;
     }
     offsets.add(len);
     put(c.units[i]);
   }
   offsets.add(len);
-  if (cur != null) put(kRichClose);
+  if (cur != kPlainRun) put(kRichClose);
   return (text: b.toString(), offsets: offsets);
 }
 
@@ -191,16 +241,92 @@ TextEditingValue applySizeToSelection(TextEditingValue v, int level, int base) {
   );
 }
 
-/// Makes every word the same size again: drops all the runs.
+/// Where [offset] of the old text sits in the text just written from [cells],
+/// so a selection keeps pointing at the same characters.
+int _followOffset(
+  String oldText,
+  int offset,
+  _Cells cells,
+  List<int> offsets,
+) => offsets[_plainCount(oldText, offset).clamp(0, cells.length)];
+
+/// Makes every word the same size again: drops the size runs. Bold stays.
 TextEditingValue applyUniformSize(TextEditingValue v) {
-  final plain = stripRichMarkers(v.text);
+  final c = _parse(v.text);
+  for (var i = 0; i < c.length; i++) {
+    c.levels[i] = null;
+  }
+  final w = _write(c);
   final s = v.selection;
   return TextEditingValue(
-    text: plain,
+    text: w.text,
     selection: s.isValid
         ? TextSelection(
-            baseOffset: _plainCount(v.text, s.baseOffset),
-            extentOffset: _plainCount(v.text, s.extentOffset),
+            baseOffset: _followOffset(v.text, s.baseOffset, c, w.offsets),
+            extentOffset: _followOffset(v.text, s.extentOffset, c, w.offsets),
+          )
+        : const TextSelection.collapsed(offset: -1),
+  );
+}
+
+/// Whether every selected character is bold, or null when nothing is selected.
+bool? boldAtSelection(TextEditingValue v) {
+  final s = v.selection;
+  if (!s.isValid || s.isCollapsed) return null;
+  final c = _parse(v.text);
+  final a = _plainCount(v.text, math.min(s.baseOffset, s.extentOffset));
+  final b = math.min(
+    _plainCount(v.text, math.max(s.baseOffset, s.extentOffset)),
+    c.length,
+  );
+  if (a >= b) return null;
+  for (var i = a; i < b; i++) {
+    if (!c.bolds[i]) return false;
+  }
+  return true;
+}
+
+/// Makes the selected words bold, or plain again, and keeps them selected.
+/// Their sizes are not touched.
+TextEditingValue applyBoldToSelection(TextEditingValue v, bool bold) {
+  final s = v.selection;
+  if (!s.isValid || s.isCollapsed) return v;
+  final c = _parse(v.text);
+  final a = _plainCount(v.text, math.min(s.baseOffset, s.extentOffset));
+  final b = math.min(
+    _plainCount(v.text, math.max(s.baseOffset, s.extentOffset)),
+    c.length,
+  );
+  if (a >= b) return v;
+  for (var i = a; i < b; i++) {
+    c.bolds[i] = bold;
+  }
+  final w = _write(c);
+  return TextEditingValue(
+    text: w.text,
+    selection: TextSelection(
+      baseOffset: w.offsets[a],
+      extentOffset: w.offsets[b - 1] + 1,
+    ),
+  );
+}
+
+/// Makes every word bold. Posts made before words could be bolded one by one
+/// were bold or plain as a whole; this writes the bold ones' look into the
+/// text so single words can then be changed.
+TextEditingValue applyBoldToAll(TextEditingValue v) {
+  final c = _parse(v.text);
+  for (var i = 0; i < c.length; i++) {
+    c.bolds[i] = true;
+  }
+  final w = _write(c);
+  final s = v.selection;
+  return TextEditingValue(
+    text: w.text,
+    selection: s.isValid
+        ? TextSelection(
+            baseOffset: _followOffset(v.text, s.baseOffset, c, w.offsets),
+            extentOffset: _followOffset(v.text, s.extentOffset, c, w.offsets),
           )
         : const TextSelection.collapsed(offset: -1),
   );
@@ -383,4 +509,133 @@ class RichStyleBar extends StatelessWidget {
       ],
     );
   }
+}
+
+// ---------------------------------------------------------------------------
+// Highlight: `*words*` in the text. The Highlight button toggles it.
+
+final _highlightRe = RegExp(r'\*([^*\n]+)\*');
+
+bool _isBlankUnit(int u) => u == 0x20 || u == 0x09 || u == 0x0A || u == 0xA0;
+
+/// A character that counts as "a word" for the highlight toggle: not a space,
+/// a size/bold marker or a star.
+bool _isLetterUnit(int u) => !_isBlankUnit(u) && !isRichMarker(u) && u != 0x2A;
+
+/// The text with its highlight stars taken out: every other character with
+/// whether it is highlighted, and for each text offset how many of those
+/// characters come before it.
+class _HighlightCells {
+  _HighlightCells(String text) {
+    final star = List<bool>.filled(text.length, false);
+    final hotAt = List<bool>.filled(text.length, false);
+    for (final m in _highlightRe.allMatches(text)) {
+      star[m.start] = true;
+      star[m.end - 1] = true;
+      for (var i = m.start + 1; i < m.end - 1; i++) {
+        hotAt[i] = true;
+      }
+    }
+    for (var i = 0; i < text.length; i++) {
+      before.add(units.length);
+      if (!star[i]) {
+        units.add(text.codeUnitAt(i));
+        hot.add(hotAt[i]);
+      }
+    }
+    before.add(units.length);
+  }
+
+  final units = <int>[];
+  final hot = <bool>[];
+  final before = <int>[];
+}
+
+(int, int)? _selectedCells(TextEditingValue v, _HighlightCells c) {
+  final s = v.selection;
+  if (!s.isValid || s.isCollapsed) return null;
+  final lo = math.min(s.baseOffset, s.extentOffset).clamp(0, v.text.length);
+  final hi = math.max(s.baseOffset, s.extentOffset).clamp(0, v.text.length);
+  final a = c.before[lo];
+  final b = c.before[hi];
+  return a < b ? (a, b) : null;
+}
+
+/// Whether every selected word is highlighted, or null when the selection has
+/// no words in it (nothing selected, or only spaces).
+bool? highlightAtSelection(TextEditingValue v) {
+  final c = _HighlightCells(v.text);
+  final r = _selectedCells(v, c);
+  if (r == null) return null;
+  var any = false;
+  for (var i = r.$1; i < r.$2; i++) {
+    if (!_isLetterUnit(c.units[i])) continue;
+    any = true;
+    if (!c.hot[i]) return false;
+  }
+  return any ? true : null;
+}
+
+/// Highlights the selected words, or takes the highlight off them when they
+/// are all highlighted already. Only the selected words change: selecting part
+/// of a highlighted phrase leaves the rest highlighted, and highlighting a
+/// stretch that touches an existing highlight joins them, so the text never
+/// gets stars inside stars. Returns null when no words are selected.
+TextEditingValue? toggleHighlightInSelection(TextEditingValue v) {
+  final on = highlightAtSelection(v);
+  if (on == null) return null;
+  final c = _HighlightCells(v.text);
+  final r = _selectedCells(v, c)!;
+  var a = r.$1;
+  var b = r.$2;
+  final turnOn = !on;
+  final n = c.units.length;
+
+  if (turnOn) {
+    // Keep the spaces at the ends of the selection out of the highlight.
+    while (a < b && _isBlankUnit(c.units[a])) {
+      a++;
+    }
+    while (b > a && _isBlankUnit(c.units[b - 1])) {
+      b--;
+    }
+    for (var i = a; i < b; i++) {
+      c.hot[i] = c.units[i] != 0x0A && c.units[i] != 0x2A;
+    }
+  } else {
+    for (var i = a; i < b; i++) {
+      c.hot[i] = false;
+    }
+    // The pieces left either side should not start or end on a space.
+    for (var j = a - 1; j >= 0 && c.hot[j] && _isBlankUnit(c.units[j]); j--) {
+      c.hot[j] = false;
+    }
+    for (var j = b; j < n && c.hot[j] && _isBlankUnit(c.units[j]); j++) {
+      c.hot[j] = false;
+    }
+  }
+
+  final out = StringBuffer();
+  final at = List<int>.filled(n, 0);
+  var len = 0;
+  var open = false;
+  void put(String s) {
+    out.write(s);
+    len += s.length;
+  }
+
+  for (var i = 0; i < n; i++) {
+    if (c.hot[i] != open) {
+      put('*');
+      open = c.hot[i];
+    }
+    at[i] = len;
+    put(String.fromCharCode(c.units[i]));
+  }
+  if (open) put('*');
+
+  return TextEditingValue(
+    text: out.toString(),
+    selection: TextSelection(baseOffset: at[a], extentOffset: at[b - 1] + 1),
+  );
 }

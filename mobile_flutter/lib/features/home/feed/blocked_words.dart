@@ -70,7 +70,14 @@ class BlockedWordsMatcher {
     final re = _re;
     if (re == null || text.isEmpty) return const [];
     final found = <String>{};
-    for (final m in re.allMatches(_normalise(text))) {
+    // `*word*` is the highlight, not masked letters: swap its two stars for
+    // spaces (same length) so "*all*" is not read as "dalla". Same as the
+    // backend's blankHighlightMarks.
+    final plain = text.replaceAllMapped(
+      RegExp(r'\*([^*\n]+)\*'),
+      (m) => ' ${m[1]} ',
+    );
+    for (final m in re.allMatches(_normalise(plain))) {
       final original = text.substring(m.start, m.end).trim();
       if (original.isNotEmpty) found.add(original);
     }

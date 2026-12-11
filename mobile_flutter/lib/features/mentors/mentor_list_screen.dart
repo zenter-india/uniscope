@@ -88,6 +88,22 @@ Future<void> startChatWithMentor(
     // that thread (they hold the mentor seat of it) instead of starting a
     // second one with the seats swapped.
     final me = ref.read(authControllerProvider).user;
+    // The official Uniscope account may not start a chat the normal way
+    // (POST /sessions refuses it); it has its own endpoint that opens a chat
+    // with any user, the same one its "New message" screen uses.
+    if (me != null && me.isOfficial) {
+      final session = await api.startChatWithStudent(mentorId);
+      ref.invalidate(sessionsListProvider);
+      if (!context.mounted) return;
+      context.push(
+        '/chats/room',
+        extra: {
+          'sessionId': session.id,
+          if (draft != null && draft.trim().isNotEmpty) 'draft': draft,
+        },
+      );
+      return;
+    }
     if (me != null && me.role == UserRole.mentor) {
       final all = await ref.read(sessionsListProvider.future);
       final theirs =
@@ -370,12 +386,22 @@ class _MentorListScreenState extends ConsumerState<MentorListScreen> {
     // aspirant-only on the backend).
     final viewer = ref.watch(authControllerProvider).user;
     final isMentorViewer = viewer?.role == UserRole.mentor;
+    // The mentor's "Calls" switch sits in the app bar of Discover, Mentors and
+    // Sessions (not Home). The official account takes no calls.
+    final showCallsSwitch = isMentorViewer && !(viewer?.isOfficial ?? false);
 
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: GradientAppBar(
+        leading: const AppBarLogo(),
         title: const Text('Mentors'),
         actions: [
+          if (showCallsSwitch) ...[
+            const MentorCallsToggleChip(),
+            // The saved-mentors heart is aspirant-only, so here the switch is
+            // the last item; keep it off the screen edge.
+            const SizedBox(width: AppSpacing.md),
+          ],
           if (!isMentorViewer)
             IconButton(
               onPressed: () => context.push('/mentors/saved'),

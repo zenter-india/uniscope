@@ -608,10 +608,13 @@ class SectionHeader extends StatelessWidget {
 /// a custom header. Reads unreadCountProvider so every instance across the
 /// app stays in sync once one of them invalidates it.
 class NotificationBell extends ConsumerWidget {
-  const NotificationBell({super.key, this.color});
+  const NotificationBell({super.key, this.color, this.size});
 
   /// Icon tint — pass white when the bell sits on the brand gradient.
   final Color? color;
+
+  /// Icon size; the standard 24 when null.
+  final double? size;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -624,6 +627,7 @@ class NotificationBell extends ConsumerWidget {
       children: [
         IconButton(
           onPressed: () => context.push('/notifications'),
+          iconSize: size,
           icon: Icon(Icons.notifications_outlined, color: iconColor),
         ),
         if (count > 0)
@@ -649,6 +653,31 @@ class NotificationBell extends ConsumerWidget {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// The small Uniscope logo on a white chip, placed at the left of a tab's app
+/// bar (the `leading` of a [GradientAppBar]) so the main screens share the
+/// same branded header as the Profile screen.
+class AppBarLogo extends StatelessWidget {
+  const AppBarLogo({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(10),
+      child: Container(
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(AppRadius.sm),
+        ),
+        child: Image.asset(
+          'assets/logo/uniscope_icon.png',
+          fit: BoxFit.contain,
+        ),
+      ),
     );
   }
 }

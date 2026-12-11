@@ -742,6 +742,14 @@ model ChatMessage {
   /// nothing currently omits it), so the unique constraint below is scoped
   /// per-channel and Postgres treats NULLs as distinct from each other.
   clientMessageId String?  @map("client_message_id")
+  /// Set when this message replies to (or reacts to) someone's story: the
+  /// CommunityPost id of that story. No foreign key on purpose: a story
+  /// expires after 24 hours and may be deleted, and the message must outlive
+  /// it (the chat then shows "Story unavailable").
+  storyPostId     String?  @map("story_post_id")
+  /// The reaction (a CommunityReaction name) when this message is a story
+  /// reaction rather than a typed reply. `text` holds the reaction's label.
+  storyReaction   String?  @map("story_reaction") @db.VarChar(20)
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   channel ChatChannel @relation(fields: [channelId], references: [id])

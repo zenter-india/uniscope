@@ -99,11 +99,21 @@ export class ChatController {
     // (it starts them: SessionsService.startChatWithStudent); only booking
     // and calls are closed to it, and those are guarded at POST /sessions.
     await this.forbidIfBlocked(session, user.sub);
+    // A reply to a story only keeps the story when it is still up and the
+    // other person's; otherwise it is just a normal message.
+    const otherPartyId =
+      user.sub === session.aspirantId ? session.mentorId : session.aspirantId;
+    const storyPostId = dto.storyPostId
+      ? await this.chatService.resolveStoryRef(dto.storyPostId, otherPartyId)
+      : null;
     return this.chatService.sendMessage(
       channel.id,
       user.sub,
       dto.text,
       dto.clientMessageId,
+      storyPostId
+        ? { postId: storyPostId, reaction: dto.storyReaction }
+        : undefined,
     );
   }
 

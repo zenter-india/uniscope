@@ -33,8 +33,8 @@ export const MAX_THEME = 399;
 
 /**
  * Text sizes a post can save: the old S / M / L, or a level 0..9 from the size
- * bar. Words with their own size are wrapped in invisible private-use
- * characters inside the text (U+E000..U+E00A); they are formatting, so they
+ * bar. Words with their own size or bold are wrapped in invisible private-use
+ * characters inside the text (U+E000..U+E01F); they are formatting, so they
  * count toward neither the visible length nor the word check.
  */
 export const POST_SIZES = ['S', 'M', 'L', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];

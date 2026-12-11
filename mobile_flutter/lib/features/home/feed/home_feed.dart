@@ -9,6 +9,7 @@ import 'community_feed_controller.dart' show FeedFilter;
 import 'community_post_list.dart' show CommunityPostList;
 import 'compose_fab.dart';
 import 'home_cards.dart';
+import 'home_walkthrough.dart';
 import '../../referrals/refer_home_card.dart';
 import 'mentor_stories.dart';
 import 'scope_post_card.dart' show MiniLens;
@@ -52,6 +53,9 @@ class HomeFeed extends ConsumerWidget {
       key: anchorKey,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // Invisible: opens the one-time walkthrough of posts and stories the
+        // first time someone lands on Home.
+        const HomeWalkthroughHost(),
         // Mentors first, then the swipeable highlight strip under them.
         if (showMentors) ...[
           const MentorStoriesRow(),

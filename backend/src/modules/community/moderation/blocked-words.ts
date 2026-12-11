@@ -120,10 +120,18 @@ export function compileWordMatcher(words: readonly string[]): RegExp {
   );
 }
 
+/** `*word*` is the app's highlight, not masked letters. Its two stars are
+ * swapped for spaces (same length, so match positions still point at the
+ * original text); left in, "*all*" read as `*`, `a`, `l`, `l`, `*` and matched
+ * "dalla". A lone star inside a word (f*ck) is not a pair and still masks. */
+export function blankHighlightMarks(text: string): string {
+  return text.replace(/\*([^*\n]+)\*/g, (_, inner: string) => ` ${inner} `);
+}
+
 /** The matches of [matcher] in [text], as they were written. */
 export function findWithMatcher(matcher: RegExp, text: string): string[] {
   if (!text) return [];
-  const normalised = normaliseForMatching(text);
+  const normalised = normaliseForMatching(blankHighlightMarks(text));
   const found = new Set<string>();
   for (const m of normalised.matchAll(matcher)) {
     const original = text.slice(m.index, m.index + m[0].length).trim();

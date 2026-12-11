@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -187,200 +189,229 @@ class _StoryComposerState extends ConsumerState<_StoryComposer> {
       body: SafeArea(
         child: Column(
           children: [
+            // The card stays pinned at the top; the text box and every control
+            // scroll underneath it, so each change shows on the card while
+            // the keyboard is open (the same split as the avatar editor). The
+            // card keeps its shape and gives up height on a small screen or
+            // when the keyboard is open, at most 240 wide as before.
             Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
-                children: [
-                  Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 240),
-                      child: AspectRatio(
-                        aspectRatio: 9 / 12.5,
-                        child: StoryMomentCard(
-                          moment: _moment,
-                          colors: theme.colors,
-                          ink: theme.ink,
-                          font: _font,
-                          level: _level,
-                          placeholder: 'What is on your mind?',
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: _line,
-                    inputFormatters: [
-                      RichInputFormatter(maxVisible: kStoryLineMax),
-                    ],
-                    maxLines: 4,
-                    minLines: 1,
-                    textCapitalization: TextCapitalization.sentences,
-                    onChanged: (_) => setState(() => _error = null),
-                    // The box shows the chosen font, and sizes in proportion.
-                    style: TextStyle(
-                      fontFamily: _font.family,
-                      fontWeight: _font.weight ?? FontWeight.w600,
-                      fontSize: _LineController.boxPx(_level),
-                      color: AppColors.textPrimary,
-                    ),
-                    decoration: InputDecoration(
-                      counterText:
-                          '${visibleLength(_line.text)}/$kStoryLineMax',
-                      hintText: 'Write anything, in your own words',
-                      filled: true,
-                      fillColor: AppColors.primaryLight,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        borderSide: BorderSide.none,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  const _Label('Font and size'),
-                  TextFieldTapRegion(
-                    child: RichStyleBar(
-                      font: _font,
-                      onFont: (f) => setState(() => _font = f),
-                      level: sizeAtSelection(_line.value, _level) ?? _level,
-                      onLevel: _onLevel,
-                      hasSelection:
-                          _line.selection.isValid &&
-                          !_line.selection.isCollapsed,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  const _Label('Add a moment (optional)'),
-                  SizedBox(
-                    height: 40,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: _prompts.length,
-                      separatorBuilder: (_, __) => const SizedBox(width: 8),
-                      itemBuilder: (_, i) {
-                        final p = _prompts[i];
-                        return _Pill(
-                          label: '${p.emoji}  ${p.label}',
-                          on: p == _prompt,
-                          onTap: () => _togglePrompt(p),
-                        );
-                      },
-                    ),
-                  ),
-                  if (rated) ...[
-                    const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        const Expanded(child: _Label('Rate it (optional)')),
-                        if (_stars > 0)
-                          TextButton(
-                            onPressed: () => setState(() => _stars = 0),
-                            style: TextButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            child: const Text('Clear'),
-                          ),
-                      ],
-                    ),
-                    Row(
-                      children: [
-                        for (var i = 1; i <= 5; i++)
-                          IconButton(
-                            visualDensity: VisualDensity.compact,
-                            tooltip: i == _stars
-                                ? 'Tap again to clear'
-                                : '$i star${i == 1 ? '' : 's'}',
-                            onPressed: () => _tapStar(i),
-                            icon: Icon(
-                              i <= _stars
-                                  ? Icons.star_rounded
-                                  : Icons.star_outline_rounded,
-                              size: 34,
-                              color: i <= _stars
-                                  ? const Color(0xFFF2A900)
-                                  : AppColors.textMuted,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
-                  const SizedBox(height: 16),
-                  const _Label('Mood (optional)'),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
+              child: LayoutBuilder(
+                builder: (context, box) {
+                  final room = box.maxHeight;
+                  final cardH = math.min(
+                    (room * 0.5).clamp(110.0, 333.0),
+                    math.max(0.0, room - 12),
+                  );
+                  return Column(
                     children: [
-                      for (final m in {?_prompt?.emoji, ...kStoryMoods})
-                        GestureDetector(
-                          onTap: () => _toggleEmoji(m),
-                          child: Container(
-                            width: 46,
-                            height: 46,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: m == _emoji
-                                  ? AppColors.primaryLight
-                                  : Colors.white,
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: m == _emoji
-                                    ? AppColors.primary
-                                    : AppColors.border,
-                                width: m == _emoji ? 2 : 1,
-                              ),
-                            ),
-                            child: Text(
-                              m,
-                              style: const TextStyle(fontSize: 22),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+                        child: SizedBox(
+                          height: cardH,
+                          child: AspectRatio(
+                            aspectRatio: 9 / 12.5,
+                            child: StoryMomentCard(
+                              moment: _moment,
+                              colors: theme.colors,
+                              ink: theme.ink,
+                              font: _font,
+                              level: _level,
+                              placeholder: 'What is on your mind?',
                             ),
                           ),
                         ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  const _Label('Colour'),
-                  Row(
-                    children: [
-                      for (final t in _storyThemes)
-                        GestureDetector(
-                          onTap: () => setState(() => _theme = t),
-                          child: Container(
-                            width: 38,
-                            height: 38,
-                            margin: const EdgeInsets.only(right: 10),
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              gradient: LinearGradient(
-                                colors: kScopeThemes[t].colors,
-                              ),
-                              border: Border.all(
-                                color: t == _theme
-                                    ? AppColors.textPrimary
-                                    : AppColors.border,
-                                width: t == _theme ? 2.5 : 1,
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  const _Label('Text colour'),
-                  InkPicker(
-                    value: _ink,
-                    onChanged: (i) => setState(() => _ink = i),
-                  ),
-                  if (_error != null) ...[
-                    const SizedBox(height: 12),
-                    Text(
-                      _error!,
-                      style: const TextStyle(
-                        color: AppColors.error,
-                        fontWeight: FontWeight.w600,
                       ),
-                    ),
-                  ],
-                ],
+                      Expanded(
+                        child: ListView(
+                          padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                          children: [
+                            TextField(
+                              controller: _line,
+                              inputFormatters: [
+                                RichInputFormatter(maxVisible: kStoryLineMax),
+                              ],
+                              maxLines: 4,
+                              minLines: 1,
+                              textCapitalization: TextCapitalization.sentences,
+                              onChanged: (_) => setState(() => _error = null),
+                              // The box shows the chosen font, and sizes in proportion.
+                              style: TextStyle(
+                                fontFamily: _font.family,
+                                fontWeight: _font.weight ?? FontWeight.w600,
+                                fontSize: _LineController.boxPx(_level),
+                                color: AppColors.textPrimary,
+                              ),
+                              decoration: InputDecoration(
+                                counterText:
+                                    '${visibleLength(_line.text)}/$kStoryLineMax',
+                                hintText: 'Write anything, in your own words',
+                                filled: true,
+                                fillColor: AppColors.primaryLight,
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                  borderSide: BorderSide.none,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            const _Label('Font and size'),
+                            TextFieldTapRegion(
+                              child: RichStyleBar(
+                                font: _font,
+                                onFont: (f) => setState(() => _font = f),
+                                level:
+                                    sizeAtSelection(_line.value, _level) ??
+                                    _level,
+                                onLevel: _onLevel,
+                                hasSelection:
+                                    _line.selection.isValid &&
+                                    !_line.selection.isCollapsed,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            const _Label('Add a moment (optional)'),
+                            SizedBox(
+                              height: 40,
+                              child: ListView.separated(
+                                scrollDirection: Axis.horizontal,
+                                itemCount: _prompts.length,
+                                separatorBuilder: (_, __) =>
+                                    const SizedBox(width: 8),
+                                itemBuilder: (_, i) {
+                                  final p = _prompts[i];
+                                  return _Pill(
+                                    label: '${p.emoji}  ${p.label}',
+                                    on: p == _prompt,
+                                    onTap: () => _togglePrompt(p),
+                                  );
+                                },
+                              ),
+                            ),
+                            if (rated) ...[
+                              const SizedBox(height: 16),
+                              Row(
+                                children: [
+                                  const Expanded(
+                                    child: _Label('Rate it (optional)'),
+                                  ),
+                                  if (_stars > 0)
+                                    TextButton(
+                                      onPressed: () =>
+                                          setState(() => _stars = 0),
+                                      style: TextButton.styleFrom(
+                                        visualDensity: VisualDensity.compact,
+                                      ),
+                                      child: const Text('Clear'),
+                                    ),
+                                ],
+                              ),
+                              Row(
+                                children: [
+                                  for (var i = 1; i <= 5; i++)
+                                    IconButton(
+                                      visualDensity: VisualDensity.compact,
+                                      tooltip: i == _stars
+                                          ? 'Tap again to clear'
+                                          : '$i star${i == 1 ? '' : 's'}',
+                                      onPressed: () => _tapStar(i),
+                                      icon: Icon(
+                                        i <= _stars
+                                            ? Icons.star_rounded
+                                            : Icons.star_outline_rounded,
+                                        size: 34,
+                                        color: i <= _stars
+                                            ? const Color(0xFFF2A900)
+                                            : AppColors.textMuted,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ],
+                            const SizedBox(height: 16),
+                            const _Label('Mood (optional)'),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                for (final m in {
+                                  ?_prompt?.emoji,
+                                  ...kStoryMoods,
+                                })
+                                  GestureDetector(
+                                    onTap: () => _toggleEmoji(m),
+                                    child: Container(
+                                      width: 46,
+                                      height: 46,
+                                      alignment: Alignment.center,
+                                      decoration: BoxDecoration(
+                                        color: m == _emoji
+                                            ? AppColors.primaryLight
+                                            : Colors.white,
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: m == _emoji
+                                              ? AppColors.primary
+                                              : AppColors.border,
+                                          width: m == _emoji ? 2 : 1,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        m,
+                                        style: const TextStyle(fontSize: 22),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 16),
+                            const _Label('Colour'),
+                            Row(
+                              children: [
+                                for (final t in _storyThemes)
+                                  GestureDetector(
+                                    onTap: () => setState(() => _theme = t),
+                                    child: Container(
+                                      width: 38,
+                                      height: 38,
+                                      margin: const EdgeInsets.only(right: 10),
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        gradient: LinearGradient(
+                                          colors: kScopeThemes[t].colors,
+                                        ),
+                                        border: Border.all(
+                                          color: t == _theme
+                                              ? AppColors.textPrimary
+                                              : AppColors.border,
+                                          width: t == _theme ? 2.5 : 1,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 14),
+                            const _Label('Text colour'),
+                            InkPicker(
+                              value: _ink,
+                              onChanged: (i) => setState(() => _ink = i),
+                            ),
+                            if (_error != null) ...[
+                              const SizedBox(height: 12),
+                              Text(
+                                _error!,
+                                style: const TextStyle(
+                                  color: AppColors.error,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
             ),
             Padding(
