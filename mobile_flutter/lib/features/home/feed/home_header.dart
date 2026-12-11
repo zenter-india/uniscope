@@ -26,7 +26,7 @@ class HomeTopBar extends StatelessWidget {
           colors: [Color(0xFFDDF1EC), Color(0xFFF4F8F7)],
         ),
       ),
-      padding: EdgeInsets.fromLTRB(AppSpacing.md, top + 10, AppSpacing.md, 10),
+      padding: EdgeInsets.fromLTRB(AppSpacing.md, top + 8, AppSpacing.md, 8),
       child: Stack(
         clipBehavior: Clip.none,
         children: [
@@ -73,10 +73,11 @@ class HomeTopBar extends StatelessWidget {
 /// "U" as in the logo. It is the logo's own lettering
 /// (assets/logo/uniscope_wordmark.png), not text set in a font.
 class UniscopeWordmark extends StatelessWidget {
-  const UniscopeWordmark({super.key, this.height = 21});
+  const UniscopeWordmark({super.key, this.height = 36});
 
-  /// Height of the image, cap included (21 keeps the letters the same size as
-  /// before the cap was added); the width follows the image's own proportions.
+  /// Height of the image, cap included; the width follows the image's own
+  /// proportions. 36 makes the name clearly readable (about 60% of a phone's
+  /// width) so the header is not an empty band with a tiny mark in it.
   final double height;
 
   @override
