@@ -281,6 +281,41 @@ class _ComposerState extends ConsumerState<_Composer> {
     _focus.requestFocus();
   }
 
+  /// The post text field, drawn like the post itself (same fonts and marks).
+  Widget _field(ScopeTheme t) {
+    return TextField(
+      controller: _c..theme = t,
+      focusNode: _focus,
+      autofocus: true,
+      minLines: 2,
+      maxLines: null,
+      textAlign: _align,
+      // Line height follows the words actually on the line, not
+      // the base size, so a scaled-down long text keeps tidy lines.
+      strutStyle: const StrutStyle(fontSize: 14, height: 1.3),
+      cursorColor: t.ink,
+      inputFormatters: [RichInputFormatter(maxVisible: kMaxPostChars)],
+      style: scopeTextStyle(t, _size, _bold, type: _type, font: _font),
+      decoration: InputDecoration(
+        isCollapsed: true,
+        filled: false,
+        fillColor: Colors.transparent,
+        contentPadding: EdgeInsets.zero,
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
+        disabledBorder: InputBorder.none,
+        hintText: widget.hint ?? _type.hint,
+        hintStyle: TextStyle(
+          fontSize: 18,
+          height: 1.3,
+          fontWeight: FontWeight.w500,
+          color: t.ink.withValues(alpha: 0.55),
+        ),
+      ),
+    );
+  }
+
   Future<void> _post() async {
     setState(() {
       _saving = true;
@@ -510,60 +545,32 @@ class _ComposerState extends ConsumerState<_Composer> {
                     child: GestureDetector(
                       behavior: HitTestBehavior.translucent,
                       onTap: _focus.requestFocus,
-                      child: ScopeCanvas(
-                        theme: t,
-                        type: _type,
-                        author: widget.author,
-                        minHeight: math.min(210, cardMax),
-                        trailing: Text(
-                          '$left',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            color: t.ink.withValues(alpha: left < 20 ? 1 : 0.6),
-                          ),
-                        ),
-                        body: TextField(
-                          controller: _c..theme = t,
-                          focusNode: _focus,
-                          autofocus: true,
-                          minLines: 2,
-                          maxLines: null,
-                          textAlign: _align,
-                          // Line height follows the words actually on the line, not
-                          // the base size, so a scaled-down long text keeps tidy lines.
-                          strutStyle: const StrutStyle(
-                            fontSize: 14,
-                            height: 1.3,
-                          ),
-                          cursorColor: t.ink,
-                          inputFormatters: [
-                            RichInputFormatter(maxVisible: kMaxPostChars),
-                          ],
-                          style: scopeTextStyle(
-                            t,
-                            _size,
-                            _bold,
-                            type: _type,
-                            font: _font,
-                          ),
-                          decoration: InputDecoration(
-                            isCollapsed: true,
-                            filled: false,
-                            fillColor: Colors.transparent,
-                            contentPadding: EdgeInsets.zero,
-                            border: InputBorder.none,
-                            enabledBorder: InputBorder.none,
-                            focusedBorder: InputBorder.none,
-                            disabledBorder: InputBorder.none,
-                            hintText: widget.hint ?? _type.hint,
-                            hintStyle: TextStyle(
-                              fontSize: 18,
-                              height: 1.3,
-                              fontWeight: FontWeight.w500,
-                              color: t.ink.withValues(alpha: 0.55),
+                      // The same near-square card as in the feed: its height
+                      // follows its width, and the words scroll inside it when
+                      // there are more than fit.
+                      child: LayoutBuilder(
+                        builder: (context, c) => ScopeCanvas(
+                          theme: t,
+                          type: _type,
+                          author: widget.author,
+                          fixedHeight: c.maxWidth * ScopePostCard.cardAspect,
+                          fitBody: (w, h) => ConstrainedBox(
+                            constraints: BoxConstraints(maxHeight: h),
+                            child: SingleChildScrollView(
+                              child: SizedBox(width: w, child: _field(t)),
                             ),
                           ),
+                          trailing: Text(
+                            '$left',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: t.ink.withValues(
+                                alpha: left < 20 ? 1 : 0.6,
+                              ),
+                            ),
+                          ),
+                          body: _field(t),
                         ),
                       ),
                     ),

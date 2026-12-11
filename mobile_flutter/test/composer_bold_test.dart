@@ -195,6 +195,9 @@ void main() {
       await tester.enterText(find.byType(TextField).first, 'hello big world');
       await _select(tester, 6, 9);
       await _tapBold(tester);
+      // Post is at the foot of the controls, under the (taller) card.
+      await tester.ensureVisible(find.text('Post'));
+      await tester.pump();
       await tester.tap(find.text('Post'));
       await tester.pumpAndSettle();
       expect(_sent!.text, 'hello ${_m(0xE01A)}big${_m(kRichClose)} world');

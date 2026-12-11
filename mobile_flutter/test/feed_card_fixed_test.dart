@@ -22,6 +22,28 @@ ScopePost _post(PostType type, String text, {int size = kDefaultSizeLevel}) =>
       size: size,
     );
 
+ScopePost _poll(String question, List<String> options) => ScopePost(
+  id: 'p2',
+  type: PostType.poll,
+  text: question,
+  createdAt: DateTime(2026, 12, 8),
+  author: const CommunityAuthor(
+    id: 'a1',
+    displayName: 'Anu',
+    role: 'MENTOR',
+    detail: '',
+  ),
+  poll: ScopePoll(
+    options: [
+      for (final (i, o) in options.indexed)
+        PollOption(id: 'o$i', text: o, votes: 0),
+    ],
+    totalVotes: 0,
+    endsAt: DateTime(2026, 12, 20),
+    closed: false,
+  ),
+);
+
 Future<void> _show(WidgetTester t, ScopePost post, {double width = 360}) async {
   await t.pumpWidget(
     MaterialApp(
@@ -108,4 +130,57 @@ void main() {
       );
     }
   });
+
+  for (final width in [360.0, 411.0]) {
+    testWidgets('a poll with four long options keeps the card size and a '
+        'readable question (card width $width)', (t) async {
+      await _show(
+        t,
+        _poll('Which route would you take after Class 12 if you could pick?', [
+          'MBBS at a government college, even far from home',
+          'BDS at a good private college close to home',
+          'Engineering first, then a medical entrance again',
+          'Take a drop year and try for a top rank again',
+        ]),
+        width: width,
+      );
+      expect(t.takeException(), isNull);
+      final canvas = find.byType(ScopeCanvas);
+      final size = t.getSize(canvas);
+      expect(size.height, closeTo(size.width * ScopePostCard.cardAspect, 0.5));
+
+      // Whatever the words and options need is scaled down to fit, never cut.
+      final box = t.getRect(canvas);
+      final inside = find.descendant(
+        of: canvas,
+        matching: find.byType(RichText),
+      );
+      for (var i = 0; i < inside.evaluate().length; i++) {
+        final r = t.getRect(inside.at(i));
+        expect(r.top, greaterThanOrEqualTo(box.top - 0.5), reason: '#$i $r');
+        expect(r.bottom, lessThanOrEqualTo(box.bottom + 0.5), reason: '#$i $r');
+      }
+
+      // How much the question and options were shrunk (1 = not at all).
+      final fitted = find.descendant(
+        of: canvas,
+        matching: find.byType(FittedBox),
+      );
+      var scale = 1.0;
+      if (fitted.evaluate().isNotEmpty) {
+        final f = t.getSize(fitted.first);
+        final child = t.getSize(
+          find
+              .descendant(of: fitted.first, matching: find.byType(Column))
+              .first,
+        );
+        scale = [
+          1.0,
+          f.width / child.width,
+          f.height / child.height,
+        ].reduce((a, b) => a < b ? a : b);
+      }
+      expect(scale, greaterThanOrEqualTo(0.75));
+    });
+  }
 }

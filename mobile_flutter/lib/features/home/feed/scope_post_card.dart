@@ -574,7 +574,7 @@ class ScopePostCard extends StatelessWidget {
       font: postFontAt(fontOf(post.theme)),
     );
     final poll = post.poll;
-    final pollH = poll == null ? 0.0 : 16.0 + poll.options.length * 52.0;
+    final pollH = poll == null ? 0.0 : 12.0 + pollHeight(poll, maxW, context);
     final textMaxH = math.max(48.0, maxH - pollH);
     final scaler = MediaQuery.textScalerOf(context);
 
@@ -625,8 +625,8 @@ class ScopePostCard extends StatelessWidget {
           children: [
             Text.rich(spansAt(fit), textAlign: post.align),
             if (poll != null) ...[
-              const SizedBox(height: 16),
-              PollView(poll: poll, theme: theme, onVote: onVote),
+              const SizedBox(height: 12),
+              PollView(poll: poll, theme: theme, onVote: onVote, compact: true),
             ],
           ],
         ),
@@ -814,7 +814,12 @@ class ScopePostCard extends StatelessWidget {
                   ),
                   if (post.poll != null) ...[
                     const SizedBox(height: 16),
-                    PollView(poll: post.poll!, theme: theme, onVote: onVote),
+                    PollView(
+                      poll: post.poll!,
+                      theme: theme,
+                      onVote: onVote,
+                      compact: true,
+                    ),
                   ],
                 ],
               ),
@@ -925,6 +930,39 @@ class ScopePostCard extends StatelessWidget {
   }
 }
 
+/// The font size and gap the compact poll rows use.
+const kCompactOptionFont = 14.0;
+double compactGap(bool compact) => compact ? 6 : 8;
+
+/// How tall a compact [PollView] is at [width]: each option's rows (up to two
+/// lines) with its padding, the gaps, and the line of counts underneath. The
+/// feed card gives the question whatever this leaves.
+double pollHeight(ScopePoll poll, double width, BuildContext context) {
+  final scaler = MediaQuery.textScalerOf(context);
+  // Row padding (14 each side) and, when results show, room for "100%".
+  final textW = math.max(40.0, width - 28 - 48);
+  var h = 0.0;
+  for (final o in poll.options) {
+    final tp = TextPainter(
+      text: TextSpan(
+        text: o.text,
+        style: const TextStyle(
+          fontSize: kCompactOptionFont,
+          height: 1.2,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+      maxLines: 2,
+      textDirection: TextDirection.ltr,
+      textScaler: scaler,
+    )..layout(maxWidth: textW);
+    h += math.max(36.0, tp.height + 14) + compactGap(true);
+    tp.dispose();
+  }
+  // the 2px spacer and the votes / time line
+  return h + 2 + 18 * scaler.scale(1);
+}
+
 /// The options of a poll, drawn on the post's own theme. Before the viewer
 /// votes the options are plain buttons; after voting (or once the poll has
 /// ended) each shows its share as a bar, with the viewer's pick ticked.
@@ -935,11 +973,16 @@ class PollView extends StatefulWidget {
     required this.poll,
     required this.theme,
     this.onVote,
+    this.compact = false,
   });
 
   final ScopePoll poll;
   final ScopeTheme theme;
   final void Function(String optionId)? onVote;
+
+  /// Slimmer rows, for the fixed-size feed card where the question and the
+  /// options have to share a small space (see [pollHeight]).
+  final bool compact;
 
   @override
   State<PollView> createState() => _PollViewState();
@@ -961,8 +1004,9 @@ class _PollViewState extends State<PollView> {
       children: [
         for (final o in poll.options)
           Padding(
-            padding: const EdgeInsets.only(bottom: 8),
+            padding: EdgeInsets.only(bottom: compactGap(widget.compact)),
             child: _PollOptionRow(
+              compact: widget.compact,
               text: o.text,
               ink: ink,
               mine: poll.myVote == o.id,
@@ -1024,8 +1068,10 @@ class _PollOptionRow extends StatelessWidget {
     required this.percent,
     required this.enabled,
     required this.onTap,
+    this.compact = false,
   });
 
+  final bool compact;
   final String text;
   final Color ink;
   final bool mine;
@@ -1050,7 +1096,7 @@ class _PollOptionRow extends StatelessWidget {
         borderRadius: radius,
         onTap: enabled ? onTap : null,
         child: Container(
-          constraints: const BoxConstraints(minHeight: 46),
+          constraints: BoxConstraints(minHeight: compact ? 36 : 46),
           decoration: BoxDecoration(
             color: ink.withValues(alpha: 0.10),
             borderRadius: radius,
@@ -1079,9 +1125,9 @@ class _PollOptionRow extends StatelessWidget {
                     ),
                   ),
                 Padding(
-                  padding: const EdgeInsets.symmetric(
+                  padding: EdgeInsets.symmetric(
                     horizontal: 14,
-                    vertical: 11,
+                    vertical: compact ? 7 : 11,
                   ),
                   child: Row(
                     children: [
@@ -1092,8 +1138,10 @@ class _PollOptionRow extends StatelessWidget {
                       Expanded(
                         child: Text(
                           text,
+                          maxLines: compact ? 2 : null,
+                          overflow: compact ? TextOverflow.ellipsis : null,
                           style: TextStyle(
-                            fontSize: 15,
+                            fontSize: compact ? kCompactOptionFont : 15,
                             height: 1.2,
                             fontWeight: (mine || leading)
                                 ? FontWeight.w800
