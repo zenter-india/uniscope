@@ -205,7 +205,19 @@ void main() {
       role: UserRole.aspirant,
       json: _json(code: 'A11260000001', rupees: false),
     );
-    expect(find.text('10 Uniminutes'), findsOneWidget); // Earned
+    // Earned: the figure is a plain number the same size as the Invited /
+    // Waiting figures, and the unit "Uniminutes" is a separate, smaller label.
+    final earned = t.widget<Text>(find.text('10'));
+    final unit = t.widget<Text>(find.text('Uniminutes'));
+    expect(unit.style!.fontSize, lessThan(earned.style!.fontSize!));
+    final invitedNumber = t
+        .widgetList<Text>(find.byType(Text))
+        .where((w) => w.data == '2' || w.data == '0' || w.data == '1');
+    for (final n in invitedNumber) {
+      if (n.style?.fontSize != null) {
+        expect(n.style!.fontSize, earned.style!.fontSize);
+      }
+    }
     expect(find.text('Invite a PG mentor, earn 5 Uniminutes'), findsOneWidget);
     // An aspirant is paid in Uniminutes; the new mentor still gets Rs 50.
     await t.scrollUntilVisible(
