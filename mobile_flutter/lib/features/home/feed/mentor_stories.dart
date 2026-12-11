@@ -456,15 +456,15 @@ class _MentorStoriesRowState extends ConsumerState<MentorStoriesRow> {
                   return KeyedSubtree(
                     key: CoachTargets.story,
                     child: _Bubble(
-                    name: 'Your story',
-                    caption: 'Add',
-                    avatarName: me?.displayName ?? 'You',
-                    avatarUrl: me?.avatarUrl,
-                    tint: AppColors.primary,
-                    ring: _Ring.none,
-                    plus: true,
-                    onTap: addStory,
-                  ),
+                      name: 'Your story',
+                      caption: 'Add',
+                      avatarName: me?.displayName ?? 'You',
+                      avatarUrl: me?.avatarUrl,
+                      tint: AppColors.primary,
+                      ring: _Ring.none,
+                      plus: true,
+                      onTap: addStory,
+                    ),
                   );
                 }
                 final idx = mine == null ? i - 1 : i;
@@ -1342,7 +1342,14 @@ class _ReplyBar extends StatelessWidget {
                             decoration: InputDecoration(
                               isDense: true,
                               counterText: '',
+                              // The app's text fields are filled white by
+                              // default. Here the text is light on the story's
+                              // colour, so a white fill hid both the hint and
+                              // what was typed.
+                              filled: false,
                               border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
                               hintText: 'Reply to $name...',
                               hintStyle: TextStyle(
                                 color: ink.withValues(alpha: 0.75),
