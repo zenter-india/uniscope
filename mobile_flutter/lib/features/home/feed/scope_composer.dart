@@ -9,6 +9,7 @@ import 'rich_text.dart';
 import '../../../widgets/app_widgets.dart';
 import 'blocked_words.dart';
 import 'contact_info.dart';
+import 'fit_feedback.dart';
 import 'ink_picker.dart';
 import 'scope_post.dart';
 import 'scope_post_card.dart';
@@ -118,9 +119,10 @@ class _ComposerState extends ConsumerState<_Composer> {
   /// The text box's real height is compared with the room the card gives it
   /// after each layout; if the words still run over (phones lay text out a
   /// touch differently from the estimate), the size is nudged down a little
-  /// until they fit, and back up if there is plenty of room.
+  /// until they fit, and back up if there is plenty of room (see
+  /// [FitFeedback] for why it must not go back up to a size that overflowed).
   final _fieldBox = GlobalKey();
-  double _fitCorrection = 1.0;
+  final _fitFeedback = FitFeedback();
   double _roomNow = 0;
   bool _atMinimumSize = false;
 
@@ -163,12 +165,12 @@ class _ComposerState extends ConsumerState<_Composer> {
     if (!mounted) return;
     final box = _fieldBox.currentContext?.findRenderObject();
     if (box is! RenderBox || !box.hasSize) return;
-    final actual = box.size.height;
-    if (actual > _roomNow + 1 && !_atMinimumSize) {
-      setState(() => _fitCorrection *= 0.94);
-    } else if (_fitCorrection < 1 && actual <= _roomNow * 0.8) {
-      setState(() => _fitCorrection = math.min(1.0, _fitCorrection / 0.94));
-    }
+    final changed = _fitFeedback.update(
+      actual: box.size.height,
+      room: _roomNow,
+      atMinimum: _atMinimumSize,
+    );
+    if (changed) setState(() {});
   }
 
   TextEditingController _addOption([String text = '']) {
@@ -631,7 +633,21 @@ class _ComposerState extends ConsumerState<_Composer> {
                                 maxH: textH,
                                 scaler: MediaQuery.textScalerOf(context),
                               );
-                              final fit = planned * _fitCorrection;
+                              _fitFeedback.observe(
+                                settings: (
+                                  _type,
+                                  _theme,
+                                  _size,
+                                  _bold,
+                                  _font,
+                                  _align,
+                                  w,
+                                  textH,
+                                  MediaQuery.textScalerOf(context),
+                                ),
+                                textLength: _c.text.length,
+                              );
+                              final fit = planned * _fitFeedback.correction;
                               _roomNow = textH;
                               _atMinimumSize =
                                   fit * (base.fontSize ?? 23) <=
