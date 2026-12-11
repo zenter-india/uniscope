@@ -350,7 +350,9 @@ class _MentorStoriesRowState extends ConsumerState<MentorStoriesRow> {
       ref,
       authorId: story.id,
       authorIsMentor: story.isMentor,
-      postId: postId != null && slide.moment == null ? postId : null,
+      // Every posted story (a campus moment too) is shown above the message
+      // in the chat; only a mentor's built-in intro has no post to point at.
+      postId: postId,
       text: body.trim(),
       reaction: reaction,
     );
