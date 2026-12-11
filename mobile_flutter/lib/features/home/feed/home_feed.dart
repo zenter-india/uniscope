@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/network/community_api.dart';
-import '../../../core/theme/app_theme.dart';
 import '../../mentors/mentor_list_screen.dart' show startChatWithMentor;
 import 'community_feed_controller.dart' show FeedFilter;
 import 'community_post_list.dart' show CommunityPostList;
@@ -12,12 +11,12 @@ import 'home_cards.dart';
 import 'home_walkthrough.dart';
 import '../../referrals/refer_home_card.dart';
 import 'mentor_stories.dart';
-import 'scope_post_card.dart' show MiniLens;
 
 /// The Home community feed (UNI-41), under the compact header:
 ///  - one card at the top: the Refer & Earn invitation,
-///  - "From the community": everyone's text posts and polls with reactions,
-///    comments and replies, ranked for the viewer's stream,
+///  - the community's text posts and polls with reactions, comments and
+///    replies, ranked for the viewer's stream, starting right under it with
+///    no title in between (like Instagram's feed),
 ///  - a few cards spaced down the feed (question of the day, a mentor to meet).
 /// Posts are started from the pencil button at the top left of Home (see [CreatePostButton]).
 class HomeFeed extends ConsumerWidget {
@@ -65,21 +64,6 @@ class HomeFeed extends ConsumerWidget {
         // nothing while the programme is paused or its numbers are loading.
         const ReferHomeCard(),
         const SizedBox(height: 10),
-        const Row(
-          children: [
-            MiniLens(color: AppColors.primaryDark, size: 18),
-            SizedBox(width: 8),
-            Text(
-              'From the community',
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w800,
-                color: AppColors.textPrimary,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 6),
         CommunityPostList(filter: FeedFilter.all, inserts: inserts),
       ],
     );
