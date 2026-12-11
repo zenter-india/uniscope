@@ -6,20 +6,24 @@ import 'package:uniscope_mobile/features/home/feed/coach_targets.dart';
 import 'package:uniscope_mobile/features/home/feed/home_walkthrough.dart';
 import 'package:uniscope_mobile/state/auth_controller.dart';
 
+UserRole role = UserRole.aspirant;
+
 class _FakeAuth extends AuthController {
   @override
   AuthState build() => AuthState(
-    user: AuthUser(id: 'u1', role: UserRole.aspirant, displayName: 'Me'),
+    user: AuthUser(id: 'u1', role: role, displayName: 'Me'),
   );
 }
 
-/// What the lit pen and a button elsewhere did.
+/// What the lit pen, a button elsewhere and the Discover tab did.
 int penTaps = 0;
 int otherTaps = 0;
+int tabTaps = 0;
 
 /// A stand-in for Home: the invisible tour host, the real pen key on a
-/// button, and another button elsewhere. [penOpensPage] makes the pen push a
-/// page, like the real pen opens a menu or the composer.
+/// button, another button elsewhere, and one bottom tab (Discover). The other
+/// buttons the tour points at are missing, so the tour skips past them.
+/// [penOpensPage] makes the pen push a page, like the real pen opens a menu.
 Future<void> _openHome(
   WidgetTester t, {
   Key? key,
@@ -27,6 +31,7 @@ Future<void> _openHome(
 }) async {
   penTaps = 0;
   otherTaps = 0;
+  tabTaps = 0;
   await t.pumpWidget(
     ProviderScope(
       key: key,
@@ -66,10 +71,23 @@ Future<void> _openHome(
                       ),
                     ),
                   ),
-                  const SizedBox(height: 120),
+                  const SizedBox(height: 40),
                   TextButton(
                     onPressed: () => otherTaps++,
                     child: const Text('Somewhere else'),
+                  ),
+                  const Spacer(),
+                  KeyedSubtree(
+                    key: CoachTargets.tab('Discover'),
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => tabTaps++,
+                      child: const SizedBox(
+                        width: 60,
+                        height: 50,
+                        child: Icon(Icons.explore_outlined),
+                      ),
+                    ),
                   ),
                 ],
               ),
@@ -93,23 +111,43 @@ Future<void> _wait(WidgetTester t, int ms) async {
   }
 }
 
-void main() {
-  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+/// Past the welcome card, onto the pen.
+Future<void> _start(WidgetTester t) async {
+  await t.tap(find.text('Start tour'));
+  await _wait(t, 200);
+}
 
-  testWidgets('first visit lights up the pen and says what to do', (t) async {
+void main() {
+  setUp(() {
+    FlutterSecureStorage.setMockInitialValues({});
+    role = UserRole.aspirant;
+  });
+
+  testWidgets('first visit says hello and offers the tour', (t) async {
     await _openHome(t);
+
+    expect(find.text('Welcome to Uniscope'), findsOneWidget);
+    expect(find.text('Start tour'), findsOneWidget);
+    expect(find.text('Not now'), findsOneWidget);
+    // Already remembered as seen, before the person has done anything.
+    expect(await _seenFlag(), '1');
+  });
+
+  testWidgets('Start tour lights up the pen and says what to do', (t) async {
+    await _openHome(t);
+    await _start(t);
 
     expect(find.text('Write a post'), findsOneWidget);
     expect(find.textContaining('Tap the pen'), findsOneWidget);
+    expect(find.text('Step 1 of 9'), findsOneWidget);
     expect(find.text('Skip tour'), findsOneWidget);
-    // Already remembered as seen, before the person has done anything.
-    expect(await _seenFlag(), '1');
   });
 
   testWidgets('tapping the lit pen really does it, then the tour moves on', (
     t,
   ) async {
     await _openHome(t);
+    await _start(t);
 
     await t.tap(find.byIcon(Icons.edit_outlined));
     await _wait(t, 200);
@@ -117,15 +155,56 @@ void main() {
     expect(penTaps, 1);
     expect(find.text('Write a post'), findsNothing);
 
-    // Every other button of the tour is missing from this stand-in Home, so
-    // after a moment the tour is over and says so.
-    await _wait(t, 1500);
+    // The story, reaction and comment buttons are missing from this stand-in,
+    // so those steps are skipped and the Discover tab is explained next.
+    await _wait(t, 2500);
+    expect(find.text('Explore colleges'), findsOneWidget);
+    expect(find.textContaining('read honest reviews'), findsOneWidget);
+    expect(find.text('Next'), findsOneWidget);
+  });
+
+  testWidgets('a tab step explains only: the tab is not opened by accident', (
+    t,
+  ) async {
+    await _openHome(t);
+    await _start(t);
+    await t.tap(find.byIcon(Icons.edit_outlined));
+    await _wait(t, 2800);
+    expect(find.text('Explore colleges'), findsOneWidget);
+
+    await t.tap(find.byIcon(Icons.explore_outlined), warnIfMissed: false);
+    await _wait(t, 200);
+    expect(tabTaps, 0);
+    expect(find.text('Explore colleges'), findsOneWidget);
+  });
+
+  testWidgets('Next moves on, and the tour ends with a thank-you', (t) async {
+    await _openHome(t);
+    await _start(t);
+    await t.tap(find.byIcon(Icons.edit_outlined));
+    await _wait(t, 2800);
+
+    await t.tap(find.text('Next'));
+    // Mentors, Sessions, Wallet and Profile are missing here, so it is over.
+    await _wait(t, 1800);
     expect(find.text("You're all set. Enjoy Uniscope!"), findsOneWidget);
     expect(find.text('Skip tour'), findsNothing);
   });
 
+  testWidgets('a mentor reads mentor wording', (t) async {
+    role = UserRole.mentor;
+    await _openHome(t);
+    await _start(t);
+    await t.tap(find.byIcon(Icons.edit_outlined));
+    await _wait(t, 2800);
+
+    expect(find.textContaining('Review your own college'), findsOneWidget);
+    expect(find.textContaining('read honest reviews'), findsNothing);
+  });
+
   testWidgets('tapping anywhere else while it is lit does nothing', (t) async {
     await _openHome(t);
+    await _start(t);
 
     await t.tap(find.text('Somewhere else'), warnIfMissed: false);
     await _wait(t, 200);
@@ -138,31 +217,42 @@ void main() {
     t,
   ) async {
     await _openHome(t, penOpensPage: true);
+    await _start(t);
 
     await t.tap(find.byIcon(Icons.edit_outlined));
     await _wait(t, 1200);
     expect(find.text('Composer page'), findsOneWidget);
     // Not covering the page the person is on.
     expect(find.text('Skip tour'), findsNothing);
-    expect(find.text("You're all set. Enjoy Uniscope!"), findsNothing);
+    expect(find.text('Explore colleges'), findsNothing);
 
-    // Back on Home: the tour picks up and finishes.
+    // Back on Home: the tour picks up where it was.
     Navigator.of(t.element(find.text('Composer page'))).pop();
-    await _wait(t, 2500);
-    expect(find.text("You're all set. Enjoy Uniscope!"), findsOneWidget);
+    await _wait(t, 3500);
+    expect(find.text('Explore colleges'), findsOneWidget);
   });
 
-  testWidgets('Skip tour closes it, and it never comes back', (t) async {
+  testWidgets('Not now closes it, and it never comes back', (t) async {
     await _openHome(t);
+    expect(find.text('Welcome to Uniscope'), findsOneWidget);
+
+    await t.tap(find.text('Not now'));
+    await _wait(t, 200);
+    expect(find.text('Welcome to Uniscope'), findsNothing);
+
+    // Home opens again later (a fresh start of the screen): nothing shows.
+    await _openHome(t, key: UniqueKey());
+    expect(find.text('Welcome to Uniscope'), findsNothing);
+  });
+
+  testWidgets('Skip tour closes it part-way', (t) async {
+    await _openHome(t);
+    await _start(t);
     expect(find.text('Write a post'), findsOneWidget);
 
     await t.tap(find.text('Skip tour'));
     await _wait(t, 200);
     expect(find.text('Write a post'), findsNothing);
     expect(find.text('Skip tour'), findsNothing);
-
-    // Home opens again later (a fresh start of the screen): nothing shows.
-    await _openHome(t, key: UniqueKey());
-    expect(find.text('Write a post'), findsNothing);
   });
 }

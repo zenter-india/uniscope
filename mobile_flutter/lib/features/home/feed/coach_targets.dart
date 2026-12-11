@@ -18,4 +18,10 @@ class CoachTargets {
 
   /// The comment bubble under the first post.
   static final comment = GlobalKey(debugLabel: 'coach-comment');
+
+  static final _tabs = <String, GlobalKey>{};
+
+  /// A button in the bottom bar, by its label ("Discover", "Wallet", ...).
+  static GlobalKey tab(String label) =>
+      _tabs.putIfAbsent(label, () => GlobalKey(debugLabel: 'coach-tab-$label'));
 }

@@ -91,7 +91,12 @@ class _HomeWalkthroughHostState extends ConsumerState<HomeWalkthroughHost> {
       // Remember it before showing, so it really is only once.
       await storage.write(key: key, value: '1').catchError((_) {});
       if (!mounted) return;
-      startHomeTour(context, targetWait: widget.targetWait);
+      startHomeTour(
+        context,
+        targetWait: widget.targetWait,
+        isMentor:
+            ref.read(authControllerProvider).user?.role == UserRole.mentor,
+      );
     } finally {
       _busy = false;
     }
@@ -110,19 +115,38 @@ bool _homeIsIdle(BuildContext home) {
   return !Navigator.of(home, rootNavigator: true).canPop();
 }
 
-/// One stop on the tour: a real button on Home, and what to do with it.
+/// One stop on the tour. With a [target], it points at a real button; with
+/// none it is the welcome card in the middle of the screen.
 class _TourStep {
-  const _TourStep(this.target, this.title, this.body, {this.scrollTo = false});
+  const _TourStep(
+    this.target,
+    this.title,
+    this.body, {
+    this.scrollTo = false,
+    this.info = false,
+  });
 
-  final GlobalKey target;
+  final GlobalKey? target;
   final String title;
   final String body;
 
   /// Scroll the feed so the button is on screen before pointing at it.
   final bool scrollTo;
+
+  /// Explain only: the person reads it and taps Next, instead of trying the
+  /// lit button. Used for the bottom tabs, which would leave Home.
+  final bool info;
 }
 
-List<_TourStep> _tourSteps() => [
+/// The tour: a welcome, four things to actually try on Home, then one stop for
+/// each bottom tab saying what it is for. The wording follows the person's role.
+List<_TourStep> _tourSteps({required bool isMentor}) => [
+  const _TourStep(
+    null,
+    'Welcome to Uniscope',
+    'Take a one-minute tour. You will try a few things on Home, then see what each tab is for.',
+    info: true,
+  ),
   _TourStep(
     CoachTargets.pen,
     'Write a post',
@@ -145,6 +169,46 @@ List<_TourStep> _tourSteps() => [
     'Tap the bubble to comment, or to answer a question.',
     scrollTo: true,
   ),
+  _TourStep(
+    CoachTargets.tab('Discover'),
+    'Explore colleges',
+    isMentor
+        ? 'Browse colleges and read what students say. Review your own college to start taking call bookings.'
+        : 'Browse colleges in every stream, read honest reviews from real students, and save your favourites.',
+    info: true,
+  ),
+  _TourStep(
+    CoachTargets.tab('Mentors'),
+    isMentor ? 'Other mentors' : 'Find mentors',
+    isMentor
+        ? 'See other mentors and send them a message.'
+        : 'Meet students and alumni from the colleges you are considering. Message them, or book a paid call.',
+    info: true,
+  ),
+  _TourStep(
+    CoachTargets.tab('Sessions'),
+    isMentor ? 'Requests and chats' : 'Your chats and calls',
+    isMentor
+        ? 'Chats and call requests from students arrive here. Accept a call and confirm a time.'
+        : 'Every chat and call is here, one row per mentor. A red badge shows unread messages.',
+    info: true,
+  ),
+  _TourStep(
+    CoachTargets.tab('Wallet'),
+    isMentor ? 'Your earnings' : 'Your Uniminutes',
+    isMentor
+        ? 'See what you have earned. You can request a payout once every 7 days.'
+        : 'Top up here. 1 Uniminute is 1 minute of call time.',
+    info: true,
+  ),
+  _TourStep(
+    CoachTargets.tab('Profile'),
+    isMentor ? 'Your profile' : 'You and your rewards',
+    isMentor
+        ? 'Turn on "Accepting call bookings", finish verification, and invite friends.'
+        : 'Edit your details, invite friends to earn Uniminutes, and find Settings and Help.',
+    info: true,
+  ),
 ];
 
 /// Starts the guided tour over Home: the screen goes dim, one real button is
@@ -155,6 +219,7 @@ List<_TourStep> _tourSteps() => [
 void startHomeTour(
   BuildContext home, {
   Duration targetWait = const Duration(seconds: 3),
+  bool isMentor = false,
 }) {
   final overlay = Overlay.maybeOf(home, rootOverlay: true);
   if (overlay == null) return;
@@ -162,7 +227,7 @@ void startHomeTour(
   entry = OverlayEntry(
     builder: (_) => _TourOverlay(
       home: home,
-      steps: _tourSteps(),
+      steps: _tourSteps(isMentor: isMentor),
       targetWait: targetWait,
       onDone: ({required bool finished}) {
         entry.remove();
@@ -240,19 +305,21 @@ class _TourOverlayState extends State<_TourOverlay>
     }
   }
 
+  Future<bool> _stepReady(_TourStep step) =>
+      step.target == null ? Future.value(true) : _waitForTarget(step.target!);
+
   Future<void> _goTo(int start) async {
     var i = start;
     // A step whose button isn't there (no posts yet, a story already added)
     // is skipped, not left hanging.
-    while (i < widget.steps.length &&
-        !await _waitForTarget(widget.steps[i].target)) {
+    while (i < widget.steps.length && !await _stepReady(widget.steps[i])) {
       if (_closed) return;
       i++;
     }
     if (_closed) return;
     if (i >= widget.steps.length) return _finish(finished: start > 0);
     final step = widget.steps[i];
-    final ctx = step.target.currentContext;
+    final ctx = step.target?.currentContext;
     if (step.scrollTo && ctx != null && ctx.mounted) {
       await Scrollable.ensureVisible(
         ctx,
@@ -277,7 +344,7 @@ class _TourOverlayState extends State<_TourOverlay>
   }
 
   Rect? _measureHole(_TourStep step) {
-    final box = step.target.currentContext?.findRenderObject();
+    final box = step.target?.currentContext?.findRenderObject();
     final me = context.findRenderObject();
     if (box is! RenderBox || !box.attached || me is! RenderBox) return null;
     final topLeft = box.localToGlobal(Offset.zero, ancestor: me);
@@ -297,18 +364,45 @@ class _TourOverlayState extends State<_TourOverlay>
     }
     if (_closed) return;
     if (!widget.home.mounted) return _finish(finished: false);
+    await _advance();
+  }
+
+  /// Moves to the next stop, or ends the tour after the last one.
+  Future<void> _advance() async {
+    if (_closed) return;
     if (_index + 1 >= widget.steps.length) return _finish(finished: true);
     await _goTo(_index + 1);
   }
 
   @override
   Widget build(BuildContext context) {
-    final hole = _hole;
-    if (_hidden || hole == null) return const SizedBox.shrink();
     final step = widget.steps[_index];
+    final hole = _hole;
+    if (_hidden || (hole == null && step.target != null)) {
+      return const SizedBox.shrink();
+    }
     return LayoutBuilder(
       builder: (context, constraints) {
         final size = constraints.biggest;
+        if (hole == null) {
+          // The welcome card: everything dim, the card in the middle.
+          return Stack(
+            children: [
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  child: ColoredBox(color: Color(0xB8101820)),
+                ),
+              ),
+              _WelcomeCard(
+                title: step.title,
+                body: step.body,
+                onStart: _advance,
+                onSkip: () => _finish(finished: false),
+              ),
+            ],
+          );
+        }
         final radius = math.min(hole.shortestSide / 2, 20.0);
         // Tapping anywhere dark does nothing: the person is meant to try the
         // lit button. Four blocks around the hole, so the hole stays open and
@@ -336,22 +430,29 @@ class _TourOverlayState extends State<_TourOverlay>
             block(Rect.fromLTRB(0, hole.bottom, size.width, size.height)),
             block(Rect.fromLTRB(0, hole.top, hole.left, hole.bottom)),
             block(Rect.fromLTRB(hole.right, hole.top, size.width, hole.bottom)),
-            // Sees the tap on the lit button without taking it from the button.
-            Positioned.fromRect(
-              rect: hole,
-              child: Listener(
-                behavior: HitTestBehavior.translucent,
-                onPointerUp: (_) => _onTappedTarget(),
-                child: const SizedBox.expand(),
+            // A "try it" step sees the tap on the lit button without taking it
+            // from the button. An "explain" step shuts the button, so a tab
+            // is not opened by accident in the middle of the tour.
+            if (step.info)
+              block(hole)
+            else
+              Positioned.fromRect(
+                rect: hole,
+                child: Listener(
+                  behavior: HitTestBehavior.translucent,
+                  onPointerUp: (_) => _onTappedTarget(),
+                  child: const SizedBox.expand(),
+                ),
               ),
-            ),
             _TourCard(
               hole: hole,
               screen: size,
               title: step.title,
               body: step.body,
-              step: _index,
-              total: widget.steps.length,
+              label: 'Step $_index of ${widget.steps.length - 1}',
+              info: step.info,
+              isLast: _index == widget.steps.length - 1,
+              onNext: _advance,
               onSkip: () => _finish(finished: false),
             ),
           ],
@@ -408,8 +509,10 @@ class _TourCard extends StatelessWidget {
     required this.screen,
     required this.title,
     required this.body,
-    required this.step,
-    required this.total,
+    required this.label,
+    required this.info,
+    required this.isLast,
+    required this.onNext,
     required this.onSkip,
   });
 
@@ -417,8 +520,10 @@ class _TourCard extends StatelessWidget {
   final Size screen;
   final String title;
   final String body;
-  final int step;
-  final int total;
+  final String label;
+  final bool info;
+  final bool isLast;
+  final VoidCallback onNext;
   final VoidCallback onSkip;
 
   static const _side = 16.0;
@@ -451,16 +556,14 @@ class _TourCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                for (var i = 0; i < total; i++)
-                  Container(
-                    margin: const EdgeInsets.only(right: 5),
-                    width: i == step ? 16 : 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                      color: i == step ? AppColors.primary : AppColors.border,
-                      borderRadius: BorderRadius.circular(3),
-                    ),
+                Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textMuted,
                   ),
+                ),
                 const Spacer(),
                 TextButton(
                   onPressed: onSkip,
@@ -495,24 +598,33 @@ class _TourCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 10),
-                  const Row(
-                    children: [
-                      Icon(
-                        Icons.touch_app_rounded,
-                        size: 18,
-                        color: AppColors.primary,
+                  if (info)
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: FilledButton(
+                        onPressed: onNext,
+                        child: Text(isLast ? 'Done' : 'Next'),
                       ),
-                      SizedBox(width: 6),
-                      Text(
-                        'Try it: tap the lit button',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
+                    )
+                  else
+                    const Row(
+                      children: [
+                        Icon(
+                          Icons.touch_app_rounded,
+                          size: 18,
                           color: AppColors.primary,
                         ),
-                      ),
-                    ],
-                  ),
+                        SizedBox(width: 6),
+                        Text(
+                          'Try it: tap the lit button',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                      ],
+                    ),
                 ],
               ),
             ),
@@ -529,6 +641,84 @@ class _TourCard extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: below ? [arrow, card] : [card, arrow],
+      ),
+    );
+  }
+}
+
+/// The first card of the tour: a friendly hello in the middle of the screen,
+/// with a clear way in and a clear way out.
+class _WelcomeCard extends StatelessWidget {
+  const _WelcomeCard({
+    required this.title,
+    required this.body,
+    required this.onStart,
+    required this.onSkip,
+  });
+
+  final String title;
+  final String body;
+  final VoidCallback onStart;
+  final VoidCallback onSkip;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        child: Material(
+          color: Colors.white,
+          elevation: 6,
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 24, 20, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.waving_hand_rounded,
+                  size: 36,
+                  color: AppColors.primary,
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  title,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  body,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    height: 1.4,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 20),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: onStart,
+                    child: const Text('Start tour'),
+                  ),
+                ),
+                TextButton(
+                  onPressed: onSkip,
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.textSecondary,
+                  ),
+                  child: const Text('Not now'),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

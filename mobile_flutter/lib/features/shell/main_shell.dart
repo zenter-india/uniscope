@@ -10,6 +10,7 @@ import '../../core/sharing/share_impact_nudge.dart';
 import '../../core/theme/app_theme.dart';
 import '../../state/auth_controller.dart';
 import '../../widgets/app_widgets.dart';
+import '../home/feed/coach_targets.dart';
 import '../promotions/promotion_popup.dart';
 import '../referrals/referral_prompt_host.dart';
 import '../sessions/call_request_watcher.dart';
@@ -171,68 +172,76 @@ class _TabButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = focused ? AppColors.primary : AppColors.textMuted;
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Stack(
-            clipBehavior: Clip.none,
-            children: [
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 220),
-                curve: Curves.easeOut,
-                // Narrower horizontal padding so six tabs (aspirant: +
-                // Wallet) still breathe on a small phone.
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 13,
-                  vertical: 5,
-                ),
-                decoration: BoxDecoration(
-                  color: focused ? AppColors.primaryLight : Colors.transparent,
-                  borderRadius: BorderRadius.circular(AppRadius.full),
-                ),
-                child: Icon(
-                  focused ? item.activeIcon : item.icon,
-                  size: 24,
-                  color: color,
-                ),
-              ),
-              if (badgeCount > 0)
-                Positioned(
-                  top: -2,
-                  right: 4,
-                  child: UnreadBadge(count: badgeCount),
-                )
-              else if (showDot)
-                Positioned(
-                  top: 0,
-                  right: 8,
-                  child: Container(
-                    width: 10,
-                    height: 10,
-                    decoration: BoxDecoration(
-                      color: AppColors.accent,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: AppColors.surface, width: 1.5),
-                    ),
+    return KeyedSubtree(
+      key: CoachTargets.tab(item.label),
+      child: GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOut,
+                  // Narrower horizontal padding so six tabs (aspirant: +
+                  // Wallet) still breathe on a small phone.
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 13,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: focused
+                        ? AppColors.primaryLight
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(AppRadius.full),
+                  ),
+                  child: Icon(
+                    focused ? item.activeIcon : item.icon,
+                    size: 24,
+                    color: color,
                   ),
                 ),
-            ],
-          ),
-          const SizedBox(height: 3),
-          Text(
-            item.label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 11,
-              color: color,
-              fontWeight: focused ? AppFont.bold : AppFont.medium,
+                if (badgeCount > 0)
+                  Positioned(
+                    top: -2,
+                    right: 4,
+                    child: UnreadBadge(count: badgeCount),
+                  )
+                else if (showDot)
+                  Positioned(
+                    top: 0,
+                    right: 8,
+                    child: Container(
+                      width: 10,
+                      height: 10,
+                      decoration: BoxDecoration(
+                        color: AppColors.accent,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: AppColors.surface,
+                          width: 1.5,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
-          ),
-        ],
+            const SizedBox(height: 3),
+            Text(
+              item.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                color: color,
+                fontWeight: focused ? AppFont.bold : AppFont.medium,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
