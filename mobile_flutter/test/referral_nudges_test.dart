@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:uniscope_mobile/core/network/referrals_api.dart';
 import 'package:uniscope_mobile/core/referrals/referral_nudges.dart';
+import 'package:uniscope_mobile/features/home/feed/home_walkthrough.dart';
 import 'package:uniscope_mobile/features/referrals/refer_home_card.dart';
 import 'package:uniscope_mobile/features/referrals/referral_prompt_host.dart';
 import 'package:uniscope_mobile/state/auth_controller.dart';
@@ -49,8 +50,11 @@ Map<String, dynamic> _summary({
 };
 
 /// What the phone remembers for user "u1".
-void _remember(Map<String, dynamic> nudges) => FlutterSecureStorage
-    .setMockInitialValues({'referral_nudges_u1': jsonEncode(nudges)});
+void _remember(Map<String, dynamic> nudges) =>
+    FlutterSecureStorage.setMockInitialValues({
+      homeWalkthroughKey('u1'): '1',
+      'referral_nudges_u1': jsonEncode(nudges),
+    });
 
 /// Pretends the person has just finished the sign-up profile steps.
 class _JustOnboarded extends ReferralJustOnboarded {
@@ -95,15 +99,23 @@ Future<void> _pump(
 const _host = ReferralPromptHost(delay: Duration(milliseconds: 20));
 
 void main() {
-  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  // By default the person has already seen the Home tour, so the prompt is not
+  // waiting for it; the tour tests below change that.
+  setUp(() {
+    HomeTour.instance.reset();
+    FlutterSecureStorage.setMockInitialValues({homeWalkthroughKey('u1'): '1'});
+  });
 
   group('rules', () {
     final s = ReferralsSummary.fromJson(_summary());
     const fresh = ReferralNudgeState(loaded: true);
 
-    test('prompt shows for someone who has a code and has done nothing yet', () {
-      expect(shouldShowInvitePrompt(fresh, s), isTrue);
-    });
+    test(
+      'prompt shows for someone who has a code and has done nothing yet',
+      () {
+        expect(shouldShowInvitePrompt(fresh, s), isTrue);
+      },
+    );
 
     test('prompt waits until the saved history has loaded', () {
       expect(shouldShowInvitePrompt(const ReferralNudgeState(), s), isFalse);
@@ -205,6 +217,50 @@ void main() {
   });
 
   group('prompt and celebration', () {
+    testWidgets('waits for the Home tour, then comes after it', (t) async {
+      // A new person: the tour has not been shown yet.
+      FlutterSecureStorage.setMockInitialValues({});
+      await _pump(t, _host, _summary());
+      await t.pump(const Duration(seconds: 4));
+      expect(find.text('Maybe later'), findsNothing);
+
+      // The tour starts (it marks itself seen) and is on screen.
+      await t.runAsync(
+        () => const FlutterSecureStorage().write(
+          key: homeWalkthroughKey('u1'),
+          value: '1',
+        ),
+      );
+      HomeTour.instance.begin();
+      await t.pump(const Duration(seconds: 4));
+      expect(find.text('Maybe later'), findsNothing);
+
+      // It is finished: a short pause, then the prompt.
+      HomeTour.instance.end();
+      await t.pump(const Duration(milliseconds: 500));
+      expect(find.text('Maybe later'), findsNothing);
+      await t.pump(const Duration(seconds: 4));
+      await t.pumpAndSettle();
+      expect(find.text('Maybe later'), findsOneWidget);
+    });
+
+    testWidgets('stops waiting for a tour that never starts', (t) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      await _pump(
+        t,
+        const ReferralPromptHost(
+          delay: Duration(milliseconds: 20),
+          tourWait: Duration(seconds: 5),
+        ),
+        _summary(),
+      );
+      await t.pump(const Duration(seconds: 3));
+      expect(find.text('Maybe later'), findsNothing);
+      await t.pump(const Duration(seconds: 6));
+      await t.pumpAndSettle();
+      expect(find.text('Maybe later'), findsOneWidget);
+    });
+
     testWidgets('invites a new user, once, and "Maybe later" closes it', (
       t,
     ) async {
@@ -282,7 +338,10 @@ void main() {
       _remember({'opened': true, 'seenRewarded': 1});
       await _pump(t, _host, _summary(invited: 3, rewarded: 2));
       expect(find.text('You earned ₹50!'), findsOneWidget);
-      expect(find.textContaining('A mentor you invited just got verified'), findsOneWidget);
+      expect(
+        find.textContaining('A mentor you invited just got verified'),
+        findsOneWidget,
+      );
       await t.tap(find.text('Done'));
       await t.pumpAndSettle();
 
