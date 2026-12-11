@@ -59,28 +59,27 @@ class HomeFeed extends ConsumerWidget {
         // Mentors first, then the swipeable highlight strip under them.
         if (showMentors) ...[
           const MentorStoriesRow(),
-          const SizedBox(height: 18),
+          const SizedBox(height: 8),
         ],
         // One card, no question strip: the Refer & Earn invitation. It shows
         // nothing while the programme is paused or its numbers are loading.
         const ReferHomeCard(),
-        const SizedBox(height: 20),
+        const SizedBox(height: 10),
         const Row(
           children: [
-            MiniLens(color: AppColors.primaryDark, size: 20),
+            MiniLens(color: AppColors.primaryDark, size: 18),
             SizedBox(width: 8),
             Text(
               'From the community',
               style: TextStyle(
-                fontSize: 17,
+                fontSize: 15,
                 fontWeight: FontWeight.w800,
                 color: AppColors.textPrimary,
               ),
             ),
           ],
         ),
-        const SizedBox(height: 10),
-        const SizedBox(height: AppSpacing.md),
+        const SizedBox(height: 6),
         CommunityPostList(filter: FeedFilter.all, inserts: inserts),
       ],
     );

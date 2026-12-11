@@ -65,7 +65,7 @@ class ReferHomeCard extends ConsumerWidget {
                     ),
                   ),
                   Padding(
-                    padding: const EdgeInsets.all(AppSpacing.md - 2),
+                    padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
                     child: Row(
                       children: [
                         Expanded(
@@ -128,11 +128,11 @@ class ReferHomeCard extends ConsumerWidget {
                                   color: Colors.white,
                                 ),
                               ),
-                              const SizedBox(height: 6),
+                              const SizedBox(height: 5),
                               Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 14,
-                                  vertical: 6,
+                                  vertical: 4,
                                 ),
                                 decoration: BoxDecoration(
                                   color: Colors.white,
@@ -165,8 +165,8 @@ class ReferHomeCard extends ConsumerWidget {
                         ),
                         const SizedBox(width: AppSpacing.sm),
                         Container(
-                          width: 52,
-                          height: 52,
+                          width: 44,
+                          height: 44,
                           decoration: BoxDecoration(
                             color: AppColors.accent,
                             shape: BoxShape.circle,
@@ -182,7 +182,7 @@ class ReferHomeCard extends ConsumerWidget {
                           child: const Icon(
                             Icons.card_giftcard_rounded,
                             color: Colors.white,
-                            size: 28,
+                            size: 24,
                           ),
                         ),
                       ],

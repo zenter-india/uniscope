@@ -429,6 +429,9 @@ class _MentorStoriesRowState extends ConsumerState<MentorStoriesRow> {
               style: TextButton.styleFrom(
                 visualDensity: VisualDensity.compact,
                 foregroundColor: AppColors.primaryDark,
+                minimumSize: const Size(0, 26),
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
               child: const Text(
                 'All mentors',
@@ -437,9 +440,9 @@ class _MentorStoriesRowState extends ConsumerState<MentorStoriesRow> {
             ),
           ],
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 2),
         SizedBox(
-          height: 106,
+          height: 96,
           child: ScrollConfiguration(
             behavior: ScrollConfiguration.of(context).copyWith(
               dragDevices: {
