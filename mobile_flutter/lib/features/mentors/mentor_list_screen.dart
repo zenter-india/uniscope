@@ -382,8 +382,7 @@ class _MentorListScreenState extends ConsumerState<MentorListScreen> {
     final hasActiveFilters = _hasActiveFilters(effectiveStream);
 
     // A mentor browsing this tab sees the same list as an aspirant, minus
-    // themselves, and without the saved-mentors heart (the wishlist is
-    // aspirant-only on the backend).
+    // themselves, and can save mentors with the same heart.
     final viewer = ref.watch(authControllerProvider).user;
     final isMentorViewer = viewer?.role == UserRole.mentor;
     // The mentor's "Calls" switch sits in the app bar of Discover, Mentors and
@@ -398,18 +397,15 @@ class _MentorListScreenState extends ConsumerState<MentorListScreen> {
         actions: [
           if (showCallsSwitch) ...[
             const MentorCallsToggleChip(),
-            // The saved-mentors heart is aspirant-only, so here the switch is
-            // the last item; keep it off the screen edge.
-            const SizedBox(width: AppSpacing.md),
+            const SizedBox(width: AppSpacing.xs),
           ],
-          if (!isMentorViewer)
-            IconButton(
-              onPressed: () => context.push('/mentors/saved'),
-              // Red matches the per-card save heart (AppColors.error) and
-              // the Discover tab's equivalent "saved" nav icon.
-              icon: const Icon(Icons.favorite_rounded, color: AppColors.error),
-              tooltip: 'Saved mentors',
-            ),
+          IconButton(
+            onPressed: () => context.push('/mentors/saved'),
+            // Red matches the per-card save heart (AppColors.error) and
+            // the Discover tab's equivalent "saved" nav icon.
+            icon: const Icon(Icons.favorite_rounded, color: AppColors.error),
+            tooltip: 'Saved mentors',
+          ),
         ],
       ),
       body: SafeArea(
@@ -782,9 +778,7 @@ class MentorCard extends ConsumerWidget {
             ),
           ),
           const SizedBox(width: AppSpacing.xs),
-          // Aspirant-only: POST/DELETE /wishlist are @Roles(ASPIRANT), so a
-          // mentor tapping this would just get a 403.
-          if (!isMentor) _SaveMentorButton(mentorId: mentor.id),
+          _SaveMentorButton(mentorId: mentor.id),
         ],
       ),
     );
