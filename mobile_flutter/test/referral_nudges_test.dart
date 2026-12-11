@@ -24,6 +24,34 @@ class _FakeAuth extends AuthController {
   );
 }
 
+class _AspirantAuth extends AuthController {
+  @override
+  AuthState build() => AuthState(
+    user: AuthUser(id: 'u1', role: UserRole.aspirant, displayName: 'Me'),
+  );
+}
+
+class _SwitchableAuth extends AuthController {
+  @override
+  AuthState build() => AuthState(
+    user: AuthUser(id: 'u1', role: UserRole.mentor, displayName: 'Me'),
+  );
+
+  void become(UserRole role) => state = AuthState(
+    user: AuthUser(id: 'u2', role: role, displayName: 'Other'),
+  );
+}
+
+/// Answers like the server: rupees for a mentor, Uniminutes for an aspirant.
+class _RoleApi extends ReferralsApi {
+  _RoleApi(this.role) : super(Dio());
+  final UserRole Function() role;
+  @override
+  Future<ReferralsSummary> getMine() async => ReferralsSummary.fromJson(
+    _summary(unit: role() == UserRole.mentor ? 'RUPEES' : 'UNIMINUTES'),
+  );
+}
+
 class _FakeApi extends ReferralsApi {
   _FakeApi(this.json) : super(Dio());
   final Map<String, dynamic> json;
@@ -32,6 +60,7 @@ class _FakeApi extends ReferralsApi {
 }
 
 Map<String, dynamic> _summary({
+  String unit = 'RUPEES',
   String? code = 'M11260000001',
   int invited = 0,
   int rewarded = 0,
@@ -42,7 +71,7 @@ Map<String, dynamic> _summary({
   'code': code,
   'link': code == null ? null : 'https://www.uniscope.in/r/$code',
   'rewardMinor': 5000,
-  'rewardUnit': 'RUPEES',
+  'rewardUnit': unit,
   'invitedCount': invited,
   'rewardedCount': rewarded,
   'waitingCount': waiting,
@@ -69,6 +98,7 @@ Future<void> _pump(
   Widget body,
   Map<String, dynamic> summary, {
   List<Override> overrides = const [],
+  AuthController Function()? auth,
 }) async {
   t.view.physicalSize = const Size(390, 844);
   t.view.devicePixelRatio = 1;
@@ -88,7 +118,7 @@ Future<void> _pump(
   await t.pumpWidget(
     ProviderScope(
       overrides: [
-        authControllerProvider.overrideWith(_FakeAuth.new),
+        authControllerProvider.overrideWith(auth ?? _FakeAuth.new),
         referralsApiProvider.overrideWithValue(_FakeApi(summary)),
         ...overrides,
       ],
@@ -210,6 +240,56 @@ void main() {
         t.getSize(find.byType(ReferHomeCard)).height,
         lessThanOrEqualTo(100),
       );
+    });
+
+    testWidgets('an aspirant is offered 5 Uniminutes, not rupees', (t) async {
+      await _loadAppFont(t);
+      await _pump(
+        t,
+        const ReferHomeCard(),
+        _summary(unit: 'UNIMINUTES'),
+        auth: _AspirantAuth.new,
+      );
+      // The same server numbers (5000 minor) read 5 Uniminutes for an aspirant.
+      expect(
+        find.text(
+          'Earn 5 Uniminutes\nfor every PG mentor you invite',
+          findRichText: true,
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('You get 5 Uniminutes and they get ₹50'),
+        findsOneWidget,
+      );
+      expect(
+        t.getSize(find.byType(ReferHomeCard)).height,
+        lessThanOrEqualTo(100),
+      );
+      expect(t.takeException(), isNull);
+    });
+
+    test('signing in as someone else does not keep their numbers', () async {
+      final container = ProviderContainer(
+        overrides: [
+          authControllerProvider.overrideWith(_SwitchableAuth.new),
+          referralsApiProvider.overrideWith(
+            (ref) =>
+                _RoleApi(() => ref.read(authControllerProvider).user!.role),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final keep = container.listen(referralsProvider, (_, __) {});
+      addTearDown(keep.close);
+
+      var s = await container.read(referralsProvider.future);
+      expect(s.rewardLabel, '₹50');
+
+      (container.read(authControllerProvider.notifier) as _SwitchableAuth)
+          .become(UserRole.aspirant);
+      s = await container.read(referralsProvider.future);
+      expect(s.rewardLabel, '5 Uniminutes');
     });
 
     testWidgets('is no longer NEW once Refer and earn has been opened', (
