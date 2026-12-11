@@ -17,6 +17,7 @@ import 'community_feed_controller.dart';
 import 'scope_comments_sheet.dart';
 import 'scope_post.dart';
 import 'scope_post_card.dart';
+import 'scope_post_tile.dart';
 import 'share_post.dart';
 
 /// A list of posts with every action wired up (Spark, comments, save,
@@ -27,8 +28,13 @@ class CommunityPostList extends ConsumerStatefulWidget {
     super.key,
     required this.filter,
     this.inserts = const {},
+    this.grid = false,
   });
   final FeedFilter filter;
+
+  /// Show the posts as small square tiles, two to a row (My posts and Saved
+  /// posts), instead of the full cards the Home feed uses.
+  final bool grid;
 
   /// Cards to show between posts: the key is how many posts come before it
   /// (2 = after the second post). Used by Home for the question of the day, a
@@ -70,6 +76,43 @@ class _CommunityPostListState extends ConsumerState<CommunityPostList> {
       await _list.refresh();
       if (mounted) showAppSnackBar(context, e.message);
     }
+  }
+
+  /// A tile opens the whole post. Coming back, the list is refreshed so counts
+  /// (and a post that was un-saved there) are up to date.
+  Future<void> _open(ScopePost p) async {
+    await context.push('/community/post/${p.id}');
+    if (mounted) await _list.refresh();
+  }
+
+  Widget _tiles(List<ScopePost> posts) {
+    const gap = AppSpacing.sm + 2;
+    return LayoutBuilder(
+      builder: (context, c) {
+        final w = tileWidth(c.maxWidth, gap);
+        return Wrap(
+          spacing: gap,
+          runSpacing: gap,
+          children: [
+            for (final p in posts)
+              SizedBox(
+                width: w,
+                height: w,
+                child: ScopePostTile(
+                  key: ValueKey(p.id),
+                  post: p,
+                  onOpen: () => _open(p),
+                  onDelete: p.mine ? () => _delete(p) : null,
+                  onReport: p.mine
+                      ? null
+                      : () => showCommunityReportSheet(context, postId: p.id),
+                  onUnsave: p.saved && !p.mine ? () => _save(p) : null,
+                ),
+              ),
+          ],
+        );
+      },
+    );
   }
 
   Future<void> _share(ScopePost p) async {
@@ -159,40 +202,46 @@ class _CommunityPostListState extends ConsumerState<CommunityPostList> {
               FeedFilter.all => 'No posts yet. Be the first to share.',
             },
           ),
-        for (final (i, p) in posts.indexed) ...[
-          Padding(
-            padding: const EdgeInsets.only(bottom: AppSpacing.md),
-            child: ScopePostCard(
-              key: ValueKey(p.id),
-              post: p,
-              onReact: (r) => _react(p, r),
-              onSave: () => _save(p),
-              onShare: () => _share(p),
-              talkLabel: isAspirant && !p.mine && callsOn.contains(p.author.id)
-                  ? 'Talk to ${p.author.displayName.split(' ').first} · ${uniminutesLabel(slotUniminutes(kCallSlotMinutes.first))}'
-                  : null,
-              onTalk: () => _talk(p, mentors),
-              onComments: () => _comments(p),
-              onVote: p.poll == null ? null : (optionId) => _vote(p, optionId),
-              onDelete: p.mine ? () => _delete(p) : null,
-              onReport: p.mine
-                  ? null
-                  : () => showCommunityReportSheet(context, postId: p.id),
-              // A mentor's avatar and name open their profile; the menu can start a chat.
-              onOpenAuthor: p.author.isMentor && !p.mine
-                  ? () => context.push('/mentors/${p.author.id}')
-                  : null,
-              onChatAuthor: p.author.isMentor && !p.mine
-                  ? () => startChatWithMentor(context, ref, p.author.id)
-                  : null,
-            ),
-          ),
-          if (widget.inserts[i + 1] != null)
+        if (widget.grid && posts.isNotEmpty)
+          _tiles(posts)
+        else
+          for (final (i, p) in posts.indexed) ...[
             Padding(
               padding: const EdgeInsets.only(bottom: AppSpacing.md),
-              child: widget.inserts[i + 1],
+              child: ScopePostCard(
+                key: ValueKey(p.id),
+                post: p,
+                onReact: (r) => _react(p, r),
+                onSave: () => _save(p),
+                onShare: () => _share(p),
+                talkLabel:
+                    isAspirant && !p.mine && callsOn.contains(p.author.id)
+                    ? 'Talk to ${p.author.displayName.split(' ').first} · ${uniminutesLabel(slotUniminutes(kCallSlotMinutes.first))}'
+                    : null,
+                onTalk: () => _talk(p, mentors),
+                onComments: () => _comments(p),
+                onVote: p.poll == null
+                    ? null
+                    : (optionId) => _vote(p, optionId),
+                onDelete: p.mine ? () => _delete(p) : null,
+                onReport: p.mine
+                    ? null
+                    : () => showCommunityReportSheet(context, postId: p.id),
+                // A mentor's avatar and name open their profile; the menu can start a chat.
+                onOpenAuthor: p.author.isMentor && !p.mine
+                    ? () => context.push('/mentors/${p.author.id}')
+                    : null,
+                onChatAuthor: p.author.isMentor && !p.mine
+                    ? () => startChatWithMentor(context, ref, p.author.id)
+                    : null,
+              ),
             ),
-        ],
+            if (widget.inserts[i + 1] != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                child: widget.inserts[i + 1],
+              ),
+          ],
         if (state.next != null)
           Center(
             child: state.loadingMore
@@ -282,7 +331,7 @@ class CommunityPostsPage extends ConsumerWidget {
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.all(AppSpacing.md),
-          child: CommunityPostList(filter: filter),
+          child: CommunityPostList(filter: filter, grid: true),
         ),
       ),
     );
