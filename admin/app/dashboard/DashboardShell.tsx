@@ -29,6 +29,7 @@ const NAV_SECTIONS: {
       { label: 'Sessions', href: '/dashboard/sessions', icon: 'message' },
       { label: 'Payouts', href: '/dashboard/payouts', icon: 'wallet' },
       { label: 'Money', href: '/dashboard/money', icon: 'trendUp' },
+      { label: 'Insights', href: '/dashboard/insights', icon: 'gauge' },
       { label: 'Referrals', href: '/dashboard/referrals', icon: 'gift' },
       { label: 'Support', href: '/dashboard/support', icon: 'lifebuoy' },
       { label: 'Announcements', href: '/dashboard/broadcasts', icon: 'megaphone' },
