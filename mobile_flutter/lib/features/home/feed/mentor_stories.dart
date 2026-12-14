@@ -432,7 +432,7 @@ class _MentorStoriesRowState extends ConsumerState<MentorStoriesRow> {
               style: TextButton.styleFrom(
                 visualDensity: VisualDensity.compact,
                 foregroundColor: AppColors.primaryDark,
-                minimumSize: const Size(0, 26),
+                minimumSize: const Size(0, 22),
                 padding: const EdgeInsets.symmetric(horizontal: 6),
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
