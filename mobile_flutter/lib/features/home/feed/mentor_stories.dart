@@ -261,8 +261,8 @@ class _MentorStoriesRowState extends ConsumerState<MentorStoriesRow> {
 
   Future<void> _open(List<_Story> stories, int start) async {
     var deleted = false;
-    // The reply bar needs the chats list (a mentor can only reply to a student
-    // they share a session with): keep it loaded while the viewer is open.
+    // The reply bar needs the chats list (a mentor can reply to a student only
+    // when they share a session): keep it loaded while the viewer is open.
     final keepSessions = ref.listenManual(sessionsListProvider, (_, __) {});
     try {
       await ref.read(sessionsListProvider.future);
@@ -309,18 +309,21 @@ class _MentorStoriesRowState extends ConsumerState<MentorStoriesRow> {
     if (deleted) showAppSnackBar(context, 'Story deleted.');
   }
 
-  /// Whether the viewer can message this person from their story. Chat only
-  /// exists between a student and a mentor: a student can message any mentor,
-  /// a mentor only a student they already share a session with.
+  /// Whether the viewer can message this person from their story: a student
+  /// can message any mentor, a mentor any other mentor, and a mentor a student
+  /// only when they already share a session.
   bool _canReplyTo(_Story s) {
     final me = ref.read(authControllerProvider).user;
-    if (me == null || s.mine || me.isOfficial) return false;
-    if (me.role == UserRole.mentor) {
-      final sessions = ref.read(sessionsListProvider).asData?.value;
-      return !s.isMentor &&
-          (sessions?.any((x) => x.aspirantId == s.id) ?? false);
-    }
-    return s.isMentor;
+    if (me == null) return false;
+    final sessions = ref.read(sessionsListProvider).asData?.value;
+    return canReplyToStory(
+      viewerRole: me.role,
+      viewerIsOfficial: me.isOfficial,
+      storyIsMine: s.mine,
+      authorIsMentor: s.isMentor,
+      sharesSessionWithAuthor:
+          sessions?.any((x) => x.aspirantId == s.id) ?? false,
+    );
   }
 
   /// Sends a typed reply or a reaction. A reaction is also kept on the story
@@ -429,7 +432,7 @@ class _MentorStoriesRowState extends ConsumerState<MentorStoriesRow> {
               style: TextButton.styleFrom(
                 visualDensity: VisualDensity.compact,
                 foregroundColor: AppColors.primaryDark,
-                minimumSize: const Size(0, 26),
+                minimumSize: const Size(0, 22),
                 padding: const EdgeInsets.symmetric(horizontal: 6),
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),

@@ -2,9 +2,50 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uniscope_mobile/core/network/chat_api.dart';
 import 'package:uniscope_mobile/features/home/feed/scope_post.dart';
+import 'package:uniscope_mobile/features/home/feed/story_reply.dart';
+import 'package:uniscope_mobile/state/auth_controller.dart';
 import 'package:uniscope_mobile/features/home/feed/story_reply_card.dart';
 
 void main() {
+  group('who can reply to a story', () {
+    bool can(
+      UserRole viewer, {
+      bool official = false,
+      bool mine = false,
+      bool authorIsMentor = true,
+      bool shares = false,
+    }) => canReplyToStory(
+      viewerRole: viewer,
+      viewerIsOfficial: official,
+      storyIsMine: mine,
+      authorIsMentor: authorIsMentor,
+      sharesSessionWithAuthor: shares,
+    );
+
+    test('a student can reply to any mentor', () {
+      expect(can(UserRole.aspirant), isTrue);
+    });
+
+    test('a mentor can reply to another mentor, intro slide included', () {
+      expect(can(UserRole.mentor), isTrue);
+    });
+
+    test('a mentor can reply to a student only after a shared session', () {
+      expect(can(UserRole.mentor, authorIsMentor: false), isFalse);
+      expect(can(UserRole.mentor, authorIsMentor: false, shares: true), isTrue);
+    });
+
+    test('never your own story, and never from the official account', () {
+      expect(can(UserRole.mentor, mine: true), isFalse);
+      expect(can(UserRole.mentor, official: true), isFalse);
+      expect(can(UserRole.aspirant, official: true), isFalse);
+    });
+
+    test('a student viewing a student has no chat to send to', () {
+      expect(can(UserRole.aspirant, authorIsMentor: false), isFalse);
+    });
+  });
+
   group('ChatMessage story fields', () {
     Map<String, dynamic> json({Object? story, String? reaction}) => {
       'id': 'm1',
@@ -57,8 +98,9 @@ void main() {
   });
 
   group('StoryReplyCard', () {
-    Widget host(Widget child) =>
-        MaterialApp(home: Scaffold(body: Center(child: child)));
+    Widget host(Widget child) => MaterialApp(
+      home: Scaffold(body: Center(child: child)),
+    );
 
     testWidgets('shows the story text and who replied', (tester) async {
       await tester.pumpWidget(
