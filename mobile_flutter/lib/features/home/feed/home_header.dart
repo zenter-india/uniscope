@@ -26,7 +26,7 @@ class HomeTopBar extends StatelessWidget {
           colors: [Color(0xFFDDF1EC), Color(0xFFF4F8F7)],
         ),
       ),
-      padding: EdgeInsets.fromLTRB(AppSpacing.md, top + 2, AppSpacing.md, 2),
+      padding: EdgeInsets.fromLTRB(AppSpacing.md, top + 2, AppSpacing.md, 0),
       child: Stack(
         clipBehavior: Clip.none,
         children: [
