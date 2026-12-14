@@ -16,6 +16,23 @@ const _chattable = {
   SessionStatus.completed,
 };
 
+/// Whether a viewer is offered the reply bar (reactions and a message) under
+/// someone's story. Replies go to a chat, so it follows who can chat with whom:
+/// a student can message any mentor, a mentor can message any other mentor, and
+/// a mentor can message a student only when they already share a session. Never
+/// your own story, and never from the official Uniscope account.
+bool canReplyToStory({
+  required UserRole viewerRole,
+  required bool viewerIsOfficial,
+  required bool storyIsMine,
+  required bool authorIsMentor,
+  required bool sharesSessionWithAuthor,
+}) {
+  if (storyIsMine || viewerIsOfficial) return false;
+  if (authorIsMentor) return true;
+  return viewerRole == UserRole.mentor && sharesSessionWithAuthor;
+}
+
 /// Sends a story reply (or a reaction) to the story's author, in the
 /// background. Finds the chat with them, or starts it when a student writes to
 /// a mentor for the first time. [postId] ties the message to the story so the
@@ -37,6 +54,7 @@ Future<String?> sendStoryReply(
     final sessionId = await _chatSessionWith(
       ref,
       meId: me.id,
+      meIsMentor: me.role == UserRole.mentor,
       authorId: authorId,
       authorIsMentor: authorIsMentor,
     );
@@ -63,11 +81,12 @@ Future<String?> sendStoryReply(
 }
 
 /// The chat session between me and the story's author. A mentor can only reach
-/// a student they already share a session with; a student can start a chat with
-/// any mentor.
+/// a student they already share a session with; a student or a mentor can start
+/// a chat with any mentor (a chat the other mentor opened with me counts too).
 Future<String> _chatSessionWith(
   WidgetRef ref, {
   required String meId,
+  required bool meIsMentor,
   required String authorId,
   required bool authorIsMentor,
 }) async {
@@ -79,7 +98,10 @@ Future<String> _chatSessionWith(
                 s.type == 'CHAT' &&
                 _chattable.contains(s.status) &&
                 (authorIsMentor
-                    ? s.mentorId == authorId && s.aspirantId == meId
+                    ? (s.mentorId == authorId && s.aspirantId == meId) ||
+                          (meIsMentor &&
+                              s.mentorId == meId &&
+                              s.aspirantId == authorId)
                     : s.aspirantId == authorId && s.mentorId == meId),
           )
           .toList()
