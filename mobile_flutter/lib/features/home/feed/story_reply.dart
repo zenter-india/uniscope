@@ -33,6 +33,20 @@ bool canReplyToStory({
   return viewerRole == UserRole.mentor && sharesSessionWithAuthor;
 }
 
+/// The text of the chat message for a story reply or reaction. A story that is
+/// still up travels with the message and the chat draws it above ("Reacted to
+/// your story"), so the text stays as typed. A mentor's introduction is not a
+/// post, so nothing is attached; the text itself then says it is about a story,
+/// otherwise a bare "Backed" or "Spark" would show up in the chat unexplained.
+String storyMessageText(
+  String text, {
+  required bool hasPost,
+  required bool isReaction,
+}) {
+  if (hasPost) return text;
+  return isReaction ? 'Reacted to a story: $text' : 'Replied to a story: $text';
+}
+
 /// Sends a story reply (or a reaction) to the story's author, in the
 /// background. Finds the chat with them, or starts it when a student writes to
 /// a mentor for the first time. [postId] ties the message to the story so the
@@ -62,7 +76,11 @@ Future<String?> sendStoryReply(
         .read(chatApiProvider)
         .sendMessage(
           sessionId,
-          text,
+          storyMessageText(
+            text,
+            hasPost: postId != null,
+            isReaction: reaction != null,
+          ),
           storyPostId: postId,
           storyReaction: reaction?.wire,
         );

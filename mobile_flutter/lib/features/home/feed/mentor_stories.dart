@@ -19,7 +19,6 @@ import '../../sessions/call_request_sheet.dart' show showCallRequestSheet;
 import '../../sessions/session_list_screen.dart' show sessionsListProvider;
 import '../../mentors/mentor_list_screen.dart'
     show kNoMentorFilters, mentorsListProvider;
-import '../../profile/profile_options.dart' show kStreamOptions;
 import 'coach_targets.dart';
 import 'compose_fab.dart' show composeFromHome;
 import 'reaction_badge.dart' show ReactionBadge;
@@ -28,49 +27,6 @@ import 'rich_text.dart';
 import 'scope_post.dart';
 import 'story_composer.dart' show StoryMomentCard;
 import 'story_moment.dart';
-
-/// The mentors on the aspirant's Home: call-available mentors first (same rule
-/// as the Mentors tab), then by rating. Mentors from the aspirant's own stream
-/// come first when there are any. An unrated mentor sorts last, not as a 0.0
-/// average that would wrongly outrank a genuinely low real rating.
-List<Mentor> _topMentors(List<Mentor> mentors, {int take = 5}) {
-  int byRating(Mentor a, Mentor b) {
-    final ra = a.rating ?? -1;
-    final rb = b.rating ?? -1;
-    if (ra != rb) return rb.compareTo(ra);
-    return b.reviewCount.compareTo(a.reviewCount);
-  }
-
-  final available = mentors.where((m) => m.isAvailable).toList()
-    ..sort(byRating);
-  final rest = mentors.where((m) => !m.isAvailable).toList()..sort(byRating);
-  return [...available, ...rest].take(take).toList();
-}
-
-final homeMentorsProvider = Provider.autoDispose<List<Mentor>>((ref) {
-  final myStream = ref.watch(myProfileProvider).asData?.value.stream;
-  final stream = (myStream != null && kStreamOptions.contains(myStream))
-      ? myStream
-      : null;
-  final all =
-      ref.watch(mentorsListProvider(kNoMentorFilters)).asData?.value ??
-      const <Mentor>[];
-  final mine = stream == null
-      ? const <Mentor>[]
-      : (ref
-                .watch(
-                  mentorsListProvider((
-                    stream: stream,
-                    qualification: null,
-                    specialization: null,
-                    language: null,
-                  )),
-                )
-                .asData
-                ?.value ??
-            const <Mentor>[]);
-  return _topMentors(mine.isNotEmpty ? mine : all);
-});
 
 /// Story posts from the last 24 hours, newest first, like a status that
 /// disappears after a day. They are the same posts as in the community feed
@@ -91,11 +47,9 @@ const _tints = [
   Color(0xFFC2573B),
 ];
 
-/// One page of a story: either a person's story post (drawn on that post's own
-/// theme) or a mentor's short introduction.
+/// One page of a story: a person's story post, drawn on that post's own theme.
 class _Slide {
   const _Slide({
-    this.title,
     required this.body,
     this.colors,
     this.ink,
@@ -113,7 +67,6 @@ class _Slide {
   /// Set for a campus-moment story: prompt, mood, stars and one line.
   final StoryMoment? moment;
 
-  final String? title;
   final String body;
 
   /// Set for a story post: the post's own background and text colours.
@@ -152,48 +105,14 @@ class _Story {
   final bool isMentor;
   final bool mine;
 
-  /// True when the person actually posted a story (not just a mentor intro).
+  /// True when the person posted a story (always, now that mentors have no built-in intro).
   final bool hasPosts;
 }
 
-_Story _introStoryFor(Mentor m, int i, {bool callsOn = false}) {
-  final first = m.displayName.split(' ').first;
-  final about = (m.bio ?? '').trim();
-  return _Story(
-    id: m.id,
-    name: first,
-    caption:
-        m.specialization ??
-        m.qualification ??
-        m.stream ??
-        m.specialty ??
-        'Mentor',
-    avatarUrl: m.avatarUrl,
-    verified: m.isVerified,
-    tint: _tints[i % _tints.length],
-    isMentor: true,
-    callsOn: callsOn && m.isAvailable,
-    slides: [
-      _Slide(
-        title: 'Hi, I am $first',
-        body: about.isNotEmpty
-            ? about
-            : 'Ask me anything about my college and course.',
-      ),
-      _Slide(
-        title: 'Talk to me',
-        body:
-            'Open my profile to chat or book a short call${m.university != null ? '. I study at ${m.university}' : ''}.',
-      ),
-    ],
-  );
-}
-
 /// Everyone who posted a story, one circle each (oldest story first inside the
-/// viewer, like Instagram), then mentors who have not posted one.
+/// viewer, like Instagram).
 List<_Story> _buildStories(
-  List<ScopePost> posts,
-  List<Mentor> mentors, {
+  List<ScopePost> posts, {
   Set<String> callsOnIds = const {},
 }) {
   final byAuthor = <String, List<ScopePost>>{};
@@ -237,16 +156,12 @@ List<_Story> _buildStories(
     );
     i++;
   }
-  for (final m in mentors) {
-    if (byAuthor.containsKey(m.id)) continue;
-    stories.add(_introStoryFor(m, i++, callsOn: callsOnIds.isNotEmpty));
-  }
   return stories;
 }
 
 /// The stories row at the top of Home, like Instagram: "Your story" first, then
 /// everyone who posted a story (scroll sideways; a ring means there is
-/// something new), then mentors you can meet. Tapping a circle plays that
+/// something new). Tapping a circle plays that
 /// person's stories one after another.
 class MentorStoriesRow extends ConsumerStatefulWidget {
   const MentorStoriesRow({super.key});
@@ -354,7 +269,7 @@ class _MentorStoriesRowState extends ConsumerState<MentorStoriesRow> {
       authorId: story.id,
       authorIsMentor: story.isMentor,
       // Every posted story (a campus moment too) is shown above the message
-      // in the chat; only a mentor's built-in intro has no post to point at.
+      // in the chat.
       postId: postId,
       text: body.trim(),
       reaction: reaction,
@@ -381,7 +296,6 @@ class _MentorStoriesRowState extends ConsumerState<MentorStoriesRow> {
 
   @override
   Widget build(BuildContext context) {
-    final mentors = ref.watch(homeMentorsProvider);
     final posts = ref.watch(storyPostsProvider).asData?.value ?? const [];
     final me = ref.watch(myProfileProvider).asData?.value;
     final everyone =
@@ -392,7 +306,6 @@ class _MentorStoriesRowState extends ConsumerState<MentorStoriesRow> {
         ref.watch(authControllerProvider).user?.role == UserRole.aspirant;
     var stories = _buildStories(
       posts,
-      mentors,
       callsOnIds: {
         if (isAspirant)
           for (final m in everyone)
@@ -1135,18 +1048,6 @@ class _StoryViewerState extends State<_StoryViewer>
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
-                                        if (slide.title != null) ...[
-                                          Text(
-                                            slide.title!,
-                                            style: TextStyle(
-                                              color: ink,
-                                              fontSize: 32,
-                                              height: 1.1,
-                                              fontWeight: FontWeight.w800,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 14),
-                                        ],
                                         Text(
                                           slide.body,
                                           maxLines: 12,
