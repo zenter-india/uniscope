@@ -564,7 +564,14 @@ class _ComposerState extends ConsumerState<_Composer> with TypingWatch {
                         ),
                       ),
                     ),
-                    if (typing) const KeyboardDoneButton(),
+                    // Keeps its space when hidden, so the card never jumps.
+                    Visibility(
+                      visible: typing,
+                      maintainSize: true,
+                      maintainAnimation: true,
+                      maintainState: true,
+                      child: const KeyboardDoneButton(),
+                    ),
                     IconButton(
                       tooltip: 'Close',
                       onPressed: _saving

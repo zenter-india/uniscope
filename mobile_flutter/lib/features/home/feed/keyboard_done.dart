@@ -11,7 +11,12 @@ class KeyboardDoneButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return TextButton(
       onPressed: () => FocusManager.instance.primaryFocus?.unfocus(),
+      // Compact, so showing or hiding it never changes the header's height
+      // and the card under it doesn't jump.
       style: TextButton.styleFrom(
+        minimumSize: Size.zero,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         foregroundColor: AppColors.primary,
         textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
       ),
