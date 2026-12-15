@@ -362,7 +362,7 @@ export class UsersService {
       where: { userId },
       select: { avatarKey: true },
     });
-    if (!profile.avatarKey) return this.avatarService.randomConfig();
+    if (!profile.avatarKey) return this.avatarService.configForUser(userId);
     try {
       return this.avatarService.validateConfig(JSON.parse(profile.avatarKey));
     } catch {

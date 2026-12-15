@@ -15,7 +15,9 @@ import { RolesGuard } from '../../auth/guards/roles.guard.js';
 import { WishlistService } from './wishlist.service.js';
 
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(UserRole.ASPIRANT)
+// Aspirants and mentors both keep a saved-mentors list. (The column is still
+// named aspirant_id from when only aspirants could save.)
+@Roles(UserRole.ASPIRANT, UserRole.MENTOR)
 @Controller('wishlist')
 export class WishlistController {
   constructor(private readonly wishlistService: WishlistService) {}

@@ -27,6 +27,8 @@ export interface PublicUser {
   verificationStatus: User['verificationStatus'];
   isActive: boolean;
   isBanned: boolean;
+  /** The official Uniscope account (set by an admin). */
+  isOfficial: boolean;
   lastActiveAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
@@ -97,6 +99,8 @@ export interface AdminUserDetail {
   profileIncomplete: boolean;
   isActive: boolean;
   isBanned: boolean;
+  /** The official Uniscope account (set by an admin). */
+  isOfficial: boolean;
   lastActiveAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
@@ -201,6 +205,7 @@ export function toAdminUserDetail(
     verificationStatus: user.verificationStatus,
     isActive: user.isActive,
     isBanned: user.isBanned,
+    isOfficial: user.isOfficial,
     lastActiveAt: user.lastActiveAt,
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
@@ -327,6 +332,7 @@ export function toPublicUser(
     verificationStatus: user.verificationStatus,
     isActive: user.isActive,
     isBanned: user.isBanned,
+    isOfficial: user.isOfficial,
     lastActiveAt: user.lastActiveAt,
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,

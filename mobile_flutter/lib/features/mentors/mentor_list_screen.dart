@@ -88,6 +88,22 @@ Future<void> startChatWithMentor(
     // that thread (they hold the mentor seat of it) instead of starting a
     // second one with the seats swapped.
     final me = ref.read(authControllerProvider).user;
+    // The official Uniscope account may not start a chat the normal way
+    // (POST /sessions refuses it); it has its own endpoint that opens a chat
+    // with any user, the same one its "New message" screen uses.
+    if (me != null && me.isOfficial) {
+      final session = await api.startChatWithStudent(mentorId);
+      ref.invalidate(sessionsListProvider);
+      if (!context.mounted) return;
+      context.push(
+        '/chats/room',
+        extra: {
+          'sessionId': session.id,
+          if (draft != null && draft.trim().isNotEmpty) 'draft': draft,
+        },
+      );
+      return;
+    }
     if (me != null && me.role == UserRole.mentor) {
       final all = await ref.read(sessionsListProvider.future);
       final theirs =
@@ -366,24 +382,30 @@ class _MentorListScreenState extends ConsumerState<MentorListScreen> {
     final hasActiveFilters = _hasActiveFilters(effectiveStream);
 
     // A mentor browsing this tab sees the same list as an aspirant, minus
-    // themselves, and without the saved-mentors heart (the wishlist is
-    // aspirant-only on the backend).
+    // themselves, and can save mentors with the same heart.
     final viewer = ref.watch(authControllerProvider).user;
     final isMentorViewer = viewer?.role == UserRole.mentor;
+    // The mentor's "Calls" switch sits in the app bar of Discover, Mentors and
+    // Sessions (not Home). The official account takes no calls.
+    final showCallsSwitch = isMentorViewer && !(viewer?.isOfficial ?? false);
 
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: GradientAppBar(
+        leading: const AppBarLogo(),
         title: const Text('Mentors'),
         actions: [
-          if (!isMentorViewer)
-            IconButton(
-              onPressed: () => context.push('/mentors/saved'),
-              // Red matches the per-card save heart (AppColors.error) and
-              // the Discover tab's equivalent "saved" nav icon.
-              icon: const Icon(Icons.favorite_rounded, color: AppColors.error),
-              tooltip: 'Saved mentors',
-            ),
+          if (showCallsSwitch) ...[
+            const MentorCallsToggleChip(),
+            const SizedBox(width: AppSpacing.xs),
+          ],
+          IconButton(
+            onPressed: () => context.push('/mentors/saved'),
+            // Red matches the per-card save heart (AppColors.error) and
+            // the Discover tab's equivalent "saved" nav icon.
+            icon: const Icon(Icons.favorite_rounded, color: AppColors.error),
+            tooltip: 'Saved mentors',
+          ),
         ],
       ),
       body: SafeArea(
@@ -756,9 +778,7 @@ class MentorCard extends ConsumerWidget {
             ),
           ),
           const SizedBox(width: AppSpacing.xs),
-          // Aspirant-only: POST/DELETE /wishlist are @Roles(ASPIRANT), so a
-          // mentor tapping this would just get a 403.
-          if (!isMentor) _SaveMentorButton(mentorId: mentor.id),
+          _SaveMentorButton(mentorId: mentor.id),
         ],
       ),
     );

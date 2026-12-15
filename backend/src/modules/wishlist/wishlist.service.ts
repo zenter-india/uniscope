@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../database/prisma/prisma.service.js';
 import { MentorResponse } from '../mentors/mentor-response.js';
@@ -16,6 +16,10 @@ export class WishlistService {
    * (findById throws 404 otherwise), so you can't wishlist an arbitrary
    * user id. */
   async save(aspirantId: string, mentorId: string): Promise<{ saved: true }> {
+    // A mentor can save other mentors, but not themselves.
+    if (aspirantId === mentorId) {
+      throw new BadRequestException("You can't save your own profile");
+    }
     await this.mentorsService.findById(mentorId);
 
     try {

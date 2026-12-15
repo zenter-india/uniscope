@@ -6,6 +6,7 @@ import '../../core/network/college_wishlist_api.dart';
 import '../../core/network/universities_api.dart';
 import '../../core/network/users_api.dart';
 import '../../core/theme/app_theme.dart';
+import '../../state/auth_controller.dart';
 import '../../widgets/app_widgets.dart';
 import '../profile/profile_options.dart';
 import 'stream_visuals.dart';
@@ -343,11 +344,23 @@ class _UniversityListScreenState extends ConsumerState<UniversityListScreen> {
     final curatedLoading =
         (curatedAsync?.isLoading ?? false) || (streamWideAsync?.isLoading ?? false);
 
+    // The mentor's "Calls" switch sits in the app bar of Discover, Mentors and
+    // Sessions (not Home). Mentor accounts only; the official account takes no
+    // calls, so it never gets one.
+    final viewer = ref.watch(authControllerProvider).user;
+    final showCallsSwitch =
+        viewer?.role == UserRole.mentor && !(viewer?.isOfficial ?? false);
+
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: GradientAppBar(
+        leading: const AppBarLogo(),
         title: const Text('Colleges'),
         actions: [
+          if (showCallsSwitch) ...[
+            const MentorCallsToggleChip(),
+            const SizedBox(width: AppSpacing.sm),
+          ],
           IconButton(
             onPressed: () => context.push('/colleges/saved'),
             // Red matches the per-card save heart (AppColors.error) so the

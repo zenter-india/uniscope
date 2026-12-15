@@ -23,6 +23,9 @@ interface AdminUserDetail {
   profileIncomplete?: boolean;
   isActive: boolean;
   isBanned: boolean;
+  /** The one official Uniscope account. Shown as a read-only badge: it is set
+   * once in the database, never from this panel (absent on an older backend). */
+  isOfficial?: boolean;
   lastActiveAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -233,6 +236,11 @@ export default async function UserDetailPage({
               >
                 {accountStatus(user).label}
               </span>
+              {user.isOfficial && (
+                <span className="rounded-full bg-teal-100 dark:bg-teal-500/15 px-2 py-0.5 text-xs font-medium text-teal-700 dark:text-teal-300">
+                  Official Uniscope account
+                </span>
+              )}
               {user.isBanned && (
                 <span className="rounded-full bg-red-100 dark:bg-red-500/15 px-2 py-0.5 text-xs font-medium text-red-700 dark:text-red-400">
                   Banned
@@ -261,7 +269,9 @@ export default async function UserDetailPage({
           </div>
         </div>
         {user.role !== 'ADMIN' && (
-          <BanToggle userId={user.id} isBanned={user.isBanned} />
+          <div className="flex flex-col items-end gap-2">
+            <BanToggle userId={user.id} isBanned={user.isBanned} />
+          </div>
         )}
       </div>
 

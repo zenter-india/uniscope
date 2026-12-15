@@ -1,7 +1,10 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -9,6 +12,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:uniscope_mobile/core/network/referrals_api.dart';
 import 'package:uniscope_mobile/core/referrals/referral_nudges.dart';
+import 'package:uniscope_mobile/core/theme/app_theme.dart';
+import 'package:uniscope_mobile/features/home/feed/home_walkthrough.dart';
 import 'package:uniscope_mobile/features/referrals/refer_home_card.dart';
 import 'package:uniscope_mobile/features/referrals/referral_prompt_host.dart';
 import 'package:uniscope_mobile/state/auth_controller.dart';
@@ -20,6 +25,34 @@ class _FakeAuth extends AuthController {
   );
 }
 
+class _AspirantAuth extends AuthController {
+  @override
+  AuthState build() => AuthState(
+    user: AuthUser(id: 'u1', role: UserRole.aspirant, displayName: 'Me'),
+  );
+}
+
+class _SwitchableAuth extends AuthController {
+  @override
+  AuthState build() => AuthState(
+    user: AuthUser(id: 'u1', role: UserRole.mentor, displayName: 'Me'),
+  );
+
+  void become(UserRole role) => state = AuthState(
+    user: AuthUser(id: 'u2', role: role, displayName: 'Other'),
+  );
+}
+
+/// Answers like the server: rupees for a mentor, Uniminutes for an aspirant.
+class _RoleApi extends ReferralsApi {
+  _RoleApi(this.role) : super(Dio());
+  final UserRole Function() role;
+  @override
+  Future<ReferralsSummary> getMine() async => ReferralsSummary.fromJson(
+    _summary(unit: role() == UserRole.mentor ? 'RUPEES' : 'UNIMINUTES'),
+  );
+}
+
 class _FakeApi extends ReferralsApi {
   _FakeApi(this.json) : super(Dio());
   final Map<String, dynamic> json;
@@ -28,6 +61,7 @@ class _FakeApi extends ReferralsApi {
 }
 
 Map<String, dynamic> _summary({
+  String unit = 'RUPEES',
   String? code = 'M11260000001',
   int invited = 0,
   int rewarded = 0,
@@ -38,7 +72,7 @@ Map<String, dynamic> _summary({
   'code': code,
   'link': code == null ? null : 'https://www.uniscope.in/r/$code',
   'rewardMinor': 5000,
-  'rewardUnit': 'RUPEES',
+  'rewardUnit': unit,
   'invitedCount': invited,
   'rewardedCount': rewarded,
   'waitingCount': waiting,
@@ -49,8 +83,11 @@ Map<String, dynamic> _summary({
 };
 
 /// What the phone remembers for user "u1".
-void _remember(Map<String, dynamic> nudges) => FlutterSecureStorage
-    .setMockInitialValues({'referral_nudges_u1': jsonEncode(nudges)});
+void _remember(Map<String, dynamic> nudges) =>
+    FlutterSecureStorage.setMockInitialValues({
+      homeWalkthroughKey('u1'): '1',
+      'referral_nudges_u1': jsonEncode(nudges),
+    });
 
 /// Pretends the person has just finished the sign-up profile steps.
 class _JustOnboarded extends ReferralJustOnboarded {
@@ -63,6 +100,7 @@ Future<void> _pump(
   Widget body,
   Map<String, dynamic> summary, {
   List<Override> overrides = const [],
+  AuthController Function()? auth,
 }) async {
   t.view.physicalSize = const Size(390, 844);
   t.view.devicePixelRatio = 1;
@@ -82,28 +120,47 @@ Future<void> _pump(
   await t.pumpWidget(
     ProviderScope(
       overrides: [
-        authControllerProvider.overrideWith(_FakeAuth.new),
+        authControllerProvider.overrideWith(auth ?? _FakeAuth.new),
         referralsApiProvider.overrideWithValue(_FakeApi(summary)),
         ...overrides,
       ],
-      child: MaterialApp.router(routerConfig: router),
+      child: MaterialApp.router(routerConfig: router, theme: buildAppTheme()),
     ),
   );
   await t.pumpAndSettle(const Duration(milliseconds: 200));
 }
 
+/// The tests draw in a stand-in font with wide letters unless the app's own is
+/// loaded; a height check needs the real one.
+Future<void> _loadAppFont(WidgetTester t) => t.runAsync(() async {
+  final loader = FontLoader('Manrope');
+  for (final w in ['Regular', 'Medium', 'SemiBold', 'Bold', 'ExtraBold']) {
+    final bytes = File('assets/fonts/Manrope-$w.ttf').readAsBytesSync();
+    loader.addFont(Future.value(ByteData.view(bytes.buffer)));
+  }
+  await loader.load();
+});
+
 const _host = ReferralPromptHost(delay: Duration(milliseconds: 20));
 
 void main() {
-  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  // By default the person has already seen the Home tour, so the prompt is not
+  // waiting for it; the tour tests below change that.
+  setUp(() {
+    HomeTour.instance.reset();
+    FlutterSecureStorage.setMockInitialValues({homeWalkthroughKey('u1'): '1'});
+  });
 
   group('rules', () {
     final s = ReferralsSummary.fromJson(_summary());
     const fresh = ReferralNudgeState(loaded: true);
 
-    test('prompt shows for someone who has a code and has done nothing yet', () {
-      expect(shouldShowInvitePrompt(fresh, s), isTrue);
-    });
+    test(
+      'prompt shows for someone who has a code and has done nothing yet',
+      () {
+        expect(shouldShowInvitePrompt(fresh, s), isTrue);
+      },
+    );
 
     test('prompt waits until the saved history has loaded', () {
       expect(shouldShowInvitePrompt(const ReferralNudgeState(), s), isFalse);
@@ -159,12 +216,87 @@ void main() {
       t,
     ) async {
       await _pump(t, const ReferHomeCard(), _summary());
+      // The amount is set bigger and in orange, so the headline is rich text
+      // on two lines.
       expect(
-        find.text('Earn ₹50 for every PG mentor you invite'),
+        find.text(
+          'Earn ₹50\nfor every PG mentor you invite',
+          findRichText: true,
+        ),
         findsOneWidget,
       );
       expect(find.text('NEW'), findsOneWidget);
       expect(find.text('Invite now'), findsOneWidget);
+    });
+
+    testWidgets('is a slim banner, so the first post stays in view', (t) async {
+      await _loadAppFont(t);
+      await _pump(t, const ReferHomeCard(), _summary());
+      final size = t.getSize(find.byType(ReferHomeCard));
+      expect(size.height, lessThanOrEqualTo(100));
+      expect(t.takeException(), isNull);
+
+      // Once started it shows progress and is no taller.
+      _remember({'opened': true});
+      await _pump(
+        t,
+        const ReferHomeCard(),
+        _summary(invited: 8, rewarded: 2, waiting: 4),
+      );
+      expect(
+        t.getSize(find.byType(ReferHomeCard)).height,
+        lessThanOrEqualTo(100),
+      );
+    });
+
+    testWidgets('an aspirant is offered 5 Uniminutes, not rupees', (t) async {
+      await _loadAppFont(t);
+      await _pump(
+        t,
+        const ReferHomeCard(),
+        _summary(unit: 'UNIMINUTES'),
+        auth: _AspirantAuth.new,
+      );
+      // The same server numbers (5000 minor) read 5 Uniminutes for an aspirant.
+      expect(
+        find.text(
+          'Earn 5 Uniminutes\nfor every PG mentor you invite',
+          findRichText: true,
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('You get 5 Uniminutes and they get ₹50'),
+        findsOneWidget,
+      );
+      expect(
+        t.getSize(find.byType(ReferHomeCard)).height,
+        lessThanOrEqualTo(100),
+      );
+      expect(t.takeException(), isNull);
+    });
+
+    test('signing in as someone else does not keep their numbers', () async {
+      final container = ProviderContainer(
+        overrides: [
+          authControllerProvider.overrideWith(_SwitchableAuth.new),
+          referralsApiProvider.overrideWith(
+            (ref) =>
+                _RoleApi(() => ref.read(authControllerProvider).user!.role),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final keep = container.listen(referralsProvider, (_, __) {});
+      addTearDown(keep.close);
+
+      var s = await container.read(referralsProvider.future);
+      expect(s.rewardLabel, '₹50');
+
+      (container.read(authControllerProvider.notifier) as _SwitchableAuth)
+          .become(UserRole.aspirant);
+      s = await container.read(referralsProvider.future);
+      expect(s.rewardLabel, '5 Uniminutes');
     });
 
     testWidgets('is no longer NEW once Refer and earn has been opened', (
@@ -200,6 +332,50 @@ void main() {
   });
 
   group('prompt and celebration', () {
+    testWidgets('waits for the Home tour, then comes after it', (t) async {
+      // A new person: the tour has not been shown yet.
+      FlutterSecureStorage.setMockInitialValues({});
+      await _pump(t, _host, _summary());
+      await t.pump(const Duration(seconds: 4));
+      expect(find.text('Maybe later'), findsNothing);
+
+      // The tour starts (it marks itself seen) and is on screen.
+      await t.runAsync(
+        () => const FlutterSecureStorage().write(
+          key: homeWalkthroughKey('u1'),
+          value: '1',
+        ),
+      );
+      HomeTour.instance.begin();
+      await t.pump(const Duration(seconds: 4));
+      expect(find.text('Maybe later'), findsNothing);
+
+      // It is finished: a short pause, then the prompt.
+      HomeTour.instance.end();
+      await t.pump(const Duration(milliseconds: 500));
+      expect(find.text('Maybe later'), findsNothing);
+      await t.pump(const Duration(seconds: 4));
+      await t.pumpAndSettle();
+      expect(find.text('Maybe later'), findsOneWidget);
+    });
+
+    testWidgets('stops waiting for a tour that never starts', (t) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      await _pump(
+        t,
+        const ReferralPromptHost(
+          delay: Duration(milliseconds: 20),
+          tourWait: Duration(seconds: 5),
+        ),
+        _summary(),
+      );
+      await t.pump(const Duration(seconds: 3));
+      expect(find.text('Maybe later'), findsNothing);
+      await t.pump(const Duration(seconds: 6));
+      await t.pumpAndSettle();
+      expect(find.text('Maybe later'), findsOneWidget);
+    });
+
     testWidgets('invites a new user, once, and "Maybe later" closes it', (
       t,
     ) async {
@@ -277,7 +453,10 @@ void main() {
       _remember({'opened': true, 'seenRewarded': 1});
       await _pump(t, _host, _summary(invited: 3, rewarded: 2));
       expect(find.text('You earned ₹50!'), findsOneWidget);
-      expect(find.textContaining('A mentor you invited just got verified'), findsOneWidget);
+      expect(
+        find.textContaining('A mentor you invited just got verified'),
+        findsOneWidget,
+      );
       await t.tap(find.text('Done'));
       await t.pumpAndSettle();
 

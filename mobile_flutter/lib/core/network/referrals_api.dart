@@ -222,6 +222,13 @@ final referralsApiProvider = Provider<ReferralsApi>(
   (ref) => ReferralsApi(ref.watch(dioProvider)),
 );
 
-final referralsProvider = FutureProvider.autoDispose<ReferralsSummary>(
-  (ref) => ref.watch(referralsApiProvider).getMine(),
-);
+/// The signed-in person's Refer & Earn numbers. The reward unit depends on who
+/// is signed in (Uniminutes for an aspirant, rupees for a mentor), so this is
+/// tied to the account and its role: signing in as someone else, or a role
+/// change, fetches again instead of showing the previous person's numbers.
+final referralsProvider = FutureProvider.autoDispose<ReferralsSummary>((ref) {
+  ref.watch(
+    authControllerProvider.select((s) => '${s.user?.id}:${s.user?.role}'),
+  );
+  return ref.watch(referralsApiProvider).getMine();
+});

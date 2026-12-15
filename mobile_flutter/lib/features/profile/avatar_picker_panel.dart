@@ -111,8 +111,9 @@ class AvatarPickerPanelState extends ConsumerState<AvatarPickerPanel> {
     _debounce = Timer(_previewDebounce, () async {
       if (_config == null) return;
       try {
-        final svg =
-            await ref.read(usersApiProvider).previewAvatarConfig(_config!);
+        final svg = await ref
+            .read(usersApiProvider)
+            .previewAvatarConfig(_config!);
         if (!mounted) return;
         setState(() => _previewSvg = svg);
         widget.onPreviewChanged?.call(_previewSvg, _previewUrl);
@@ -138,19 +139,22 @@ class AvatarPickerPanelState extends ConsumerState<AvatarPickerPanel> {
       // on a disposed State threw (Sentry UNISCOPE-MOBILE-X).
       if (!mounted) return;
       final catalog = results[0]!;
-      final config = (widget.startFromFirstOption ? null : results[1]) ??
+      final config =
+          (widget.startFromFirstOption ? null : results[1]) ??
           {
             for (final entry in catalog.entries)
               entry.key: (entry.value as List).first,
           };
-      final seedGender = widget.initialGenderText ??
+      final seedGender =
+          widget.initialGenderText ??
           ref.read(myProfileProvider).asData?.value.gender;
       setState(() {
         _catalog = catalog;
         _config = Map<String, dynamic>.from(config);
         _gender = genderFromProfile(seedGender);
-        _previewUrl =
-            widget.startFromFirstOption ? null : ref.read(myProfileProvider).asData?.value.avatarUrl;
+        _previewUrl = widget.startFromFirstOption
+            ? null
+            : ref.read(myProfileProvider).asData?.value.avatarUrl;
         _loading = false;
         // Reconcile the two gender-curated categories against whatever
         // config we loaded — e.g. a female-seeded user whose stored

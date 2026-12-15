@@ -822,7 +822,10 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.background,
-      appBar: GradientAppBar(title: const Text('Wallet')),
+      appBar: GradientAppBar(
+        leading: const AppBarLogo(),
+        title: const Text('Wallet'),
+      ),
       body: SafeArea(
         bottom: false,
         child: RefreshIndicator(
@@ -1057,7 +1060,7 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
                           padding: const EdgeInsets.only(
                             top: AppSpacing.lg,
                           ),
-                          child: _MonthlyStatsRow(entries: entries),
+                          child: MonthlyStatsRow(entries: entries),
                         ),
                   orElse: () => const SizedBox.shrink(),
                 ),
@@ -1140,8 +1143,9 @@ class _DayHeader extends StatelessWidget {
 /// summary computed client-side from whatever ledger page is already
 /// loaded (see the caller's own note on why this isn't a true all-time
 /// aggregate).
-class _MonthlyStatsRow extends StatelessWidget {
-  const _MonthlyStatsRow({required this.entries});
+@visibleForTesting
+class MonthlyStatsRow extends StatelessWidget {
+  const MonthlyStatsRow({super.key, required this.entries});
   final List<LedgerEntry> entries;
 
   @override
@@ -1157,17 +1161,24 @@ class _MonthlyStatsRow extends StatelessWidget {
         calls += 1;
       }
     }
-    return Row(
-      children: [
-        Expanded(
-          child: _StatCard(
-            value: '$spentUniminutes',
-            label: 'Uniminutes spent this month',
+    // One label wraps to two lines and the other to one, so the two cards used
+    // to come out different heights. Stretch both to the taller one.
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: _StatCard(
+              value: '$spentUniminutes',
+              label: 'Uniminutes spent this month',
+            ),
           ),
-        ),
-        const SizedBox(width: AppSpacing.sm),
-        Expanded(child: _StatCard(value: '$calls', label: 'Calls this month')),
-      ],
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: _StatCard(value: '$calls', label: 'Calls this month'),
+          ),
+        ],
+      ),
     );
   }
 }

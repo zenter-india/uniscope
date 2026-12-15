@@ -9,8 +9,10 @@ import { NotificationsService } from '../notifications/notifications.service.js'
 import { NotificationType } from '@prisma/client';
 import {
   ChatMessageResponse,
+  StoryPreview,
   toChatMessageResponse,
 } from './chat-message-response.js';
+import { STORY_HOURS } from '../community/story.constants.js';
 
 /** Fixed identity for the "chat with UniScope" side of every support
  * channel — not a real User row, just a sentinel sender id every support
@@ -219,7 +221,84 @@ export class ChatService {
     const page = hasMore ? messages.slice(0, MESSAGE_PAGE_SIZE) : messages;
     // findMany with orderBy desc gives "the latest/next N" — reverse back
     // to chronological order for the client's message list.
-    return { messages: page.reverse().map(toChatMessageResponse), hasMore };
+    const previews = await this.storyPreviews(page);
+    return {
+      messages: page
+        .reverse()
+        .map((m) =>
+          toChatMessageResponse(
+            m,
+            m.storyPostId ? (previews.get(m.storyPostId) ?? null) : null,
+          ),
+        ),
+      hasMore,
+    };
+  }
+
+  /** The stories that the given messages reply to, keyed by post id. A story
+   * that has expired, been deleted or been taken down is `available: false`
+   * with no content, so the chat can say "Story unavailable". */
+  private async storyPreviews(
+    messages: { storyPostId: string | null }[],
+  ): Promise<Map<string, StoryPreview>> {
+    const ids = [
+      ...new Set(
+        messages
+          .map((m) => m.storyPostId)
+          .filter((id): id is string => !!id),
+      ),
+    ];
+    const out = new Map<string, StoryPreview>();
+    if (ids.length === 0) return out;
+    const posts = await this.prisma.communityPost.findMany({
+      where: { id: { in: ids } },
+      select: {
+        id: true,
+        type: true,
+        status: true,
+        text: true,
+        theme: true,
+        createdAt: true,
+      },
+    });
+    const cutoff = Date.now() - STORY_HOURS * 3_600_000;
+    for (const p of posts) {
+      const available =
+        p.type === 'STORY' &&
+        p.status === 'VISIBLE' &&
+        p.createdAt.getTime() >= cutoff;
+      out.set(p.id, {
+        postId: p.id,
+        available,
+        text: available ? p.text : null,
+        theme: available ? p.theme : null,
+      });
+    }
+    for (const id of ids) {
+      if (!out.has(id)) {
+        out.set(id, { postId: id, available: false, text: null, theme: null });
+      }
+    }
+    return out;
+  }
+
+  /** The story post id to keep on a message, or null. Only a story that is
+   * still up and belongs to `authorId` (the other person in the chat) counts,
+   * so nobody can attach somebody else's story to a message. */
+  async resolveStoryRef(
+    postId: string,
+    authorId: string,
+  ): Promise<string | null> {
+    const post = await this.prisma.communityPost.findUnique({
+      where: { id: postId },
+      select: { authorId: true, type: true, status: true, createdAt: true },
+    });
+    if (!post) return null;
+    const live =
+      post.type === 'STORY' &&
+      post.status === 'VISIBLE' &&
+      post.createdAt.getTime() >= Date.now() - STORY_HOURS * 3_600_000;
+    return live && post.authorId === authorId ? postId : null;
   }
 
   /**
@@ -256,16 +335,32 @@ export class ChatService {
     senderId: string,
     text: string,
     clientMessageId?: string,
+    story?: { postId: string; reaction?: string },
   ): Promise<ChatMessageResponse> {
     if (clientMessageId) {
       const existing = await this.prisma.chatMessage.findUnique({
         where: { channelId_clientMessageId: { channelId, clientMessageId } },
       });
-      if (existing) return toChatMessageResponse(existing);
+      if (existing) {
+        const previews = await this.storyPreviews([existing]);
+        return toChatMessageResponse(
+          existing,
+          existing.storyPostId
+            ? (previews.get(existing.storyPostId) ?? null)
+            : null,
+        );
+      }
     }
 
     const message = await this.prisma.chatMessage.create({
-      data: { channelId, senderId, text, clientMessageId },
+      data: {
+        channelId,
+        senderId,
+        text,
+        clientMessageId,
+        storyPostId: story?.postId,
+        storyReaction: story?.postId ? story.reaction : undefined,
+      },
     });
 
     await Promise.all([
@@ -273,7 +368,11 @@ export class ChatService {
       this.notifyOthers(channelId, senderId, text),
     ]);
 
-    return toChatMessageResponse(message);
+    const previews = await this.storyPreviews([message]);
+    return toChatMessageResponse(
+      message,
+      message.storyPostId ? (previews.get(message.storyPostId) ?? null) : null,
+    );
   }
 
   /** Content-free ping so any connected client refetches — deliberately

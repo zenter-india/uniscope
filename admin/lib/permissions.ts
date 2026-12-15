@@ -18,6 +18,7 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
   { key: 'leads', label: 'Leads', group: 'Operations', path: '/dashboard/leads' },
   { key: 'verification', label: 'Verification', group: 'Operations', path: '/dashboard/verification' },
   { key: 'moderation', label: 'Moderation', group: 'Operations', path: '/dashboard/moderation' },
+  { key: 'community', label: 'Community', group: 'Operations', path: '/dashboard/community' },
   { key: 'reviews', label: 'Reviews', group: 'Operations', path: '/dashboard/reviews' },
   { key: 'sessions', label: 'Sessions', group: 'Operations', path: '/dashboard/sessions' },
   { key: 'payouts', label: 'Payouts', group: 'Operations', path: '/dashboard/payouts' },

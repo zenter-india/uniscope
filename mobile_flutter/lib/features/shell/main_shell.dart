@@ -3,10 +3,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/network/referrals_api.dart' show referralsProvider;
+import '../../core/network/users_api.dart'
+    show myProfileProvider, syncOfficialFlag;
 import '../../core/referrals/referral_nudges.dart';
 import '../../core/sharing/share_impact_nudge.dart';
 import '../../core/theme/app_theme.dart';
+import '../../state/auth_controller.dart';
 import '../../widgets/app_widgets.dart';
+import '../home/feed/coach_targets.dart';
 import '../promotions/promotion_popup.dart';
 import '../referrals/referral_prompt_host.dart';
 import '../sessions/call_request_watcher.dart';
@@ -44,8 +48,28 @@ class MainShell extends ConsumerWidget {
     // Share your impact live) until the user has opened each once. Also keeps the summary
     // loaded for the whole shell, so Home, Wallet and the prompt share it.
     ref.watch(referralsProvider);
+    // Keep the saved "official" flag current: an admin may have switched it
+    // after this person logged in (the app saves the user at login).
+    final updatedUser = syncOfficialFlag(
+      ref.watch(authControllerProvider.select((s) => s.user)),
+      ref.watch(myProfileProvider).asData?.value,
+    );
+    if (updatedUser != null) {
+      Future.microtask(
+        () => ref.read(authControllerProvider.notifier).setUser(updatedUser),
+      );
+    }
+    // The official Uniscope account has no Wallet and no referral prompts (it
+    // never earns), but keeps Sessions: it starts chats with users there. It
+    // takes no calls.
+    final isOfficial = ref.watch(
+      authControllerProvider.select((s) => s.user?.isOfficial ?? false),
+    );
+    // No dot for the official account: the rows it points to are hidden for it.
     final referIsNew =
-        ref.watch(referralIsNewProvider) || ref.watch(shareImpactIsNewProvider);
+        !isOfficial &&
+        (ref.watch(referralIsNewProvider) ||
+            ref.watch(shareImpactIsNewProvider));
 
     return Scaffold(
       body: navigationShell,
@@ -71,7 +95,7 @@ class MainShell extends ConsumerWidget {
           // UNI-43: "Earn ₹50 for every mentor you invite" prompt, and the
           // "You earned ₹50!" celebration. Renders nothing until it has
           // something helpful to say.
-          const ReferralPromptHost(),
+          if (!isOfficial) const ReferralPromptHost(),
           Container(
             decoration: const BoxDecoration(
               color: AppColors.surface,
@@ -93,17 +117,19 @@ class MainShell extends ConsumerWidget {
                 child: Row(
                   children: [
                     for (var i = 0; i < tabs.length; i++)
-                      Expanded(
-                        child: _TabButton(
-                          item: tabs[i],
-                          focused: i == navigationShell.currentIndex,
-                          onTap: () => _onTap(i),
-                          badgeCount: tabs[i].label == 'Sessions'
-                              ? totalUnread
-                              : 0,
-                          showDot: tabs[i].label == 'Profile' && referIsNew,
+                      if (!isOfficial || tabs[i].label != 'Wallet') ...[
+                        Expanded(
+                          child: _TabButton(
+                            item: tabs[i],
+                            focused: i == navigationShell.currentIndex,
+                            onTap: () => _onTap(i),
+                            badgeCount: tabs[i].label == 'Sessions'
+                                ? totalUnread
+                                : 0,
+                            showDot: tabs[i].label == 'Profile' && referIsNew,
+                          ),
                         ),
-                      ),
+                      ],
                   ],
                 ),
               ),
@@ -146,68 +172,76 @@ class _TabButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = focused ? AppColors.primary : AppColors.textMuted;
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Stack(
-            clipBehavior: Clip.none,
-            children: [
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 220),
-                curve: Curves.easeOut,
-                // Narrower horizontal padding so six tabs (aspirant: +
-                // Wallet) still breathe on a small phone.
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 13,
-                  vertical: 5,
-                ),
-                decoration: BoxDecoration(
-                  color: focused ? AppColors.primaryLight : Colors.transparent,
-                  borderRadius: BorderRadius.circular(AppRadius.full),
-                ),
-                child: Icon(
-                  focused ? item.activeIcon : item.icon,
-                  size: 24,
-                  color: color,
-                ),
-              ),
-              if (badgeCount > 0)
-                Positioned(
-                  top: -2,
-                  right: 4,
-                  child: UnreadBadge(count: badgeCount),
-                )
-              else if (showDot)
-                Positioned(
-                  top: 0,
-                  right: 8,
-                  child: Container(
-                    width: 10,
-                    height: 10,
-                    decoration: BoxDecoration(
-                      color: AppColors.accent,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: AppColors.surface, width: 1.5),
-                    ),
+    return KeyedSubtree(
+      key: CoachTargets.tab(item.label),
+      child: GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOut,
+                  // Narrower horizontal padding so six tabs (aspirant: +
+                  // Wallet) still breathe on a small phone.
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 13,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: focused
+                        ? AppColors.primaryLight
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(AppRadius.full),
+                  ),
+                  child: Icon(
+                    focused ? item.activeIcon : item.icon,
+                    size: 24,
+                    color: color,
                   ),
                 ),
-            ],
-          ),
-          const SizedBox(height: 3),
-          Text(
-            item.label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 11,
-              color: color,
-              fontWeight: focused ? AppFont.bold : AppFont.medium,
+                if (badgeCount > 0)
+                  Positioned(
+                    top: -2,
+                    right: 4,
+                    child: UnreadBadge(count: badgeCount),
+                  )
+                else if (showDot)
+                  Positioned(
+                    top: 0,
+                    right: 8,
+                    child: Container(
+                      width: 10,
+                      height: 10,
+                      decoration: BoxDecoration(
+                        color: AppColors.accent,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: AppColors.surface,
+                          width: 1.5,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
-          ),
-        ],
+            const SizedBox(height: 3),
+            Text(
+              item.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                color: color,
+                fontWeight: focused ? AppFont.bold : AppFont.medium,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

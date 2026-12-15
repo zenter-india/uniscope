@@ -3,7 +3,10 @@ import 'dart:io';
 
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -22,37 +25,108 @@ import '../network/users_api.dart';
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   // In-app notifications are already durable server-side (see the
-  // `notifications` module), and when the app is backgrounded/terminated
-  // Android draws the system-tray notification itself from the payload's
-  // `notification` block — no local work is needed here.
+  // `notifications` module). A push that still carries a `notification` block
+  // (iOS, or an Android push from before the backend's data-only switch) is
+  // drawn by the system itself — nothing to do. An Android DATA-ONLY push is
+  // ours to draw: we do it here, with a max-importance channel and a
+  // full-screen intent so the screen turns on and the alert shows even when
+  // the phone is locked / the screen is off.
+  if (!Platform.isAndroid || message.notification != null) return;
+  final plugin = FlutterLocalNotificationsPlugin();
+  await plugin.initialize(
+    const InitializationSettings(
+      android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+    ),
+  );
+  final android = plugin
+      .resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin
+      >();
+  await _resolveChannels(android);
+  await _showAndroidNotification(plugin, message);
 }
 
-/// The default Android notification channel — session updates, messages,
-/// reminders. `importance: high` is what lets a foreground notification show
-/// as a heads-up banner rather than only landing silently in the shade.
-const _androidChannel = AndroidNotificationChannel(
-  'uniscope_default',
-  'Uniscope',
-  description: 'Session updates, messages and reminders.',
-  importance: Importance.high,
-);
+/// Android freezes a notification channel's importance/sound at creation, and
+/// only the user can change it afterwards (some phones, e.g. Xiaomi, create it
+/// with sound off). So channels are versioned (`uniscope_alerts_v2`, `_v3`, …):
+/// when a channel turns out silent we can only fix that by creating the next
+/// version. The highest existing version is the one in use.
+const _alertsBase = 'uniscope_alerts_v';
+const _callsBase = 'uniscope_calls_v';
+const _firstChannelVersion = 2;
 
-/// A separate, louder channel for call-related pushes (a call request, a
-/// mentor accepting, "your call is starting"). `Importance.max` +
-/// `AudioAttributesUsage.notificationRingtone` make it ring on the ringtone
-/// stream and pop a heads-up even when the phone is on vibrate for normal
-/// notifications. A distinct channel id is required: Android freezes a
-/// channel's sound/importance at creation, so the only way to add a ring to
-/// devices that already installed an older build is a new channel.
-const _androidCallChannel = AndroidNotificationChannel(
-  'uniscope_calls',
-  'Calls',
-  description: 'Incoming call requests and call reminders.',
-  importance: Importance.max,
-  playSound: true,
-  enableVibration: true,
-  audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
-);
+/// Ids currently in use. Set by [_resolveChannels] (in whichever isolate is
+/// showing the notification).
+String _alertsChannelId = '$_alertsBase$_firstChannelVersion';
+String _callsChannelId = '$_callsBase$_firstChannelVersion';
+
+/// The default Android notification channel — session updates, messages,
+/// reminders. `Importance.max` makes it a heads-up with sound that may also
+/// turn the screen on.
+AndroidNotificationChannel _alertsChannel(int version) =>
+    AndroidNotificationChannel(
+      '$_alertsBase$version',
+      'Uniscope',
+      description: 'Session updates, messages and reminders.',
+      importance: Importance.max,
+      playSound: true,
+      enableVibration: true,
+    );
+
+AndroidNotificationChannel _callsChannel(int version) =>
+    AndroidNotificationChannel(
+      '$_callsBase$version',
+      'Calls',
+      description: 'Incoming call requests and call reminders.',
+      importance: Importance.max,
+      playSound: true,
+      enableVibration: true,
+      audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
+    );
+
+int _highestVersion(List<AndroidNotificationChannel> all, String base) {
+  var best = 0;
+  for (final c in all) {
+    if (!c.id.startsWith(base)) continue;
+    final v = int.tryParse(c.id.substring(base.length)) ?? 0;
+    if (v > best) best = v;
+  }
+  return best;
+}
+
+/// Picks (creating if missing) the channel versions to use. Safe to call from
+/// the background isolate. Returns the channels as the system currently has them.
+Future<List<AndroidNotificationChannel>> _resolveChannels(
+  AndroidFlutterLocalNotificationsPlugin? android,
+) async {
+  if (android == null) return const [];
+  var all = await android.getNotificationChannels() ?? const [];
+  var a = _highestVersion(all, _alertsBase);
+  var c = _highestVersion(all, _callsBase);
+  if (a == 0) {
+    a = _firstChannelVersion;
+    await android.createNotificationChannel(_alertsChannel(a));
+  }
+  if (c == 0) {
+    c = _firstChannelVersion;
+    await android.createNotificationChannel(_callsChannel(c));
+  }
+  _alertsChannelId = '$_alertsBase$a';
+  _callsChannelId = '$_callsBase$c';
+  all = await android.getNotificationChannels() ?? const [];
+  return all;
+}
+
+/// A channel that can actually make noise and pop up: high importance with a
+/// sound. (Importance.high or above; `playSound` is false when the system's
+/// "Allow playing sound" is off.)
+bool _channelHealthy(List<AndroidNotificationChannel> all, String id) {
+  for (final c in all) {
+    if (c.id != id) continue;
+    return c.importance.value >= Importance.high.value && c.playSound != false;
+  }
+  return false;
+}
 
 /// Notification `type`s (from the FCM data payload) that are about a call and
 /// should ring rather than ding.
@@ -114,6 +188,88 @@ const _callOngoingCategoryId = 'uniscope_call_ongoing';
 const _actionableRequestCategoryId = 'uniscope_actionable_request';
 const _joinableNowCategoryId = 'uniscope_joinable_now';
 const _endCallActionId = 'END_CALL';
+
+/// Draws an Android notification for [message] (works from both the main and
+/// the background isolate). Title/body come from the `notification` block when
+/// present, else from the data-only payload's `title`/`body` keys. The
+/// full-screen intent + max importance + public lock-screen visibility are what
+/// make a locked/dark phone turn its screen on and show the alert.
+Future<void> _showAndroidNotification(
+  FlutterLocalNotificationsPlugin plugin,
+  RemoteMessage message,
+) async {
+  final title =
+      message.notification?.title ?? message.data['title'] as String?;
+  final body = message.notification?.body ?? message.data['body'] as String?;
+  if (title == null && body == null) return;
+
+  final type = message.data['type'];
+  final isCall = _isCallType(type);
+  final channelId = isCall ? _callsChannelId : _alertsChannelId;
+  // A pending request is Accept/Decline-actionable. SESSION_STARTING is a
+  // different case — the call is already accepted/confirmed and its time has
+  // arrived (or it just went live), so there's nothing left to accept, just a
+  // single "Join". SESSION_ACCEPTED stays a plain, action-free alert.
+  final isActionableRequest = type == 'SESSION_REQUEST';
+  final isJoinableNow = type == 'SESSION_STARTING';
+
+  await plugin.show(
+    (message.messageId ?? '${title}_$body').hashCode,
+    title,
+    body,
+    NotificationDetails(
+      android: AndroidNotificationDetails(
+        channelId,
+        isCall ? 'Calls' : 'Uniscope',
+        channelDescription: isCall
+            ? 'Incoming call requests and call reminders.'
+            : 'Session updates, messages and reminders.',
+        importance: Importance.max,
+        priority: Priority.max,
+        icon: '@mipmap/ic_launcher',
+        playSound: true,
+        enableVibration: true,
+        // Turns the screen on / pops over the lock screen where the OS allows
+        // full-screen intents (see USE_FULL_SCREEN_INTENT in the manifest).
+        fullScreenIntent: true,
+        visibility: NotificationVisibility.public,
+        // A call rings on the ringtone stream and is tagged as a call so
+        // Android ranks it above ordinary notifications.
+        audioAttributesUsage: isCall
+            ? AudioAttributesUsage.notificationRingtone
+            : AudioAttributesUsage.notification,
+        category: isCall
+            ? AndroidNotificationCategory.call
+            : type == 'MESSAGE'
+            ? AndroidNotificationCategory.message
+            : null,
+        actions: isActionableRequest
+            ? const [
+                AndroidNotificationAction(
+                  _acceptActionId,
+                  'Accept',
+                  showsUserInterface: true,
+                ),
+                AndroidNotificationAction(
+                  _declineActionId,
+                  'Decline',
+                  showsUserInterface: true,
+                ),
+              ]
+            : isJoinableNow
+            ? const [
+                AndroidNotificationAction(
+                  _joinActionId,
+                  'Join',
+                  showsUserInterface: true,
+                ),
+              ]
+            : null,
+      ),
+    ),
+    payload: message.data.isEmpty ? null : jsonEncode(message.data),
+  );
+}
 
 /// Wires up FCM: requests permission, uploads the device token to
 /// `POST /users/me/push-token` once a user is authenticated, refreshes it
@@ -211,6 +367,8 @@ class PushService {
       );
     }
 
+    if (Platform.isAndroid) await _askFullScreenPermissionOnce();
+
     messaging.onTokenRefresh.listen(_upload);
 
     // Foreground push → draw a heads-up notification (Android won't do it
@@ -233,6 +391,43 @@ class PushService {
     FirebaseMessaging.onMessageOpenedApp.listen((m) => _handleDeepLink(m));
     final initialMessage = await messaging.getInitialMessage();
     if (initialMessage != null) _handleDeepLink(initialMessage);
+
+    // Android data-only pushes are drawn by us (background isolate), so a tap
+    // on one while the app was killed is not an FCM "initial message" — it
+    // arrives as the local notification's launch payload instead.
+    if (Platform.isAndroid) {
+      final launch = await _localNotifications
+          .getNotificationAppLaunchDetails();
+      final payload = launch?.notificationResponse?.payload;
+      if (launch?.didNotificationLaunchApp == true &&
+          payload != null &&
+          payload.isNotEmpty) {
+        try {
+          _handleDeepLinkData(
+            (jsonDecode(payload) as Map).cast<String, dynamic>(),
+          );
+        } catch (_) {}
+      }
+    }
+  }
+
+  /// Android 14+ ships "full-screen notifications" switched off for most apps,
+  /// and without it a notification can't turn the screen on. Open the system's
+  /// switch for this app once (never nag on every launch).
+  Future<void> _askFullScreenPermissionOnce() async {
+    const key = 'asked_full_screen_intent_v1';
+    try {
+      const storage = FlutterSecureStorage();
+      if (await storage.read(key: key) != null) return;
+      await storage.write(key: key, value: '1');
+      await _localNotifications
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >()
+          ?.requestFullScreenIntentPermission();
+    } catch (_) {
+      // Best effort — the notification still shows as a normal heads-up.
+    }
   }
 
   /// Best-effort unbind of this device's push token from the account that's
@@ -338,8 +533,94 @@ class PushService {
         .resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin
         >();
-    await android?.createNotificationChannel(_androidChannel);
-    await android?.createNotificationChannel(_androidCallChannel);
+    await _checkChannelHealth(android);
+  }
+
+  /// Runs on every app start (so it also covers every future version). If the
+  /// phone has left our notification channels silent/low-priority, create the
+  /// next channel version once — a fresh channel starts with the settings we
+  /// ask for. If sound is still blocked after that (or notifications are off
+  /// entirely), ask the user once a day to turn it on in system settings; an
+  /// app is not allowed to flip that switch itself.
+  Future<void> _checkChannelHealth(
+    AndroidFlutterLocalNotificationsPlugin? android,
+  ) async {
+    if (android == null) return;
+    const repairKey = 'channel_repair_done_v1';
+    const promptKey = 'sound_prompt_day_v1';
+    try {
+      var all = await _resolveChannels(android);
+      var alertsOk = _channelHealthy(all, _alertsChannelId);
+      var callsOk = _channelHealthy(all, _callsChannelId);
+
+      const storage = FlutterSecureStorage();
+      if ((!alertsOk || !callsOk) &&
+          await storage.read(key: repairKey) == null) {
+        await storage.write(key: repairKey, value: '1');
+        if (!alertsOk) {
+          final next =
+              int.parse(_alertsChannelId.substring(_alertsBase.length)) + 1;
+          await android.createNotificationChannel(_alertsChannel(next));
+        }
+        if (!callsOk) {
+          final next =
+              int.parse(_callsChannelId.substring(_callsBase.length)) + 1;
+          await android.createNotificationChannel(_callsChannel(next));
+        }
+        all = await _resolveChannels(android);
+        alertsOk = _channelHealthy(all, _alertsChannelId);
+        callsOk = _channelHealthy(all, _callsChannelId);
+      }
+
+      final enabled = await android.areNotificationsEnabled() ?? true;
+      if (enabled && alertsOk && callsOk) return;
+
+      final now = DateTime.now();
+      final today = '${now.year}-${now.month}-${now.day}';
+      if (await storage.read(key: promptKey) == today) return;
+      await storage.write(key: promptKey, value: today);
+      // Give the first screen a moment to appear before putting a dialog on it.
+      await Future<void>.delayed(const Duration(seconds: 6));
+      _showSoundSettingsDialog(enabled ? _alertsChannelId : null);
+    } catch (_) {
+      // Best effort — never block startup on a notification check.
+    }
+  }
+
+  void _showSoundSettingsDialog(String? channelId) {
+    final navigator = rootNavigatorKey.currentState;
+    final context = rootNavigatorKey.currentContext;
+    if (navigator == null || context == null) return;
+    navigator.push(
+      DialogRoute<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Turn on notification sound'),
+          content: const Text(
+            'Uniscope notifications are silent on this phone. Open the '
+            'settings and switch on "Allow playing sound" (and floating / '
+            'lock-screen notifications) so you hear messages and call '
+            'requests.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Not now'),
+            ),
+            TextButton(
+              onPressed: () {
+                Navigator.of(dialogContext).pop();
+                const MethodChannel('uniscope/permissions').invokeMethod(
+                  'openChannelSettings',
+                  {'channelId': channelId},
+                );
+              },
+              child: const Text('Open settings'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   /// iOS-only "on call with X" notification — see the const doc comment
@@ -370,88 +651,10 @@ class PushService {
     await _localNotifications.cancel(_callOngoingNotificationId);
   }
 
-  /// Draws a push that arrives while the app is open. Android only in practice:
-  /// iOS presents the push itself (see [_setupOnce]), so its `iOS:` details here
-  /// are only reached by a future caller, not by `onMessage`.
+  /// Draws a push that arrives while the app is open. Android only: iOS
+  /// presents the push itself (see [_setupOnce]).
   void _showLocalNotification(RemoteMessage message) {
-    final notification = message.notification;
-    // Data-only messages carry nothing to display — they're handled purely
-    // by the deep-link path.
-    if (notification == null) return;
-    if (notification.title == null && notification.body == null) return;
-
-    final type = message.data['type'];
-    final isCall = _isCallType(type);
-    final channel = isCall ? _androidCallChannel : _androidChannel;
-    // A pending request is Accept/Decline-actionable. SESSION_STARTING is
-    // a different case — the call is already accepted/confirmed and its
-    // time has arrived (or it just went live), so there's nothing left to
-    // accept, just a single "Join". SESSION_ACCEPTED stays a plain,
-    // action-free alert either way (a scheduled accept only tells the
-    // aspirant when to expect SESSION_STARTING later; an instant accept is
-    // already handled by the existing auto-navigate-on-receipt below).
-    final isActionableRequest = type == 'SESSION_REQUEST';
-    final isJoinableNow = type == 'SESSION_STARTING';
-
-    _localNotifications.show(
-      notification.hashCode,
-      notification.title,
-      notification.body,
-      NotificationDetails(
-        android: AndroidNotificationDetails(
-          channel.id,
-          channel.name,
-          channelDescription: channel.description,
-          importance: isCall ? Importance.max : Importance.high,
-          priority: Priority.high,
-          icon: '@mipmap/ic_launcher',
-          playSound: true,
-          enableVibration: true,
-          // A call rings on the ringtone stream and is tagged as a call so
-          // Android ranks it above ordinary notifications and shows it on
-          // the lock screen.
-          audioAttributesUsage: isCall
-              ? AudioAttributesUsage.notificationRingtone
-              : AudioAttributesUsage.notification,
-          category: isCall ? AndroidNotificationCategory.call : null,
-          actions: isActionableRequest
-              ? const [
-                  AndroidNotificationAction(
-                    _acceptActionId,
-                    'Accept',
-                    showsUserInterface: true,
-                  ),
-                  AndroidNotificationAction(
-                    _declineActionId,
-                    'Decline',
-                    showsUserInterface: true,
-                  ),
-                ]
-              : isJoinableNow
-              ? const [
-                  AndroidNotificationAction(
-                    _joinActionId,
-                    'Join',
-                    showsUserInterface: true,
-                  ),
-                ]
-              : null,
-        ),
-        iOS: DarwinNotificationDetails(
-          presentSound: true,
-          sound: isCall ? 'default' : null,
-          interruptionLevel: isCall
-              ? InterruptionLevel.timeSensitive
-              : InterruptionLevel.active,
-          categoryIdentifier: isActionableRequest
-              ? _actionableRequestCategoryId
-              : isJoinableNow
-              ? _joinableNowCategoryId
-              : null,
-        ),
-      ),
-      payload: message.data.isEmpty ? null : jsonEncode(message.data),
-    );
+    _showAndroidNotification(_localNotifications, message);
   }
 
   /// The "Accept" action on a `SESSION_REQUEST` notification — brings the
@@ -588,6 +791,14 @@ class PushService {
     //    receipt just leaves the heads-up notification on screen.
     if (!fromTap) return;
 
+    // A community notification (comment, reply, Spark milestone) opens the post,
+    // with its comments showing for a comment or reply.
+    final postId = data['postId'];
+    if (data['kind'] == 'community' && postId is String && postId.isNotEmpty) {
+      _navigate('/community/post/$postId${data['commentId'] != null ? '?comments=1' : ''}');
+      return;
+    }
+
     if (type == 'MESSAGE' && sessionId != null) {
       _navigate('/chats/room', extra: {'sessionId': sessionId});
     } else if (type == 'SESSION_REQUEST') {
@@ -615,7 +826,7 @@ class PushService {
     // /notifications is a top-level route on the root navigator (over the
     // tab shell) — push it. Tab locations (/chats, /chats/room) are
     // switched to with go() so they don't stack a duplicate.
-    if (target == '/notifications') {
+    if (target == '/notifications' || target.startsWith('/community/')) {
       router.push(target);
     } else {
       router.go(target, extra: extra);

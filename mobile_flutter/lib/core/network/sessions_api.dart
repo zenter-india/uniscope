@@ -62,6 +62,7 @@ class Session {
     this.aspirantJoinedAt,
     this.mentorJoinedAt,
     this.mentorIsAvailable = false,
+    this.mentorIsOfficial = false,
     this.mentorAvailableDays = const [],
     this.mentorCollege,
     this.mentorSpecialty,
@@ -122,6 +123,11 @@ class Session {
   /// backend runs the same isCallAvailable() gate every other surface uses
   /// (SessionResponse.mentorIsAvailable). Defaults false if absent.
   final bool mentorIsAvailable;
+
+  /// True when the "mentor" seat of this session is the official Uniscope
+  /// account: a chat-only conversation it started — no call, no mentor
+  /// profile page, no student starter prompts. Defaults false if absent.
+  final bool mentorIsOfficial;
 
   /// The mentor's stated free-time windows (kTimeSlots strings, e.g.
   /// "Morning (6 AM - 12 PM)") — lets the call-request sheet's "When?" step
@@ -195,6 +201,7 @@ class Session {
     aspirantJoinedAt: json['aspirantJoinedAt'] as String?,
     mentorJoinedAt: json['mentorJoinedAt'] as String?,
     mentorIsAvailable: json['mentorIsAvailable'] as bool? ?? false,
+    mentorIsOfficial: json['mentorIsOfficial'] as bool? ?? false,
     mentorAvailableDays:
         (json['mentorAvailableDays'] as List<dynamic>?)
             ?.map((e) => e as String)
@@ -251,6 +258,35 @@ String? _dioMessage(DioException e) {
   return null;
 }
 
+/// One person in the official account's "New message" search results.
+class OfficialUser {
+  const OfficialUser({
+    required this.id,
+    required this.displayName,
+    this.uniqueId,
+    required this.role,
+    this.avatarUrl,
+  });
+
+  final String id;
+  final String displayName;
+  final String? uniqueId;
+
+  /// Raw backend role: `ASPIRANT` or `MENTOR`.
+  final String role;
+  final String? avatarUrl;
+
+  bool get isMentor => role == 'MENTOR';
+
+  factory OfficialUser.fromJson(Map<String, dynamic> json) => OfficialUser(
+    id: json['id'] as String,
+    displayName: json['displayName'] as String? ?? 'User',
+    uniqueId: json['uniqueId'] as String?,
+    role: json['role'] as String? ?? 'ASPIRANT',
+    avatarUrl: json['avatarUrl'] as String?,
+  );
+}
+
 class SessionsApi {
   SessionsApi(this._dio);
 
@@ -298,9 +334,9 @@ class SessionsApi {
   }
 
   /// Mentor-initiated chat with a student. Backend find-or-creates the CHAT
-  /// thread and returns it — allowed only for a MENTOR caller and only with a
-  /// student they already share a session with (see
-  /// SessionsService.startChatWithStudent). Aspirants use
+  /// thread and returns it — allowed for a MENTOR caller with a student they
+  /// already share a session with, and for the official Uniscope account with
+  /// any user (see SessionsService.startChatWithStudent). Aspirants use
   /// [startChatWithMentor] instead.
   Future<Session> startChatWithStudent(String aspirantId) async {
     try {
@@ -322,6 +358,19 @@ class SessionsApi {
       }
       rethrow;
     }
+  }
+
+  /// People search behind the official Uniscope account's "New message"
+  /// screen (`GET /sessions/official/users`). Backend refuses everyone else
+  /// (403) and returns nothing for a query under 2 characters.
+  Future<List<OfficialUser>> searchUsersAsOfficial(String query) async {
+    final res = await _dio.get<List<dynamic>>(
+      '/sessions/official/users',
+      queryParameters: {'q': query},
+    );
+    return (res.data ?? const [])
+        .map((e) => OfficialUser.fromJson(e as Map<String, dynamic>))
+        .toList();
   }
 
   Future<List<Session>> list() async {

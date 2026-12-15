@@ -648,6 +648,8 @@ class _ActionBar extends ConsumerWidget {
     final isPeerMentor =
         viewer?.role == UserRole.mentor && viewer?.id != mentor.id;
     if (!isAspirant && !isPeerMentor) return const SizedBox.shrink();
+    // The official Uniscope account never calls or chats (the server refuses it).
+    if (viewer?.isOfficial ?? false) return const SizedBox.shrink();
 
     return Container(
       decoration: const BoxDecoration(

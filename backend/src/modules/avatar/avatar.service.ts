@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -113,6 +114,31 @@ export class AvatarService {
     };
   }
 
+  /**
+   * The same avatar for the same user, every time. Used to show someone who
+   * has no stored avatar yet (an older account, or one whose picture could
+   * not be saved) without writing anything: the picture is rebuilt from their
+   * id whenever it is asked for, so every viewer sees the same face.
+   */
+  configForUser(userId: string): AvatarConfig {
+    const digest = createHash('sha256').update(userId).digest();
+    let i = 0;
+    const pickFor = <T>(values: readonly T[]): T =>
+      values[digest[i++ % digest.length] % values.length];
+    return {
+      top: pickFor(AVATAR_TOPS),
+      hairColor: pickFor(AVATAR_HAIR_COLORS),
+      eyes: pickFor(AVATAR_EYES),
+      eyebrows: pickFor(AVATAR_EYEBROWS),
+      mouth: pickFor(AVATAR_MOUTHS),
+      facialHair: pickFor(AVATAR_FACIAL_HAIR),
+      accessories: pickFor(AVATAR_ACCESSORIES),
+      clothing: pickFor(AVATAR_CLOTHING),
+      clothesColor: pickFor(AVATAR_CLOTHES_COLORS),
+      skinColor: pickFor(AVATAR_SKIN_COLORS),
+    };
+  }
+
   /** Every field is checked against the catalogue rather than trusted —
    * an arbitrary string here would end up inside a stored SVG. */
   validateConfig(input: unknown): AvatarConfig {
@@ -202,7 +228,11 @@ export class AvatarService {
   }
 
   /**
-   * Public URL for a user's avatar, or null if they have no config yet.
+   * URL of a user's avatar — never null, so everyone shows a picture. A saved
+   * avatar is served from storage; anyone without one (or where storage is not
+   * configured) gets `/avatars/{id}.svg`, a path under the API that draws it on
+   * request. That path is relative on purpose: the backend does not know its
+   * own public address, and the mobile client already does.
    * The `v` param busts CDN and client image caches when the avatar
    * changes — the path itself is stable, so without it a customised
    * avatar would keep showing the old picture.
@@ -211,11 +241,40 @@ export class AvatarService {
     userId: string,
     avatarKey: string | null,
     updatedAt: Date,
-  ): string | null {
-    if (!avatarKey) return null;
+  ): string {
     const base = this.config.get<string>('supabase.url', '');
-    if (!base) return null;
-    return `${base}/storage/v1/object/public/${SUPABASE_BUCKETS.AVATARS}/${userId}.svg?v=${updatedAt.getTime()}`;
+    if (avatarKey && base) {
+      return `${base}/storage/v1/object/public/${SUPABASE_BUCKETS.AVATARS}/${userId}.svg?v=${updatedAt.getTime()}`;
+    }
+    return `/avatars/${userId}.svg?v=${avatarKey ? updatedAt.getTime() : 0}`;
+  }
+
+  private readonly drawn = new Map<string, string>();
+
+  /** The avatar drawn for a user: their saved config, or the one their id
+   * always produces. Small in-memory cache so a busy feed does not redraw the
+   * same faces on every request. */
+  async svgFor(userId: string, avatarKey: string | null): Promise<string> {
+    const cacheKey = `${userId}|${avatarKey ?? ''}`;
+    const hit = this.drawn.get(cacheKey);
+    if (hit) return hit;
+
+    let config: AvatarConfig;
+    try {
+      config = avatarKey
+        ? this.validateConfig(JSON.parse(avatarKey))
+        : this.configForUser(userId);
+    } catch {
+      // Stored config predates a catalogue change, or is corrupt.
+      config = this.configForUser(userId);
+    }
+    const svg = await this.renderSvg(config);
+    if (this.drawn.size >= 2000) {
+      const oldest = this.drawn.keys().next().value as string | undefined;
+      if (oldest !== undefined) this.drawn.delete(oldest);
+    }
+    this.drawn.set(cacheKey, svg);
+    return svg;
   }
 
   /** Avatars are world-readable — they're the user's public face and are

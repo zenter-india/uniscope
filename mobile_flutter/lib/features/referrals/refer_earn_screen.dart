@@ -339,28 +339,53 @@ class _StatsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget stat(String label, String value, {bool strong = false}) => Expanded(
+    // All three numbers share one size. A unit ("Uniminutes") sits beside the
+    // number, much smaller, so the long word no longer squeezes the figure.
+    Widget stat(
+      String label,
+      String value, {
+      String? unit,
+      bool strong = false,
+    }) => Expanded(
       child: Column(
         children: [
-          // One line, centred, shrinks if needed: "0 Uniminutes" (aspirant)
-          // is much longer than "₹0" (mentor) and used to wrap mid-word.
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
             child: FittedBox(
               fit: BoxFit.scaleDown,
-              child: Text(
-                value,
-                maxLines: 1,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: strong ? AppFont.xl : AppFont.lg,
-                  fontWeight: AppFont.bold,
-                  color: strong ? AppColors.primary : AppColors.textPrimary,
-                ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Text(
+                    value,
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontSize: AppFont.xl,
+                      fontWeight: AppFont.semibold,
+                      color: strong ? AppColors.primary : AppColors.textPrimary,
+                    ),
+                  ),
+                  if (unit != null) ...[
+                    const SizedBox(width: 4),
+                    Text(
+                      unit,
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: AppFont.xs,
+                        fontWeight: AppFont.bold,
+                        color: strong
+                            ? AppColors.primary
+                            : AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
           ),
-          const SizedBox(height: 2),
+          const SizedBox(height: 4),
           Text(
             label,
             textAlign: TextAlign.center,
@@ -380,7 +405,17 @@ class _StatsCard extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
       child: Row(
         children: [
-          stat('Earned', summary.earnedLabel, strong: true),
+          if (summary.rewardInRupees)
+            stat('Earned', summary.earnedLabel, strong: true)
+          else
+            stat(
+              'Earned',
+              '${summary.earnedMinor ~/ 1000}',
+              unit: summary.earnedMinor ~/ 1000 == 1
+                  ? 'Uniminute'
+                  : 'Uniminutes',
+              strong: true,
+            ),
           divider,
           stat('Invited', '${summary.invitedCount}'),
           divider,

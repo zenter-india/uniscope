@@ -28,17 +28,29 @@ class AuthUser {
     required this.id,
     required this.role,
     required this.displayName,
+    this.isOfficial = false,
   });
 
   final String id;
   final UserRole role;
   final String displayName;
 
-  AuthUser copyWith({String? id, UserRole? role, String? displayName}) {
+  /// The official Uniscope account (set by an admin): it uses the app like a
+  /// normal user but has no Sessions or Wallet, no calls or chats, and no
+  /// mentor or aspirant profile.
+  final bool isOfficial;
+
+  AuthUser copyWith({
+    String? id,
+    UserRole? role,
+    String? displayName,
+    bool? isOfficial,
+  }) {
     return AuthUser(
       id: id ?? this.id,
       role: role ?? this.role,
       displayName: displayName ?? this.displayName,
+      isOfficial: isOfficial ?? this.isOfficial,
     );
   }
 
@@ -46,12 +58,14 @@ class AuthUser {
         'id': id,
         'role': role.wire,
         'displayName': displayName,
+        'isOfficial': isOfficial,
       };
 
   factory AuthUser.fromJson(Map<String, dynamic> json) => AuthUser(
         id: json['id'] as String,
         role: UserRole.fromWire(json['role'] as String),
         displayName: (json['displayName'] as String?) ?? '',
+        isOfficial: (json['isOfficial'] as bool?) ?? false,
       );
 }
 

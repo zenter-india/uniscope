@@ -6,6 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/network/college_wishlist_api.dart';
+import '../home/feed/community_feed_controller.dart' show FeedFilter;
+import 'profile_hero.dart';
+import '../home/feed/community_post_list.dart' show CommunityPostsPage;
 import '../../core/referrals/referral_nudges.dart';
 import '../../core/sharing/share_impact_nudge.dart';
 import '../../core/network/university_reviews_api.dart'
@@ -44,7 +47,10 @@ class ProfileHomeScreen extends ConsumerWidget {
         ? user!.displayName
         : 'Student';
     final isMentor = user?.role == UserRole.mentor;
-    final roleLabel = isMentor ? 'Mentor' : 'Aspirant';
+    final isOfficial = user?.isOfficial ?? false;
+    final roleLabel = isOfficial
+        ? 'Official Uniscope account'
+        : (isMentor ? 'Mentor' : 'Aspirant');
     final savedColleges = ref.watch(savedCollegeIdsProvider).value?.length ?? 0;
     final savedMentors = ref.watch(savedMentorIdsProvider).value?.length ?? 0;
     // Verification proves a mentor's college identity to aspirants booking
@@ -55,75 +61,25 @@ class ProfileHomeScreen extends ConsumerWidget {
       verificationStatus,
     );
     final isVerified = verificationStatus == 'VERIFIED';
+    final profile = myProfileAsync.asData?.value;
+
+    final heroSubtitle = [
+      if (isMentor) profile?.universityName,
+      if (isMentor) profile?.stream,
+    ].whereType<String>().where((s) => s.isNotEmpty).join(' · ');
 
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: GradientAppBar(
-        // Student (aspirant) profile drops the logo chip per explicit
-        // request — mentor keeps it, matching the rest of the mentor-side
-        // screens that still show it in the app bar.
-        leading: isMentor
-            ? Padding(
-                padding: const EdgeInsets.all(10),
-                child: Container(
-                  padding: const EdgeInsets.all(4),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(AppRadius.sm),
-                  ),
-                  child: Image.asset(
-                    'assets/logo/uniscope_icon.png',
-                    fit: BoxFit.contain,
-                  ),
-                ),
-              )
-            : null,
+        // The aspirant profile has no logo chip (explicit request); the
+        // mentor profile and the other main tabs do.
+        leading: isMentor ? const AppBarLogo() : null,
         title: const Text('Profile'),
       ),
       body: SafeArea(
         bottom: false,
         child: Column(
           children: [
-            // Pinned above the scroll — always reachable for editing without
-            // having to scroll back up to it.
-            Padding(
-              padding: const EdgeInsets.only(
-                top: AppSpacing.md,
-                bottom: AppSpacing.sm,
-              ),
-              child: Center(
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    AppAvatar(
-                      name: displayName,
-                      size: 72,
-                      avatarUrl: myProfileAsync.asData?.value.avatarUrl,
-                    ),
-                    Positioned(
-                      bottom: -2,
-                      right: -2,
-                      child: Material(
-                        color: AppColors.primary,
-                        shape: const CircleBorder(),
-                        child: InkWell(
-                          customBorder: const CircleBorder(),
-                          onTap: () => context.push('/profile/avatar'),
-                          child: const Padding(
-                            padding: EdgeInsets.all(6),
-                            child: Icon(
-                              Icons.edit_rounded,
-                              size: 14,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
             Expanded(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(
@@ -134,84 +90,17 @@ class ProfileHomeScreen extends ConsumerWidget {
                 ),
                 child: Column(
                   children: [
-                    AppCard(
-                      padding: const EdgeInsets.all(AppSpacing.lg),
-                      child: Column(
-                        children: [
-                          Text(
-                            displayName,
-                            style: const TextStyle(
-                              fontSize: AppFont.xl,
-                              fontWeight: AppFont.extraBold,
-                              color: AppColors.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: AppSpacing.xs),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              StatusChip(
-                                label: roleLabel,
-                                color: AppColors.primary,
-                              ),
-                              if (isMentor) ...[
-                                const SizedBox(width: AppSpacing.xs),
-                                StatusChip(
-                                  label: statusLabel,
-                                  color: statusColor,
-                                ),
-                              ],
-                            ],
-                          ),
-                          if (myProfileAsync.asData?.value.uniqueId !=
-                              null) ...[
-                            const SizedBox(height: AppSpacing.xs),
-                            Text(
-                              'ID: ${myProfileAsync.asData!.value.uniqueId}',
-                              style: const TextStyle(
-                                fontSize: AppFont.xs,
-                                color: AppColors.textSecondary,
-                                fontWeight: AppFont.medium,
-                              ),
-                            ),
-                            // UNI-43: the unique ID is the referral code.
-                            const Text(
-                              'This is your referral code',
-                              style: TextStyle(
-                                fontSize: AppFont.xs,
-                                color: AppColors.textMuted,
-                              ),
-                            ),
-                          ],
-                          if (isMentor &&
-                              (myProfileAsync.asData?.value.gender ?? '')
-                                  .isNotEmpty) ...[
-                            const SizedBox(height: 2),
-                            Text(
-                              myProfileAsync.asData!.value.gender!,
-                              style: const TextStyle(
-                                fontSize: AppFont.xs,
-                                color: AppColors.textSecondary,
-                              ),
-                            ),
-                          ],
-                          if (isMentor && !isVerified) ...[
-                            const SizedBox(height: AppSpacing.md),
-                            SizedBox(
-                              width: double.infinity,
-                              child: FilledButton.icon(
-                                onPressed: () =>
-                                    context.go('/profile/verification'),
-                                icon: const Icon(
-                                  Icons.verified_rounded,
-                                  size: 18,
-                                ),
-                                label: const Text('Get Verified'),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
+                    ProfileHero(
+                      name: displayName,
+                      avatarUrl: myProfileAsync.asData?.value.avatarUrl,
+                      uniqueId: myProfileAsync.asData?.value.uniqueId,
+                      subtitle: heroSubtitle,
+                      onEditAvatar: () => context.push('/profile/avatar'),
+                      chips: [
+                        HeroChip(label: roleLabel),
+                        if (isMentor)
+                          HeroChip(label: statusLabel, dot: statusColor),
+                      ],
                     ),
                     if (isMentor) ...[
                       const SizedBox(height: AppSpacing.md),
@@ -249,6 +138,22 @@ class ProfileHomeScreen extends ConsumerWidget {
                             icon: Icons.edit_rounded,
                             label: 'Profile Details',
                             onTap: () => context.go('/profile/edit'),
+                          ),
+                          _MenuRow(
+                            icon: Icons.article_outlined,
+                            label: 'My posts',
+                            onTap: () => CommunityPostsPage.open(
+                              context,
+                              FeedFilter.mine,
+                            ),
+                          ),
+                          _MenuRow(
+                            icon: Icons.bookmark_border_rounded,
+                            label: 'Saved posts',
+                            onTap: () => CommunityPostsPage.open(
+                              context,
+                              FeedFilter.saved,
+                            ),
                           ),
                           if (isMentor)
                             _MenuRow(
@@ -346,7 +251,7 @@ class ProfileHomeScreen extends ConsumerWidget {
                           // "Earnings" tab — this row is aspirant-only, since
                           // the Mentors tab took over that slot in the
                           // aspirant bottom nav.
-                          if (user?.role != UserRole.mentor)
+                          if (user?.role != UserRole.mentor && !isOfficial)
                             _MenuRow(
                               icon: Icons.account_balance_wallet_rounded,
                               label: 'Wallet',
@@ -354,7 +259,8 @@ class ProfileHomeScreen extends ConsumerWidget {
                             ),
                           // UNI-43 Refer & Earn — both roles, on the main
                           // Profile menu (not inside Settings).
-                          _MenuRow(
+                          if (!isOfficial)
+                            _MenuRow(
                             icon: Icons.card_giftcard_rounded,
                             label: 'Refer and earn',
                             subtitle: isMentor
