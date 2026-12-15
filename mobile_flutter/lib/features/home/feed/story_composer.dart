@@ -7,6 +7,7 @@ import '../../../core/network/community_api.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../widgets/app_widgets.dart';
 import 'ink_picker.dart';
+import 'keyboard_done.dart';
 import 'rich_text.dart';
 import 'scope_post.dart';
 import 'story_moment.dart';
@@ -62,7 +63,8 @@ class _StoryComposer extends ConsumerStatefulWidget {
   ConsumerState<_StoryComposer> createState() => _StoryComposerState();
 }
 
-class _StoryComposerState extends ConsumerState<_StoryComposer> {
+class _StoryComposerState extends ConsumerState<_StoryComposer>
+    with TypingWatch {
   late final List<StoryPrompt> _prompts = storyPromptsFor(
     mentor: widget.mentor,
   );
@@ -83,7 +85,14 @@ class _StoryComposerState extends ConsumerState<_StoryComposer> {
   String? _error;
 
   @override
+  void initState() {
+    super.initState();
+    attach();
+  }
+
+  @override
   void dispose() {
+    detach();
     _line.dispose();
     super.dispose();
   }
@@ -185,6 +194,7 @@ class _StoryComposerState extends ConsumerState<_StoryComposer> {
           icon: const Icon(Icons.close_rounded),
           onPressed: _saving ? null : () => Navigator.of(context).pop(),
         ),
+        actions: [if (typing) const KeyboardDoneButton()],
       ),
       body: SafeArea(
         child: Column(

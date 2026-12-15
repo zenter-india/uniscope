@@ -11,6 +11,7 @@ import 'blocked_words.dart';
 import 'contact_info.dart';
 import 'fit_feedback.dart';
 import 'ink_picker.dart';
+import 'keyboard_done.dart';
 import 'scope_post.dart';
 import 'scope_post_card.dart';
 
@@ -87,7 +88,7 @@ class _Composer extends ConsumerStatefulWidget {
   ConsumerState<_Composer> createState() => _ComposerState();
 }
 
-class _ComposerState extends ConsumerState<_Composer> {
+class _ComposerState extends ConsumerState<_Composer> with TypingWatch {
   late PostType _type = widget.editing?.type ?? widget.initialType;
   late int _theme = widget.editing != null
       ? effectiveTheme(_type, themeOf(widget.editing!.theme))
@@ -215,6 +216,7 @@ class _ComposerState extends ConsumerState<_Composer> {
   @override
   void initState() {
     super.initState();
+    attach();
     _c.addListener(_onTextChanged);
     for (final c in _opts) {
       c.addListener(_onTextChanged);
@@ -226,6 +228,7 @@ class _ComposerState extends ConsumerState<_Composer> {
 
   @override
   void dispose() {
+    detach();
     _c.dispose();
     for (final c in _opts) {
       c.dispose();
@@ -561,6 +564,7 @@ class _ComposerState extends ConsumerState<_Composer> {
                         ),
                       ),
                     ),
+                    if (typing) const KeyboardDoneButton(),
                     IconButton(
                       tooltip: 'Close',
                       onPressed: _saving
