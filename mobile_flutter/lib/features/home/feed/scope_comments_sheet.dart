@@ -256,6 +256,7 @@ class _CommentsSheetState extends ConsumerState<_CommentsSheet> {
                         ),
                       )
                     : ListView.builder(
+                        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                         padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
                         itemCount: _comments.length + (_next != null ? 1 : 0),
                         itemBuilder: (_, i) {
@@ -695,6 +696,7 @@ class _ReportSheetState extends ConsumerState<_ReportSheet> {
     return Padding(
       padding: EdgeInsets.fromLTRB(18, 14, 18, 18 + inset),
       child: SingleChildScrollView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,

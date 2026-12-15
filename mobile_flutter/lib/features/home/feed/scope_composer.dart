@@ -317,6 +317,9 @@ class _ComposerState extends ConsumerState<_Composer> {
         ..fit = fit,
       focusNode: _focus,
       autofocus: true,
+      // Tapping a control below puts the keyboard away, so the whole sheet is
+      // visible. Tapping the card brings it back.
+      onTapOutside: (_) => _focus.unfocus(),
       minLines: 2,
       maxLines: null,
       textAlign: _align,
@@ -705,6 +708,8 @@ class _ComposerState extends ConsumerState<_Composer> {
               ),
               Flexible(
                 child: SingleChildScrollView(
+                  // Dragging the controls puts the keyboard away.
+                  keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                   padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,

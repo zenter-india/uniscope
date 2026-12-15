@@ -223,6 +223,7 @@ class _StoryComposerState extends ConsumerState<_StoryComposer> {
                       ),
                       Expanded(
                         child: ListView(
+                          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                           padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
                           children: [
                             TextField(
