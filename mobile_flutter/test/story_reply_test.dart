@@ -147,4 +147,27 @@ void main() {
       expect(find.text('Reacted to your story'), findsOneWidget);
     });
   });
+
+  group('the chat text of a story reply', () {
+    test('keeps the text when the story travels with the message', () {
+      expect(
+        storyMessageText('Backed', hasPost: true, isReaction: true),
+        'Backed',
+      );
+    });
+
+    test('says a reaction is about a story when there is no story attached', () {
+      expect(
+        storyMessageText('Backed', hasPost: false, isReaction: true),
+        'Reacted to a story: Backed',
+      );
+    });
+
+    test('says a reply is about a story when there is no story attached', () {
+      expect(
+        storyMessageText('Nice one', hasPost: false, isReaction: false),
+        'Replied to a story: Nice one',
+      );
+    });
+  });
 }
