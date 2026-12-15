@@ -11,6 +11,7 @@ import 'blocked_words.dart';
 import 'contact_info.dart';
 import 'fit_feedback.dart';
 import 'ink_picker.dart';
+import 'keyboard_done.dart';
 import 'scope_post.dart';
 import 'scope_post_card.dart';
 
@@ -87,7 +88,7 @@ class _Composer extends ConsumerStatefulWidget {
   ConsumerState<_Composer> createState() => _ComposerState();
 }
 
-class _ComposerState extends ConsumerState<_Composer> {
+class _ComposerState extends ConsumerState<_Composer> with TypingWatch {
   late PostType _type = widget.editing?.type ?? widget.initialType;
   late int _theme = widget.editing != null
       ? effectiveTheme(_type, themeOf(widget.editing!.theme))
@@ -215,6 +216,7 @@ class _ComposerState extends ConsumerState<_Composer> {
   @override
   void initState() {
     super.initState();
+    attach();
     _c.addListener(_onTextChanged);
     for (final c in _opts) {
       c.addListener(_onTextChanged);
@@ -226,6 +228,7 @@ class _ComposerState extends ConsumerState<_Composer> {
 
   @override
   void dispose() {
+    detach();
     _c.dispose();
     for (final c in _opts) {
       c.dispose();
@@ -317,6 +320,9 @@ class _ComposerState extends ConsumerState<_Composer> {
         ..fit = fit,
       focusNode: _focus,
       autofocus: true,
+      // Tapping a control below puts the keyboard away, so the whole sheet is
+      // visible. Tapping the card brings it back.
+      onTapOutside: (_) => _focus.unfocus(),
       minLines: 2,
       maxLines: null,
       textAlign: _align,
@@ -558,6 +564,14 @@ class _ComposerState extends ConsumerState<_Composer> {
                         ),
                       ),
                     ),
+                    // Keeps its space when hidden, so the card never jumps.
+                    Visibility(
+                      visible: typing,
+                      maintainSize: true,
+                      maintainAnimation: true,
+                      maintainState: true,
+                      child: const KeyboardDoneButton(),
+                    ),
                     IconButton(
                       tooltip: 'Close',
                       onPressed: _saving
@@ -705,6 +719,8 @@ class _ComposerState extends ConsumerState<_Composer> {
               ),
               Flexible(
                 child: SingleChildScrollView(
+                  // Dragging the controls puts the keyboard away.
+                  keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                   padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
