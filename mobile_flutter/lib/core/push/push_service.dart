@@ -13,6 +13,8 @@ import 'package:go_router/go_router.dart';
 import '../../features/calls/call_overlay.dart'
     show CallOverlayController, CallPresence;
 import '../../router/app_router.dart';
+import '../../features/sessions/session_list_screen.dart'
+    show sessionsListProvider;
 import '../../state/auth_controller.dart' show UserRole, authControllerProvider;
 import '../network/sessions_api.dart'
     show Session, SessionKind, sessionsApiProvider;
@@ -377,6 +379,12 @@ class PushService {
     // aspirant onto the call screen); everything else waits for the user to
     // tap the heads-up.
     FirebaseMessaging.onMessage.listen((message) {
+      // A new message (a story reply too) or a session change moves that
+      // chat to the top of the Sessions tab, so fetch the list again.
+      final type = message.data['type'];
+      if (type is String && (type == 'MESSAGE' || type.startsWith('SESSION'))) {
+        _ref.invalidate(sessionsListProvider);
+      }
       // iOS already presents this push itself (see the presentation options
       // above); drawing a local copy too would show it twice. Android needs
       // the local notification, which also carries the Accept/Decline/Join

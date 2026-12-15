@@ -34,6 +34,20 @@ final sessionsListProvider = FutureProvider.autoDispose<List<Session>>(
 /// only to fail at submit.
 final _minCallSlotUniminutes = slotUniminutes(kCallSlotMinutes.first);
 
+/// The newest thing that happened with one person: a request, or a message
+/// in any chat with them (a story reply included). Rows are ordered by this,
+/// so a chat that just got a message moves to the top, like WhatsApp.
+DateTime _latestActivity(List<Session> g) {
+  var latest = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+  for (final s in g) {
+    final req = DateTime.tryParse(s.requestedAt);
+    if (req != null && req.isAfter(latest)) latest = req;
+    final msg = s.lastMessageAt;
+    if (msg != null && msg.isAfter(latest)) latest = msg;
+  }
+  return latest;
+}
+
 bool _isActiveStatus(SessionStatus status) =>
     status == SessionStatus.pending ||
     status == SessionStatus.accepted ||
@@ -378,15 +392,11 @@ class _AspirantSessions extends StatelessWidget {
   Widget build(BuildContext context) {
     final groups = _groupAllSessionsByCounterpart(sessions);
 
-    String latestReq(List<Session> g) => g
-        .map((s) => s.requestedAt)
-        .reduce((a, b) => a.compareTo(b) >= 0 ? a : b);
-
     groups.sort((a, b) {
       final aActive = a.any((s) => _isActiveStatus(s.status));
       final bActive = b.any((s) => _isActiveStatus(s.status));
       if (aActive != bActive) return aActive ? -1 : 1;
-      return latestReq(b).compareTo(latestReq(a));
+      return _latestActivity(b).compareTo(_latestActivity(a));
     });
 
     return ListView(
@@ -442,10 +452,6 @@ class _MentorSessions extends ConsumerWidget {
     final incoming = sessions.where((s) => s.aspirantId != myId).toList();
     final outgoing = sessions.where((s) => s.aspirantId == myId).toList();
 
-    String latestReq(List<Session> g) => g
-        .map((s) => s.requestedAt)
-        .reduce((a, b) => a.compareTo(b) >= 0 ? a : b);
-
     final groups =
         <({List<Session> sessions, bool peer})>[
           for (final g in _groupAllSessionsByStudent(incoming))
@@ -456,7 +462,9 @@ class _MentorSessions extends ConsumerWidget {
           final aActive = a.sessions.any((s) => _isActiveStatus(s.status));
           final bActive = b.sessions.any((s) => _isActiveStatus(s.status));
           if (aActive != bActive) return aActive ? -1 : 1;
-          return latestReq(b.sessions).compareTo(latestReq(a.sessions));
+          return _latestActivity(
+            b.sessions,
+          ).compareTo(_latestActivity(a.sessions));
         });
 
     return ListView(
