@@ -4,11 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../core/network/college_wishlist_api.dart';
 import '../../core/network/referrals_api.dart';
 import '../../core/network/sessions_api.dart';
 import '../../core/network/users_api.dart';
-import '../../core/network/wishlist_api.dart';
 import '../../core/referrals/referral_nudges.dart';
 import '../../core/sharing/share_impact_nudge.dart';
 import '../../core/theme/app_theme.dart';
@@ -19,11 +17,9 @@ import '../home/feed/community_feed_controller.dart';
 import '../home/feed/compose_fab.dart' show composeFromHome;
 import '../home/feed/scope_post.dart';
 import '../home/feed/scope_post_card.dart' show PostTypeLook;
-import '../mentors/mentor_list_screen.dart' show MentorCard;
 import '../sessions/call_time_windows.dart' show friendlyCallTime;
 import '../sessions/session_list_screen.dart' show sessionsListProvider;
 import '../sharing/impact/share_impact_screen.dart';
-import '../universities/university_list_screen.dart' show UniversityCard;
 import '../universities/university_review_screen.dart'
     show openUniversityReview;
 import '../../core/network/university_reviews_api.dart'
@@ -56,9 +52,39 @@ class ProfileChip {
 
 /// One number under the avatar (Posts, Sparks, Saved…).
 class ProfileStat {
-  const ProfileStat(this.value, this.label);
+  const ProfileStat(this.value, this.label, {this.emptyHint, this.onTap});
   final String value;
   final String label;
+
+  /// Makes the number a shortcut (Saved jumps to the Saved tab, Calls opens
+  /// the chats list…). Null leaves it as plain text.
+  final VoidCallback? onTap;
+
+  /// Set when there is nothing to show yet (a mentor with no rating): the
+  /// number becomes a grey outline star and tapping it shows this line.
+  final String? emptyHint;
+}
+
+/// Small camera mark on the corner of the photo: it says the photo can be
+/// changed by tapping it.
+class _CameraBadge extends StatelessWidget {
+  const _CameraBadge();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 26,
+    height: 26,
+    decoration: BoxDecoration(
+      color: AppColors.primary,
+      shape: BoxShape.circle,
+      border: Border.all(color: AppColors.background, width: 2),
+    ),
+    child: const Icon(
+      Icons.photo_camera_rounded,
+      size: 13,
+      color: Colors.white,
+    ),
+  );
 }
 
 /// The top of the Profile page: a plain title bar with the menu button, the
@@ -82,7 +108,22 @@ class ProfileHeader extends StatelessWidget {
     required this.stats,
     required this.onShare,
     this.hasStory = false,
+    this.onEditBio,
+    this.statusLabel,
+    this.statusColor,
+    this.onStatusTap,
   });
+
+  /// Tapping the bio (or "Add a bio") opens the quick editor. Falls back to
+  /// the full Edit profile screen when not given.
+  final VoidCallback? onEditBio;
+
+  /// A mentor who is not verified yet sees where they stand ("Unverified",
+  /// "Pending review", "Resubmit needed") right next to the name; tapping it
+  /// opens the verification screen. Null hides the pill.
+  final String? statusLabel;
+  final Color? statusColor;
+  final VoidCallback? onStatusTap;
 
   /// True while the person has a story from the last 24 hours: the photo then
   /// gets the story ring and tapping it plays the story.
@@ -165,53 +206,63 @@ class ProfileHeader extends StatelessWidget {
             children: [
               GestureDetector(
                 onTap: onEditAvatar,
-                child: hasStory
-                    // A live story: the same teal-to-amber ring as on Home.
-                    ? Container(
-                        width: 88,
-                        height: 88,
-                        padding: const EdgeInsets.all(3),
-                        decoration: const BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: SweepGradient(
-                            colors: [
-                              Color(0xFF4C9E97),
-                              Color(0xFFE2A93B),
-                              Color(0xFFD85A30),
-                              Color(0xFF4C9E97),
-                            ],
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    hasStory
+                        // A live story: the same teal-to-amber ring as on Home.
+                        ? Container(
+                            width: 88,
+                            height: 88,
+                            padding: const EdgeInsets.all(3),
+                            decoration: const BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: SweepGradient(
+                                colors: [
+                                  Color(0xFF4C9E97),
+                                  Color(0xFFE2A93B),
+                                  Color(0xFFD85A30),
+                                  Color(0xFF4C9E97),
+                                ],
+                              ),
+                            ),
+                            child: Container(
+                              padding: const EdgeInsets.all(3),
+                              decoration: const BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: Colors.white,
+                              ),
+                              child: AppAvatar(
+                                name: name,
+                                size: 74,
+                                solid: true,
+                                avatarUrl: avatarUrl,
+                              ),
+                            ),
+                          )
+                        : Container(
+                            width: 88,
+                            height: 88,
+                            padding: const EdgeInsets.all(3),
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: Colors.white,
+                              border: Border.all(color: ring, width: 3),
+                            ),
+                            child: AppAvatar(
+                              name: name,
+                              size: 76,
+                              solid: true,
+                              avatarUrl: avatarUrl,
+                            ),
                           ),
-                        ),
-                        child: Container(
-                          padding: const EdgeInsets.all(3),
-                          decoration: const BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: Colors.white,
-                          ),
-                          child: AppAvatar(
-                            name: name,
-                            size: 74,
-                            solid: true,
-                            avatarUrl: avatarUrl,
-                          ),
-                        ),
-                      )
-                    : Container(
-                        width: 88,
-                        height: 88,
-                        padding: const EdgeInsets.all(3),
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: Colors.white,
-                          border: Border.all(color: ring, width: 3),
-                        ),
-                        child: AppAvatar(
-                          name: name,
-                          size: 76,
-                          solid: true,
-                          avatarUrl: avatarUrl,
-                        ),
-                      ),
+                    const Positioned(
+                      right: 0,
+                      bottom: 0,
+                      child: _CameraBadge(),
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(width: 16),
               Expanded(
@@ -219,25 +270,46 @@ class ProfileHeader extends StatelessWidget {
                   children: [
                     for (final st in stats)
                       Expanded(
-                        child: Column(
-                          children: [
-                            Text(
-                              st.value,
-                              style: const TextStyle(
-                                fontSize: 20,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.textPrimary,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap:
+                              st.onTap ??
+                              (st.emptyHint == null
+                                  ? null
+                                  : () => showAppSnackBar(
+                                      context,
+                                      st.emptyHint!,
+                                    )),
+                          child: Column(
+                            children: [
+                              if (st.emptyHint != null)
+                                const SizedBox(
+                                  height: 28,
+                                  child: Icon(
+                                    Icons.star_outline_rounded,
+                                    size: 24,
+                                    color: AppColors.textMuted,
+                                  ),
+                                )
+                              else
+                                Text(
+                                  st.value,
+                                  style: const TextStyle(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.textPrimary,
+                                  ),
+                                ),
+                              const SizedBox(height: 2),
+                              Text(
+                                st.label,
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  color: AppColors.textSecondary,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              st.label,
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                color: AppColors.textSecondary,
-                              ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                   ],
@@ -272,23 +344,65 @@ class ProfileHeader extends StatelessWidget {
                       size: 20,
                       color: AppColors.verified,
                     ),
+                  ] else if (isMentor && statusLabel != null) ...[
+                    const SizedBox(width: 8),
+                    GestureDetector(
+                      onTap: onStatusTap,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: (statusColor ?? AppColors.warning).withValues(
+                            alpha: 0.14,
+                          ),
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 7,
+                              height: 7,
+                              decoration: BoxDecoration(
+                                color: statusColor ?? AppColors.warning,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              statusLabel!,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: statusColor ?? AppColors.warning,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ],
                 ],
               ),
               // The bio sits straight under the name, like Instagram.
               const SizedBox(height: 8),
               if (bio != null && bio!.trim().isNotEmpty)
-                Text(
-                  bio!.trim(),
-                  style: const TextStyle(
-                    fontSize: 14.5,
-                    height: 1.4,
-                    color: AppColors.textPrimary,
+                GestureDetector(
+                  onTap: onEditBio ?? onEdit,
+                  child: Text(
+                    bio!.trim(),
+                    style: const TextStyle(
+                      fontSize: 14.5,
+                      height: 1.4,
+                      color: AppColors.textPrimary,
+                    ),
                   ),
                 )
               else
                 GestureDetector(
-                  onTap: onEdit,
+                  onTap: onEditBio ?? onEdit,
                   child: Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 12,
@@ -345,12 +459,16 @@ class ProfileHeader extends StatelessWidget {
                               Icon(c.icon, size: 14, color: c.fg),
                               const SizedBox(width: 4),
                             ],
-                            Text(
-                              c.label,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: c.fg,
+                            Flexible(
+                              child: Text(
+                                c.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: c.fg,
+                                ),
                               ),
                             ),
                           ],
@@ -438,7 +556,8 @@ class ProfileHeader extends StatelessWidget {
   }
 }
 
-/// One quiet line: the single most useful thing left to do on this profile.
+/// One quiet card: the single most useful thing left to do on this profile,
+/// with a short reason under it and a ring that fills as steps get done.
 class NextStepCard extends StatelessWidget {
   const NextStepCard({super.key, required this.steps});
   final List<ScopeStep> steps;
@@ -449,6 +568,7 @@ class NextStepCard extends StatelessWidget {
     if (pending.isEmpty) return const SizedBox.shrink();
     final step = pending.first;
     final doneCount = steps.length - pending.length;
+    final fraction = steps.isEmpty ? 0.0 : doneCount / steps.length;
     return _Gap(
       child: InkWell(
         onTap: step.onTap,
@@ -461,29 +581,67 @@ class NextStepCard extends StatelessWidget {
           ),
           child: Row(
             children: [
-              const Icon(
-                Icons.flag_rounded,
-                size: 18,
-                color: AppColors.primaryDark,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Next: ${step.label}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.primaryDark,
+              // The ring fills smoothly when a step is finished.
+              TweenAnimationBuilder<double>(
+                tween: Tween(begin: 0, end: fraction),
+                duration: const Duration(milliseconds: 600),
+                curve: Curves.easeOutCubic,
+                builder: (_, value, __) => SizedBox(
+                  width: 34,
+                  height: 34,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      CircularProgressIndicator(
+                        key: const ValueKey('next-step-ring'),
+                        value: value,
+                        strokeWidth: 3.5,
+                        backgroundColor: AppColors.primary.withValues(
+                          alpha: 0.18,
+                        ),
+                        color: AppColors.primary,
+                      ),
+                      Text(
+                        '$doneCount/${steps.length}',
+                        style: const TextStyle(
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.primaryDark,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
-              Text(
-                '$doneCount/${steps.length}',
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: AppColors.textSecondary,
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Next: ${step.label}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primaryDark,
+                      ),
+                    ),
+                    if (step.hint.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        step.hint,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          height: 1.3,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
               if (step.onTap != null)
@@ -510,6 +668,167 @@ class _Gap extends StatelessWidget {
       Padding(padding: const EdgeInsets.only(bottom: 12), child: child);
 }
 
+class _MoneyPlaceholder extends StatelessWidget {
+  const _MoneyPlaceholder();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    key: const Key('money-placeholder'),
+    height: 61,
+    decoration: BoxDecoration(
+      color: AppColors.border.withValues(alpha: 0.35),
+      borderRadius: BorderRadius.circular(14),
+    ),
+  );
+}
+
+/// What a mentor's public profile looks like from outside: the star average
+/// with the review count (opens "Your reviews"), and a way to preview the page
+/// students see.
+class PublicProfileCard extends StatelessWidget {
+  const PublicProfileCard({
+    super.key,
+    required this.loaded,
+    required this.rating,
+    required this.reviewCount,
+    required this.onReviews,
+    required this.onPreview,
+  });
+
+  /// False while the numbers are still coming: the card then holds its place.
+  final bool loaded;
+  final double? rating;
+  final int reviewCount;
+  final VoidCallback onReviews;
+  final VoidCallback onPreview;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!loaded) {
+      return const _Gap(
+        child: SizedBox(
+          key: Key('public-profile-placeholder'),
+          height: 112,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: Color(0x59E8ECEF),
+              borderRadius: BorderRadius.all(Radius.circular(14)),
+            ),
+          ),
+        ),
+      );
+    }
+    final hasReviews = reviewCount > 0 && rating != null;
+    return _Gap(
+      child: Container(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppColors.border),
+        ),
+        child: Column(
+          children: [
+            InkWell(
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(14),
+              ),
+              onTap: hasReviews ? onReviews : null,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      hasReviews
+                          ? Icons.star_rounded
+                          : Icons.star_outline_rounded,
+                      size: 24,
+                      color: hasReviews
+                          ? const Color(0xFFE2A93B)
+                          : AppColors.textMuted,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            hasReviews
+                                ? '${rating!.toStringAsFixed(1)} \u00b7 $reviewCount ${reviewCount == 1 ? 'review' : 'reviews'}'
+                                : 'No reviews yet',
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            hasReviews
+                                ? 'See what students say about you'
+                                : 'Ratings appear after your first reviewed call.',
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (hasReviews)
+                      const Icon(
+                        Icons.chevron_right_rounded,
+                        size: 22,
+                        color: AppColors.textMuted,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            const Divider(height: 1, color: AppColors.border),
+            InkWell(
+              borderRadius: const BorderRadius.vertical(
+                bottom: Radius.circular(14),
+              ),
+              onTap: onPreview,
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.visibility_outlined,
+                      size: 22,
+                      color: AppColors.primary,
+                    ),
+                    SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'How students see you',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    ),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 22,
+                      color: AppColors.textMuted,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Mentor: what can be withdrawn. Student: Uniminutes left, with a shortcut
 /// to add more.
 class MoneyCard extends ConsumerWidget {
@@ -518,22 +837,37 @@ class MoneyCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final wallet = ref.watch(walletBalanceProvider).asData?.value;
-    if (wallet == null) return const SizedBox.shrink();
+    final walletAsync = ref.watch(walletBalanceProvider);
+    final wallet = walletAsync.asData?.value;
+    if (wallet == null) {
+      // Hold the card's place while it loads so the page below doesn't jump;
+      // if the wallet can't be read there is nothing to show.
+      // (While a failed load is being retried it has an error too: no card.)
+      if (!walletAsync.isLoading || walletAsync.hasError) {
+        return const SizedBox.shrink();
+      }
+      return const _Gap(child: _MoneyPlaceholder());
+    }
     final String big;
     final String small;
     final String label;
     final String action;
+    // Nothing to withdraw yet: say where earnings come from instead of
+    // offering a button that leads nowhere.
+    var canAct = true;
     if (isMentor) {
       big = '₹${wallet.balanceRupees.toStringAsFixed(0)}';
-      small = '';
+      canAct = wallet.balanceMinor > 0;
+      small = canAct ? '' : 'Earned from calls';
       label = 'Available to withdraw';
       action = 'Withdraw';
     } else {
       final left = wallet.availableUniminutes;
       big = '$left';
       final calls = left ~/ kCallSlotMinutes.first;
-      small = calls > 0 ? 'about $calls ${calls == 1 ? 'call' : 'calls'}' : '';
+      small = calls > 0
+          ? 'about $calls ${calls == 1 ? 'call' : 'calls'}'
+          : (left == 0 ? 'Add some to book a call' : '');
       label = 'Uniminutes left';
       action = 'Add';
     }
@@ -587,7 +921,9 @@ class MoneyCard extends ConsumerWidget {
               ),
             ),
             FilledButton(
-              onPressed: () => context.go(isMentor ? '/dashboard' : '/wallet'),
+              onPressed: canAct
+                  ? () => context.go(isMentor ? '/dashboard' : '/wallet')
+                  : null,
               style: FilledButton.styleFrom(
                 backgroundColor: AppColors.primaryLight,
                 foregroundColor: AppColors.primaryDark,
@@ -675,7 +1011,9 @@ class UpcomingCallCard extends ConsumerWidget {
   }
 }
 
-/// "My posts" and "Saved" (posts, mentors, colleges) in one place.
+/// "My posts" and "Saved" (posts) in one place. This
+/// all-in-one version keeps its own state; the Profile page itself uses the
+/// bar and the body separately so the bar can stay pinned while scrolling.
 class ProfileTabs extends ConsumerStatefulWidget {
   const ProfileTabs({super.key, required this.isMentor});
   final bool isMentor;
@@ -686,58 +1024,234 @@ class ProfileTabs extends ConsumerStatefulWidget {
 
 class _ProfileTabsState extends ConsumerState<ProfileTabs> {
   int _tab = 0; // 0 = my posts, 1 = saved
-  int _sub = 0; // saved: 0 posts, 1 mentors, 2 colleges
 
   @override
   Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ProfileTabsBar(tab: _tab, onChanged: (i) => setState(() => _tab = i)),
+        const SizedBox(height: 12),
+        ProfileTabsBody(isMentor: widget.isMentor, tab: _tab),
+      ],
+    );
+  }
+}
+
+/// The My posts / Saved switch.
+class ProfileTabsBar extends ConsumerWidget {
+  const ProfileTabsBar({super.key, required this.tab, required this.onChanged});
+  final int tab;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
     final myCount = ref
         .watch(communityFeedProvider(FeedFilter.mine))
         .posts
         .length;
-    final savedMentors = ref.watch(savedMentorIdsProvider).value?.length ?? 0;
-    final savedColleges = ref.watch(savedCollegeIdsProvider).value?.length ?? 0;
-    final savedPosts = ref
-        .watch(communityFeedProvider(FeedFilter.saved))
-        .posts
-        .length;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _Segment(
-          labels: ['My posts · $myCount', 'Saved'],
-          index: _tab,
-          onChanged: (i) => setState(() => _tab = i),
+    return _Segment(
+      labels: ['My posts · $myCount', 'Saved'],
+      index: tab,
+      onChanged: onChanged,
+    );
+  }
+}
+
+/// Keeps [ProfileTabsBar] stuck to the top while the posts scroll under it.
+class ProfileTabsBarDelegate extends SliverPersistentHeaderDelegate {
+  const ProfileTabsBarDelegate({required this.child, required this.extent});
+  final Widget child;
+  final double extent;
+
+  @override
+  double get minExtent => extent;
+  @override
+  double get maxExtent => extent;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
+    return Container(
+      key: const ValueKey('pinned-tabs'),
+      decoration: BoxDecoration(
+        color: AppColors.background,
+        border: Border(
+          bottom: BorderSide(
+            color: overlapsContent ? AppColors.border : Colors.transparent,
+          ),
         ),
-        const SizedBox(height: 12),
-        if (_tab == 0)
-          _PostGrid(filter: FeedFilter.mine, isMentor: widget.isMentor)
-        else ...[
-          if (!widget.isMentor) ...[
-            Wrap(
-              spacing: 8,
-              children: [
-                for (final (i, label) in [
-                  'Posts · $savedPosts',
-                  'Mentors · $savedMentors',
-                  'Colleges · $savedColleges',
-                ].indexed)
-                  ChoiceChip(
-                    label: Text(label),
-                    selected: _sub == i,
-                    onSelected: (_) => setState(() => _sub = i),
-                  ),
-              ],
+      ),
+      padding: const EdgeInsets.fromLTRB(AppSpacing.md, 8, AppSpacing.md, 8),
+      alignment: Alignment.center,
+      child: child,
+    );
+  }
+
+  @override
+  bool shouldRebuild(covariant ProfileTabsBarDelegate old) =>
+      old.child != child || old.extent != extent;
+}
+
+/// What sits under the switch: my posts, or the posts I saved (saved mentors
+/// and colleges live behind the hearts in the Mentors and Discover tabs).
+/// Changing tab fades the old content out and the new one in.
+class ProfileTabsBody extends ConsumerWidget {
+  const ProfileTabsBody({super.key, required this.isMentor, required this.tab});
+  final bool isMentor;
+  final int tab;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final Widget content = tab == 0
+        ? _PostGrid(
+            key: const ValueKey('tab-mine'),
+            filter: FeedFilter.mine,
+            isMentor: isMentor,
+          )
+        : _PostGrid(
+            key: const ValueKey('tab-saved'),
+            filter: FeedFilter.saved,
+            isMentor: isMentor,
+          );
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 220),
+      layoutBuilder: (current, previous) => Stack(
+        fit: StackFit.passthrough,
+        alignment: Alignment.topCenter,
+        children: [...previous, ?current],
+      ),
+      child: content,
+    );
+  }
+}
+
+/// Quick bio editor: a small sheet instead of the whole Edit profile screen.
+Future<void> showBioSheet(BuildContext context, {String? current}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.white,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+    ),
+    builder: (_) => _BioSheet(initial: current ?? ''),
+  );
+}
+
+class _BioSheet extends ConsumerStatefulWidget {
+  const _BioSheet({required this.initial});
+  final String initial;
+
+  @override
+  ConsumerState<_BioSheet> createState() => _BioSheetState();
+}
+
+class _BioSheetState extends ConsumerState<_BioSheet> {
+  late final _controller = TextEditingController(text: widget.initial);
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await ref
+          .read(usersApiProvider)
+          .updateProfile(bio: _controller.text.trim());
+      ref.invalidate(myProfileProvider);
+      if (mounted) Navigator.of(context).pop();
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _error = 'Could not save your bio. Please try again.';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        18,
+        20,
+        MediaQuery.of(context).viewInsets.bottom + 20,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Your bio',
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w800,
+              color: AppColors.textPrimary,
             ),
-            const SizedBox(height: 12),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'A line or two about you. It shows under your name.',
+            style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey('bio-field'),
+            controller: _controller,
+            autofocus: true,
+            maxLines: 4,
+            minLines: 3,
+            maxLength: 500,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(
+              hintText: 'A short introduction for people visiting your profile',
+            ),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              _error!,
+              style: const TextStyle(fontSize: 12.5, color: AppColors.error),
+            ),
           ],
-          if (widget.isMentor || _sub == 0)
-            _PostGrid(filter: FeedFilter.saved, isMentor: widget.isMentor)
-          else if (_sub == 1)
-            const _SavedMentors()
-          else
-            const _SavedColleges(),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: _saving ? null : () => Navigator.of(context).pop(),
+                  child: const Text('Cancel'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: FilledButton(
+                  key: const ValueKey('bio-save'),
+                  onPressed: _saving ? null : _save,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.primaryDark,
+                  ),
+                  child: Text(_saving ? 'Saving…' : 'Save'),
+                ),
+              ),
+            ],
+          ),
         ],
-      ],
+      ),
     );
   }
 }
@@ -798,7 +1312,7 @@ class _Segment extends StatelessWidget {
 int _sparksOf(ScopePost p) => p.counts.values.fold<int>(0, (a, b) => a + b);
 
 class _PostGrid extends ConsumerWidget {
-  const _PostGrid({required this.filter, required this.isMentor});
+  const _PostGrid({super.key, required this.filter, required this.isMentor});
   final FeedFilter filter;
   final bool isMentor;
 
@@ -820,54 +1334,18 @@ class _PostGrid extends ConsumerWidget {
       ];
     }
     if (state.loading && posts.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.all(32),
-        child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-      );
+      return const _PostGridPlaceholder();
     }
     if (posts.isEmpty) {
       final mine = filter == FeedFilter.mine;
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 28),
-        child: Column(
-          children: [
-            Icon(
-              mine ? Icons.edit_note_rounded : Icons.bookmark_border_rounded,
-              size: 44,
-              color: AppColors.textMuted,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              mine ? 'No posts yet' : 'No saved posts yet',
-              style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w800,
-                color: AppColors.textPrimary,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              mine
-                  ? 'Share a tip, ask a question or tell what you learned.'
-                  : 'Tap the bookmark on a post to keep it here.',
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 13,
-                color: AppColors.textSecondary,
-              ),
-            ),
-            if (mine) ...[
-              const SizedBox(height: 12),
-              FilledButton(
-                onPressed: () => composeFromHome(context, ref),
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.primaryDark,
-                ),
-                child: const Text('Share your first post'),
-              ),
-            ],
-          ],
-        ),
+      return _EmptyState(
+        icon: mine ? Icons.edit_note_rounded : Icons.bookmark_border_rounded,
+        title: mine ? 'No posts yet' : 'No saved posts yet',
+        line: mine
+            ? 'Share a tip, ask a question or tell what you learned.'
+            : 'Tap the bookmark on a post to keep it here.',
+        action: mine ? 'Share your first post' : null,
+        onAction: mine ? () => composeFromHome(context, ref) : null,
       );
     }
     return Column(
@@ -895,6 +1373,33 @@ class _PostGrid extends ConsumerWidget {
           ),
         ],
       ],
+    );
+  }
+}
+
+/// Grey tiles in the shape of the post grid while the posts load.
+class _PostGridPlaceholder extends StatelessWidget {
+  const _PostGridPlaceholder();
+
+  @override
+  Widget build(BuildContext context) {
+    return GridView.builder(
+      key: const ValueKey('post-grid-placeholder'),
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      itemCount: 4,
+      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: 200,
+        mainAxisSpacing: 10,
+        crossAxisSpacing: 10,
+        childAspectRatio: 0.9,
+      ),
+      itemBuilder: (_, __) => DecoratedBox(
+        decoration: BoxDecoration(
+          color: AppColors.border.withValues(alpha: 0.45),
+          borderRadius: BorderRadius.circular(18),
+        ),
+      ),
     );
   }
 }
@@ -1016,82 +1521,59 @@ class _PostTile extends StatelessWidget {
   }
 }
 
-class _SavedMentors extends ConsumerWidget {
-  const _SavedMentors();
+/// What an empty tab says: an icon, a title, one line and one button.
+class _EmptyState extends StatelessWidget {
+  const _EmptyState({
+    required this.icon,
+    required this.title,
+    required this.line,
+    this.action,
+    this.onAction,
+  });
+  final IconData icon;
+  final String title;
+  final String line;
 
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final saved = ref.watch(savedMentorsListProvider);
-    final ids = ref.watch(savedMentorIdsProvider).value;
-    return saved.when(
-      loading: () => const SkeletonCard(),
-      error: (_, __) => const Padding(
-        padding: EdgeInsets.all(24),
-        child: Text('Could not load saved mentors.'),
-      ),
-      data: (fetched) {
-        final mentors = ids == null
-            ? fetched
-            : fetched.where((m) => ids.contains(m.id)).toList();
-        if (mentors.isEmpty) {
-          return const _EmptyLine('Tap the heart on a mentor to save them.');
-        }
-        return Column(
-          children: [for (final m in mentors) MentorCard(mentor: m)],
-        );
-      },
-    );
-  }
-}
-
-class _SavedColleges extends ConsumerWidget {
-  const _SavedColleges();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final saved = ref.watch(savedCollegesListProvider);
-    final ids = ref.watch(savedCollegeIdsProvider).value;
-    return saved.when(
-      loading: () => const SkeletonCard(),
-      error: (_, __) => const Padding(
-        padding: EdgeInsets.all(24),
-        child: Text('Could not load saved colleges.'),
-      ),
-      data: (fetched) {
-        final colleges = ids == null
-            ? fetched
-            : fetched.where((u) => ids.contains(u.id)).toList();
-        if (colleges.isEmpty) {
-          return const _EmptyLine('Tap the heart on a college to save it.');
-        }
-        return Column(
-          children: [
-            for (final u in colleges)
-              UniversityCard(
-                university: u,
-                onTap: () => context.push(
-                  '/colleges/detail',
-                  extra: {'universitySlug': u.slug, 'universityName': u.name},
-                ),
-              ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-class _EmptyLine extends StatelessWidget {
-  const _EmptyLine(this.text);
-  final String text;
+  /// Optional: only given when there is a real next step to take.
+  final String? action;
+  final VoidCallback? onAction;
 
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 28),
     child: Center(
-      child: Text(
-        text,
-        style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+      child: Column(
+        children: [
+          Icon(icon, size: 44, color: AppColors.textMuted),
+          const SizedBox(height: 8),
+          Text(
+            title,
+            style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: AppColors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            line,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 13,
+              color: AppColors.textSecondary,
+            ),
+          ),
+          if (action != null && onAction != null) ...[
+            const SizedBox(height: 12),
+            FilledButton(
+              onPressed: onAction,
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.primaryDark,
+              ),
+              child: Text(action!),
+            ),
+          ],
+        ],
       ),
     ),
   );
@@ -1159,6 +1641,13 @@ class _ProfileMenu extends ConsumerWidget {
                       ? 'Your college review'
                       : 'Rate your college',
                   locked: !canReview,
+                  subtitle: alreadyReviewed
+                      ? 'Already submitted'
+                      : !isVerified
+                      ? 'Verify your account first'
+                      : universityId == null
+                      ? 'No college linked to your account'
+                      : null,
                   onTap: () => go(() {
                     if (canReview) {
                       openUniversityReview(

@@ -24,13 +24,90 @@ import '../sessions/session_list_screen.dart' show sessionsListProvider;
 import '../sharing/impact/share_impact_screen.dart';
 import '../universities/university_review_screen.dart'
     show CollegeReviewPromptBanner, openUniversityReview;
+import '../wallet/wallet_screen.dart' show walletBalanceProvider;
 import 'profile_page_parts.dart';
 
-class ProfileHomeScreen extends ConsumerWidget {
+String? _verificationLabel(String? status) {
+  switch (status) {
+    case 'VERIFIED':
+      return null;
+    case 'SUBMITTED':
+    case 'UNDER_REVIEW':
+      return 'Pending review';
+    case 'REJECTED':
+      return 'Resubmit needed';
+    default:
+      return 'Unverified';
+  }
+}
+
+Color _verificationColor(String? status) {
+  switch (status) {
+    case 'SUBMITTED':
+    case 'UNDER_REVIEW':
+      return AppColors.info;
+    case 'REJECTED':
+      return AppColors.error;
+    default:
+      return AppColors.warning;
+  }
+}
+
+/// Pull down on the Profile: reload everything the page shows. One failed
+/// request must not stop the others, so errors are swallowed here (each
+/// card already has its own way of showing "could not load").
+Future<void> _refreshProfile(WidgetRef ref, {required bool isMentor}) async {
+  Future<void> quiet(Future<Object?> f) async {
+    try {
+      await f;
+    } catch (_) {}
+  }
+
+  await Future.wait([
+    quiet(ref.refresh(myProfileProvider.future)),
+    quiet(ref.refresh(walletBalanceProvider.future)),
+    quiet(ref.refresh(sessionsListProvider.future)),
+    if (isMentor) quiet(ref.refresh(mentorDashboardStatsProvider.future)),
+    quiet(ref.read(communityFeedProvider(FeedFilter.mine).notifier).refresh()),
+    quiet(ref.read(communityFeedProvider(FeedFilter.saved).notifier).refresh()),
+  ]);
+}
+
+class ProfileHomeScreen extends ConsumerStatefulWidget {
   const ProfileHomeScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ProfileHomeScreen> createState() => _ProfileHomeScreenState();
+}
+
+class _ProfileHomeScreenState extends ConsumerState<ProfileHomeScreen> {
+  int _tab = 0; // 0 = my posts, 1 = saved
+  final _scroll = ScrollController();
+  final _tabsKey = GlobalKey();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  /// Switch the My posts / Saved tab and bring the grid into view. A number
+  /// under the photo (Sparks, Saved…) and the shortlist tiles both use this.
+  void _openTab(int tab) {
+    setState(() => _tab = tab);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _tabsKey.currentContext;
+      if (ctx == null || !mounted) return;
+      Scrollable.ensureVisible(
+        ctx,
+        duration: const Duration(milliseconds: 320),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final user = ref.watch(authControllerProvider).user;
     final myProfileAsync = ref.watch(myProfileProvider);
     final displayName = (user?.displayName.isNotEmpty ?? false)
@@ -154,6 +231,11 @@ class ProfileHomeScreen extends ConsumerWidget {
     final languages = (profile?.languages.isNotEmpty ?? false)
         ? profile!.languages.join(', ')
         : nonEmpty(profile?.preferredLanguage);
+    final fieldLine = [
+      nonEmpty(profile?.stream),
+      nonEmpty(profile?.qualification),
+      nonEmpty(profile?.specialization),
+    ].whereType<String>().map((e) => e.trim()).join(' \u00b7 ');
     final chips = <ProfileChip>[
       if (isMentor) ...[
         if (nonEmpty(profile?.universityName) != null)
@@ -163,8 +245,9 @@ class ProfileHomeScreen extends ConsumerWidget {
             green.$2,
             Icons.school_rounded,
           ),
-        if (nonEmpty(profile?.stream) != null)
-          ProfileChip(profile!.stream!, purple.$1, purple.$2),
+        // Field, degree and specialization in one chip ("Medical · MD ·
+        // Paediatrics"): what an aspirant sees first when choosing a mentor.
+        if (fieldLine.isNotEmpty) ProfileChip(fieldLine, purple.$1, purple.$2),
         if (languages != null)
           ProfileChip(languages, amber.$1, amber.$2, Icons.translate_rounded),
         if (nonEmpty(profile?.preferredMentorshipTiming) != null)
@@ -180,6 +263,14 @@ class ProfileHomeScreen extends ConsumerWidget {
           ProfileChip(profile!.stream!, purple.$1, purple.$2),
         if (nonEmpty(profile?.qualification) != null)
           ProfileChip(profile!.qualification!, amber.$1, amber.$2),
+        // The goal: what they are aiming for.
+        if (nonEmpty(profile?.courseInterested) != null)
+          ProfileChip(
+            'Target: ${profile!.courseInterested!.trim()}',
+            blue.$1,
+            blue.$2,
+            Icons.flag_outlined,
+          ),
       ],
     ];
     final mine = ref.watch(communityFeedProvider(FeedFilter.mine));
@@ -189,95 +280,166 @@ class ProfileHomeScreen extends ConsumerWidget {
       (a, p) => a + p.counts.values.fold<int>(0, (x, y) => x + y),
     );
     final more = mine.next != null ? '+' : '';
-    final dash = isMentor
-        ? ref.watch(mentorDashboardStatsProvider).asData?.value
-        : null;
-    final savedAll =
-        savedPostsState.posts.length +
-        (ref.watch(savedMentorIdsProvider).value?.length ?? 0) +
-        (ref.watch(savedCollegeIdsProvider).value?.length ?? 0);
+    final dashAsync = isMentor ? ref.watch(mentorDashboardStatsProvider) : null;
+    final dash = dashAsync?.asData?.value;
+    final savedAll = savedPostsState.posts.length;
     final stats = isMentor
         ? [
-            ProfileStat('${dash?.totalSessionsCount ?? 0}', 'Calls'),
             ProfileStat(
-              dash?.rating == null ? '–' : dash!.rating!.toStringAsFixed(1),
-              'Rating',
+              '${dash?.totalSessionsCount ?? 0}',
+              'Calls',
+              onTap: () => context.go('/chats'),
             ),
-            ProfileStat('$sparks$more', 'Sparks'),
+            dash?.rating == null
+                ? const ProfileStat(
+                    '',
+                    'Rating',
+                    emptyHint: 'Ratings appear after your first reviewed call.',
+                  )
+                : ProfileStat(
+                    dash!.rating!.toStringAsFixed(1),
+                    'Rating',
+                    onTap: () => context.push('/profile/reviews'),
+                  ),
+            ProfileStat('$sparks$more', 'Sparks', onTap: () => _openTab(0)),
           ]
         : [
-            ProfileStat('${mine.posts.length}$more', 'Posts'),
-            ProfileStat('$sparks$more', 'Sparks'),
-            ProfileStat('$savedAll', 'Saved'),
+            ProfileStat(
+              '${mine.posts.length}$more',
+              'Posts',
+              onTap: () => _openTab(0),
+            ),
+            ProfileStat('$sparks$more', 'Sparks', onTap: () => _openTab(0)),
+            ProfileStat('$savedAll', 'Saved', onTap: () => _openTab(1)),
           ];
     final menuDot =
         ref.watch(referralIsNewProvider) ||
         (isMentor && ref.watch(shareImpactIsNewProvider));
 
+    // Tall enough for the switch at the user's text size.
+    final tabBarExtent =
+        (46 + MediaQuery.textScalerOf(context).scale(13) * 1.25).ceilToDouble();
+
     return Scaffold(
       backgroundColor: AppColors.background,
-      body: ListView(
-        padding: EdgeInsets.zero,
-        children: [
-          ProfileHeader(
-            name: displayName,
-            avatarUrl: profile?.avatarUrl,
-            isMentor: isMentor,
-            isVerified: isVerified,
-            chips: chips.take(2).toList(),
-            bio: profile?.bio,
-            uniqueId: profile?.uniqueId,
-            menuDot: menuDot,
-            onMenu: () => showProfileMenu(context, ref),
-            onEditAvatar: () => context.push('/profile/avatar'),
-            onEdit: () => context.go('/profile/edit'),
-            stats: stats,
-            onShare: () => shareProfile(
-              context,
-              ref,
-              name: displayName,
-              isMentor: isMentor,
+      body: RefreshIndicator(
+        color: AppColors.primary,
+        onRefresh: () => _refreshProfile(ref, isMentor: isMentor),
+        child: CustomScrollView(
+          controller: _scroll,
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            SliverToBoxAdapter(
+              child: ProfileHeader(
+                name: displayName,
+                avatarUrl: profile?.avatarUrl,
+                isMentor: isMentor,
+                isVerified: isVerified,
+                statusLabel: isMentor && profile != null
+                    ? _verificationLabel(verificationStatus)
+                    : null,
+                statusColor: _verificationColor(verificationStatus),
+                onStatusTap: () => context.go('/profile/verification'),
+                chips: chips.take(isMentor ? 3 : 4).toList(),
+                bio: profile?.bio,
+                uniqueId: profile?.uniqueId,
+                menuDot: menuDot,
+                onMenu: () => showProfileMenu(context, ref),
+                onEditAvatar: () => context.push('/profile/avatar'),
+                onEdit: () => context.go('/profile/edit'),
+                onEditBio: () => showBioSheet(context, current: profile?.bio),
+                stats: stats,
+                onShare: () => shareProfile(
+                  context,
+                  ref,
+                  name: displayName,
+                  isMentor: isMentor,
+                ),
+                secondaryLabel: isOfficial
+                    ? 'Settings'
+                    : isMentor
+                    ? 'Share your impact'
+                    : 'Refer and earn',
+                onSecondary: isOfficial
+                    ? () => context.go('/profile/settings')
+                    : isMentor
+                    ? () => Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          builder: (_) => const ShareImpactScreen(),
+                        ),
+                      )
+                    : () => context.push('/profile/referrals'),
+              ),
             ),
-            secondaryLabel: isOfficial
-                ? 'Settings'
-                : isMentor
-                ? 'Share your impact'
-                : 'Refer and earn',
-            onSecondary: isOfficial
-                ? () => context.go('/profile/settings')
-                : isMentor
-                ? () => Navigator.of(context).push<void>(
-                    MaterialPageRoute(
-                      builder: (_) => const ShareImpactScreen(),
-                    ),
-                  )
-                : () => context.push('/profile/referrals'),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.md,
-              AppSpacing.md,
-              AppSpacing.md,
-              AppSpacing.xl,
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.md,
+                AppSpacing.md,
+                AppSpacing.md,
+                0,
+              ),
+              sliver: SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    NextStepCard(steps: scopeSteps),
+                    if (isMentor) ...[
+                      const CollegeReviewPromptBanner(),
+                      // Before verification the "Next: Get verified" line above
+                      // already says it, so the call switch (locked until then)
+                      // only appears once there is something to switch.
+                      if (profile == null || isVerified) ...[
+                        const MentorAvailabilityCard(),
+                        const SizedBox(height: 12),
+                      ],
+                    ],
+                    if (!isOfficial) ...[
+                      MoneyCard(isMentor: isMentor),
+                      UpcomingCallCard(isMentor: isMentor),
+                    ],
+                    // Reviews and the "how students see you" preview, once the
+                    // numbers are in (a failed load simply hides the card).
+                    if (isMentor &&
+                        !isOfficial &&
+                        (dash != null ||
+                            ((dashAsync?.isLoading ?? false) &&
+                                !(dashAsync?.hasError ?? false))))
+                      PublicProfileCard(
+                        loaded: dash != null,
+                        rating: dash?.rating,
+                        reviewCount: dash?.reviewCount ?? 0,
+                        onReviews: () => context.push('/profile/reviews'),
+                        onPreview: () => context.push('/mentors/${user!.id}'),
+                      ),
+                  ],
+                ),
+              ),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                NextStepCard(steps: scopeSteps),
-                if (isMentor) ...[
-                  const CollegeReviewPromptBanner(),
-                  const MentorAvailabilityCard(),
-                  const SizedBox(height: 12),
-                ],
-                if (!isOfficial) ...[
-                  MoneyCard(isMentor: isMentor),
-                  UpcomingCallCard(isMentor: isMentor),
-                ],
-                ProfileTabs(isMentor: isMentor),
-              ],
+            // The switch stays stuck to the top while the grid scrolls.
+            SliverToBoxAdapter(child: SizedBox(key: _tabsKey, height: 0)),
+            SliverPersistentHeader(
+              pinned: true,
+              delegate: ProfileTabsBarDelegate(
+                extent: tabBarExtent,
+                child: ProfileTabsBar(
+                  tab: _tab,
+                  onChanged: (i) => setState(() => _tab = i),
+                ),
+              ),
             ),
-          ),
-        ],
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.md,
+                12,
+                AppSpacing.md,
+                AppSpacing.xl,
+              ),
+              sliver: SliverToBoxAdapter(
+                child: ProfileTabsBody(isMentor: isMentor, tab: _tab),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
