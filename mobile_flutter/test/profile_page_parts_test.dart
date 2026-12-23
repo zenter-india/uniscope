@@ -94,7 +94,10 @@ ProfileHeader _header({
   bool verified = false,
   String? statusLabel,
   VoidCallback? onStatusTap,
+  bool noBio = false,
+  bool loading = false,
 }) => ProfileHeader(
+  loading: loading,
   statusLabel: statusLabel,
   onStatusTap: onStatusTap,
   name: 'Asha',
@@ -102,7 +105,7 @@ ProfileHeader _header({
   isMentor: mentor,
   isVerified: verified,
   chips: const [],
-  bio: 'Second year, loves anatomy',
+  bio: noBio ? null : 'Second year, loves anatomy',
   uniqueId: 'M1126000001',
   menuDot: false,
   onMenu: () {},
@@ -575,6 +578,47 @@ void main() {
           ),
         ),
       );
+      expect(find.textContaining('Next:'), findsNothing);
+    });
+  });
+
+  group('while the profile is still loading', () {
+    testWidgets('the header shows a grey bar, not "Add a bio"', (tester) async {
+      await tester.pumpWidget(
+        _wrap(
+          SingleChildScrollView(
+            child: _header(mentor: false, noBio: true, loading: true),
+          ),
+        ),
+      );
+      expect(find.byKey(const Key('bio-placeholder')), findsOneWidget);
+      expect(find.text('Add a bio'), findsNothing);
+    });
+
+    testWidgets('once loaded, a person with no bio still gets "Add a bio"', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _wrap(
+          SingleChildScrollView(child: _header(mentor: false, noBio: true)),
+        ),
+      );
+      expect(find.byKey(const Key('bio-placeholder')), findsNothing);
+      expect(find.text('Add a bio'), findsOneWidget);
+    });
+
+    testWidgets('the Next card shows a grey card, not a step', (tester) async {
+      await tester.pumpWidget(
+        _wrap(
+          NextStepCard(
+            loading: true,
+            steps: const [
+              ScopeStep(label: 'Pick your stream', hint: '', done: false),
+            ],
+          ),
+        ),
+      );
+      expect(find.byKey(const Key('next-step-placeholder')), findsOneWidget);
       expect(find.textContaining('Next:'), findsNothing);
     });
   });

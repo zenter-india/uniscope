@@ -110,6 +110,7 @@ class ProfileHeader extends StatelessWidget {
     required this.stats,
     required this.onShare,
     this.hasStory = false,
+    this.loading = false,
     this.onEditBio,
     this.statusLabel,
     this.statusColor,
@@ -130,6 +131,10 @@ class ProfileHeader extends StatelessWidget {
   /// True while the person has a story from the last 24 hours: the photo then
   /// gets the story ring and tapping it plays the story.
   final bool hasStory;
+
+  /// True until the profile has arrived. The bio spot then shows a grey bar
+  /// instead of "Add a bio", which would be wrong for someone who has a bio.
+  final bool loading;
 
   final String name;
   final String? avatarUrl;
@@ -351,6 +356,16 @@ class ProfileHeader extends StatelessWidget {
                       height: 1.4,
                       color: AppColors.textPrimary,
                     ),
+                  ),
+                )
+              else if (loading)
+                Container(
+                  key: const Key('bio-placeholder'),
+                  width: 190,
+                  height: 14,
+                  decoration: BoxDecoration(
+                    color: AppColors.border.withValues(alpha: 0.5),
+                    borderRadius: BorderRadius.circular(7),
                   ),
                 )
               else
@@ -576,11 +591,16 @@ class ProfileChipWrap extends StatelessWidget {
 /// One quiet card: the single most useful thing left to do on this profile,
 /// with a short reason under it and a ring that fills as steps get done.
 class NextStepCard extends StatelessWidget {
-  const NextStepCard({super.key, required this.steps});
+  const NextStepCard({super.key, required this.steps, this.loading = false});
   final List<ScopeStep> steps;
+
+  /// True until the profile has arrived: the steps are worked out from it, so
+  /// before that the card would point at the wrong next step.
+  final bool loading;
 
   @override
   Widget build(BuildContext context) {
+    if (loading) return const _Gap(child: _NextStepPlaceholder());
     final pending = steps.where((s) => !s.done).toList();
     if (pending.isEmpty) return const SizedBox.shrink();
     final step = pending.first;
@@ -683,6 +703,20 @@ class _Gap extends StatelessWidget {
   @override
   Widget build(BuildContext context) =>
       Padding(padding: const EdgeInsets.only(bottom: 12), child: child);
+}
+
+class _NextStepPlaceholder extends StatelessWidget {
+  const _NextStepPlaceholder();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    key: const Key('next-step-placeholder'),
+    height: 58,
+    decoration: BoxDecoration(
+      color: AppColors.border.withValues(alpha: 0.35),
+      borderRadius: BorderRadius.circular(14),
+    ),
+  );
 }
 
 class _MoneyPlaceholder extends StatelessWidget {

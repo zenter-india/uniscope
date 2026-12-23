@@ -124,6 +124,9 @@ class _ProfileHomeScreenState extends ConsumerState<ProfileHomeScreen> {
     final verificationStatus = myProfileAsync.asData?.value.verificationStatus;
     final isVerified = verificationStatus == 'VERIFIED';
     final profile = myProfileAsync.asData?.value;
+    // Until the profile arrives, the bio and the "Next" card would point at
+    // things the person may already have done, so they wait with a grey bar.
+    final profileLoading = profile == null && myProfileAsync.isLoading;
 
     // "Your Scope": the next things that make this profile stand out.
     final hasPosted = ref
@@ -333,6 +336,7 @@ class _ProfileHomeScreenState extends ConsumerState<ProfileHomeScreen> {
               child: ProfileHeader(
                 name: displayName,
                 avatarUrl: profile?.avatarUrl,
+                loading: profileLoading,
                 isMentor: isMentor,
                 isVerified: isVerified,
                 statusLabel: isMentor && profile != null
@@ -382,7 +386,7 @@ class _ProfileHomeScreenState extends ConsumerState<ProfileHomeScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    NextStepCard(steps: scopeSteps),
+                    NextStepCard(steps: scopeSteps, loading: profileLoading),
                     if (isMentor) ...[
                       const CollegeReviewPromptBanner(),
                       // Before verification the "Next: Get verified" line above
@@ -598,22 +602,25 @@ class _MentorAvailabilityCardState
             ],
           ),
           const SizedBox(height: AppSpacing.xs),
-          Text(
-            !isVerified
-                ? 'Students can already find and message you. Verify your '
-                      'identity to start accepting paid calls and earning too.'
-                : reviewGateOpen
-                ? 'Students can always message you. Add a review of your '
-                      'college to unlock paid call bookings — it takes a minute '
-                      'and helps future applicants.'
-                : 'Students can always message you. This only controls whether '
-                      'they can book a paid call — it stays on until you turn '
-                      'it off yourself.',
-            style: const TextStyle(
-              fontSize: AppFont.xs,
-              color: AppColors.textSecondary,
+          // Until the profile arrives we cannot tell whether this mentor is
+          // verified, so the explanation waits instead of saying "verify".
+          if (!firstLoad)
+            Text(
+              !isVerified
+                  ? 'Students can already find and message you. Verify your '
+                        'identity to start accepting paid calls and earning too.'
+                  : reviewGateOpen
+                  ? 'Students can always message you. Add a review of your '
+                        'college to unlock paid call bookings — it takes a minute '
+                        'and helps future applicants.'
+                  : 'Students can always message you. This only controls whether '
+                        'they can book a paid call — it stays on until you turn '
+                        'it off yourself.',
+              style: const TextStyle(
+                fontSize: AppFont.xs,
+                color: AppColors.textSecondary,
+              ),
             ),
-          ),
           if (!firstLoad && !isVerified) ...[
             const SizedBox(height: AppSpacing.xs),
             GestureDetector(
