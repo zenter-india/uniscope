@@ -403,8 +403,8 @@ class _ProfileHomeScreenState extends ConsumerState<ProfileHomeScreen> {
                       if (!isMentor) const MoneyCard(),
                       UpcomingCallCard(isMentor: isMentor),
                     ],
-                    // Reviews and the "how students see you" preview, once the
-                    // numbers are in (a failed load simply hides the card).
+                    // The mentor's reviews, once the numbers are in (a failed
+                    // load simply hides the card).
                     if (isMentor &&
                         !isOfficial &&
                         (dash != null ||
@@ -415,7 +415,6 @@ class _ProfileHomeScreenState extends ConsumerState<ProfileHomeScreen> {
                         rating: dash?.rating,
                         reviewCount: dash?.reviewCount ?? 0,
                         onReviews: () => context.push('/profile/reviews'),
-                        onPreview: () => context.push('/mentors/${user!.id}'),
                       ),
                   ],
                 ),

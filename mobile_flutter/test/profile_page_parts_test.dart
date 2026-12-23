@@ -395,14 +395,12 @@ void main() {
       double? rating,
       int count = 0,
       VoidCallback? onReviews,
-      VoidCallback? onPreview,
     }) => _wrap(
       PublicProfileCard(
         loaded: loaded,
         rating: rating,
         reviewCount: count,
         onReviews: onReviews ?? () {},
-        onPreview: onPreview ?? () {},
       ),
     );
 
@@ -423,22 +421,15 @@ void main() {
       expect(find.text('5.0 \u00b7 1 review'), findsOneWidget);
     });
 
-    testWidgets('no reviews yet: says so, and the preview still works', (
+    testWidgets('no reviews yet: says so, and there is nothing to open', (
       tester,
     ) async {
       var reviewsTapped = false;
-      var previewed = false;
-      await tester.pumpWidget(
-        card(
-          onReviews: () => reviewsTapped = true,
-          onPreview: () => previewed = true,
-        ),
-      );
+      await tester.pumpWidget(card(onReviews: () => reviewsTapped = true));
       expect(find.text('No reviews yet'), findsOneWidget);
       await tester.tap(find.text('No reviews yet'));
       expect(reviewsTapped, isFalse);
-      await tester.tap(find.text('How students see you'));
-      expect(previewed, isTrue);
+      expect(find.text('How students see you'), findsNothing);
     });
 
     testWidgets('holds its place while the numbers load', (tester) async {

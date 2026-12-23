@@ -731,9 +731,8 @@ class _MoneyPlaceholder extends StatelessWidget {
   );
 }
 
-/// What a mentor's public profile looks like from outside: the star average
-/// with the review count (opens "Your reviews"), and a way to preview the page
-/// students see.
+/// What students think of a mentor: the star average with the review count
+/// (opens "Your reviews").
 class PublicProfileCard extends StatelessWidget {
   const PublicProfileCard({
     super.key,
@@ -741,7 +740,6 @@ class PublicProfileCard extends StatelessWidget {
     required this.rating,
     required this.reviewCount,
     required this.onReviews,
-    required this.onPreview,
   });
 
   /// False while the numbers are still coming: the card then holds its place.
@@ -749,7 +747,6 @@ class PublicProfileCard extends StatelessWidget {
   final double? rating;
   final int reviewCount;
   final VoidCallback onReviews;
-  final VoidCallback onPreview;
 
   @override
   Widget build(BuildContext context) {
@@ -757,7 +754,7 @@ class PublicProfileCard extends StatelessWidget {
       return const _Gap(
         child: SizedBox(
           key: Key('public-profile-placeholder'),
-          height: 112,
+          height: 64,
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: Color(0x59E8ECEF),
@@ -778,9 +775,7 @@ class PublicProfileCard extends StatelessWidget {
         child: Column(
           children: [
             InkWell(
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(14),
-              ),
+              borderRadius: BorderRadius.circular(14),
               onTap: hasReviews ? onReviews : null,
               child: Padding(
                 padding: const EdgeInsets.symmetric(
@@ -832,41 +827,6 @@ class PublicProfileCard extends StatelessWidget {
                         size: 22,
                         color: AppColors.textMuted,
                       ),
-                  ],
-                ),
-              ),
-            ),
-            const Divider(height: 1, color: AppColors.border),
-            InkWell(
-              borderRadius: const BorderRadius.vertical(
-                bottom: Radius.circular(14),
-              ),
-              onTap: onPreview,
-              child: const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.visibility_outlined,
-                      size: 22,
-                      color: AppColors.primary,
-                    ),
-                    SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        'How students see you',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                    ),
-                    Icon(
-                      Icons.chevron_right_rounded,
-                      size: 22,
-                      color: AppColors.textMuted,
-                    ),
                   ],
                 ),
               ),
