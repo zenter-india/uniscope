@@ -29,6 +29,14 @@ export class PayoutsController {
     return this.payoutsService.requestPayout(user.sub);
   }
 
+  /** When this mentor may next request a payout (null = now). */
+  @UseGuards(RolesGuard)
+  @Roles(UserRole.MENTOR)
+  @Get('eligibility')
+  eligibility(@CurrentUser() user: JwtPayload) {
+    return this.payoutsService.getEligibility(user.sub);
+  }
+
   @UseGuards(RolesGuard)
   @Roles(UserRole.MENTOR)
   @Get('mine')

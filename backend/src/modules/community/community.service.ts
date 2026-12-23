@@ -594,13 +594,31 @@ export class CommunityService {
 
   async listPosts(
     viewerId: string,
-    q: { type?: CommunityPostType; saved?: boolean; mine?: boolean; cursor?: string; limit?: number },
+    q: {
+      type?: CommunityPostType;
+      saved?: boolean;
+      mine?: boolean;
+      /** Posts by one mentor (their public profile). Students' posts are
+       * never listed by author, so any other id returns an empty page. */
+      authorId?: string;
+      cursor?: string;
+      limit?: number;
+    },
   ): Promise<{ data: CommunityPostResponse[]; nextCursor: string | null }> {
     const take = Math.min(Math.max(q.limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT);
     const blocked = await this.blockedIds(viewerId);
+    if (q.authorId) {
+      const author = await this.prisma.user.findFirst({
+        where: { id: q.authorId, role: UserRole.MENTOR },
+        select: { id: true },
+      });
+      if (!author || blocked.includes(q.authorId)) {
+        return { data: [], nextCursor: null };
+      }
+    }
     // The Home feed (no filter) is ranked for the viewer; My posts, Saved and
     // a single type stay newest first.
-    if (!q.mine && !q.saved && !q.type) {
+    if (!q.mine && !q.saved && !q.type && !q.authorId) {
       return this.listForYou(viewerId, blocked, take, q.cursor);
     }
     const where: Prisma.CommunityPostWhereInput = {
@@ -611,7 +629,8 @@ export class CommunityService {
         ? { type: q.type, createdAt: { gte: new Date(Date.now() - STORY_HOURS * 3_600_000) } }
         : { type: q.type ?? { not: CommunityPostType.STORY } }),
       ...(q.mine && { authorId: viewerId }),
-      ...(!q.mine && blocked.length > 0 && { authorId: { notIn: blocked } }),
+      ...(!q.mine && q.authorId && { authorId: q.authorId }),
+      ...(!q.mine && !q.authorId && blocked.length > 0 && { authorId: { notIn: blocked } }),
       ...(q.saved && { saves: { some: { userId: viewerId } } }),
     };
     const rows = await this.prisma.communityPost.findMany({

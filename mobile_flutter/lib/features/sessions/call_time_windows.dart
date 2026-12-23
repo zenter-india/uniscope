@@ -171,6 +171,19 @@ bool isScheduledCallJoinableNow(DateTime? confirmedFor, {bool alreadyLive = fals
   );
 }
 
+/// "on 28 Dec" — or "tomorrow" / "today" when it is that close.
+String dayMonthLabel(DateTime dt) {
+  final now = DateTime.now();
+  final days = DateTime(
+    dt.year,
+    dt.month,
+    dt.day,
+  ).difference(DateTime(now.year, now.month, now.day)).inDays;
+  if (days <= 0) return 'today';
+  if (days == 1) return 'tomorrow';
+  return 'on ${dt.day} ${_months[dt.month - 1]}';
+}
+
 /// "9:00 AM"
 String clockLabel(DateTime dt) {
   final local = dt.toLocal();

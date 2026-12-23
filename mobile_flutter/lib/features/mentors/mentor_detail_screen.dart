@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/network/community_api.dart';
 import '../../core/network/mentors_api.dart';
 import '../../core/network/reviews_api.dart';
 import '../../core/theme/app_theme.dart';
 import '../../state/auth_controller.dart';
 import '../../widgets/app_widgets.dart';
+import '../home/feed/scope_post.dart';
+import '../profile/profile_page_parts.dart' show PostTile;
 import '../reports/safety_menu_sheet.dart';
 import '../sessions/call_request_sheet.dart';
 import 'mentor_list_screen.dart' show startChatWithMentor;
@@ -74,6 +77,7 @@ class MentorDetailScreen extends ConsumerWidget {
                     const SizedBox(height: AppSpacing.md),
                     _IdentityCard(mentor: mentor),
                     _AboutCard(mentor: mentor),
+                    _PostsSection(mentorId: mentorId),
                     const SizedBox(height: AppSpacing.md),
                     _ReviewsSection(
                       mentorId: mentorId,
@@ -486,6 +490,58 @@ class _ExpertiseChip extends StatelessWidget {
               fontWeight: AppFont.semibold,
               color: AppColors.primaryDark,
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The mentor's latest posts, so an aspirant can read how they think before
+/// booking. Shows nothing at all when the mentor has not posted, rather than
+/// an empty box.
+final _mentorPostsProvider = FutureProvider.autoDispose
+    .family<List<ScopePost>, String>((ref, mentorId) async {
+      final page = await ref
+          .watch(communityApiProvider)
+          .list(authorId: mentorId, limit: 6);
+      return page.posts;
+    });
+
+class _PostsSection extends ConsumerWidget {
+  const _PostsSection({required this.mentorId});
+  final String mentorId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final posts = ref.watch(_mentorPostsProvider(mentorId)).asData?.value;
+    if (posts == null || posts.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Posts',
+            style: TextStyle(
+              fontSize: AppFont.lg,
+              fontWeight: AppFont.extraBold,
+              color: AppColors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          GridView.builder(
+            key: const ValueKey('mentor-posts'),
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: posts.length,
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 200,
+              mainAxisSpacing: 10,
+              crossAxisSpacing: 10,
+              childAspectRatio: 0.9,
+            ),
+            itemBuilder: (_, i) => PostTile(post: posts[i]),
           ),
         ],
       ),

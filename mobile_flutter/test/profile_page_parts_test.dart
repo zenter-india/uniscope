@@ -5,7 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dio/dio.dart';
 import 'package:uniscope_mobile/core/network/college_wishlist_api.dart';
+import 'package:uniscope_mobile/core/network/payouts_api.dart';
 import 'package:uniscope_mobile/core/network/users_api.dart';
+import 'package:uniscope_mobile/features/sessions/call_time_windows.dart'
+    show dayMonthLabel;
 import 'package:uniscope_mobile/core/network/wallet_api.dart';
 import 'package:uniscope_mobile/core/network/wishlist_api.dart';
 import 'package:uniscope_mobile/features/home/feed/community_feed_controller.dart';
@@ -301,13 +304,18 @@ void main() {
   });
 
   group('MoneyCard', () {
-    Future<void> pumpMoney(WidgetTester tester, int balanceMinor) async {
+    Future<void> pumpMoney(
+      WidgetTester tester,
+      int balanceMinor, {
+      PayoutEligibility eligibility = const PayoutEligibility(),
+    }) async {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
             walletBalanceProvider.overrideWith(
               (ref) async => Wallet(id: 'w', balanceMinor: balanceMinor),
             ),
+            payoutEligibilityProvider.overrideWith((ref) async => eligibility),
           ],
           child: _wrap(const MoneyCard(isMentor: true)),
         ),
@@ -341,12 +349,54 @@ void main() {
       expect(find.text('Add some to book a call'), findsOneWidget);
     });
 
+    testWidgets('mentor who withdrew recently sees when the next one opens', (
+      tester,
+    ) async {
+      final next = DateTime.now().add(const Duration(days: 4));
+      await pumpMoney(
+        tester,
+        68000,
+        eligibility: PayoutEligibility(nextEligibleAt: next),
+      );
+      expect(
+        find.text('Next withdrawal ${dayMonthLabel(next)}'),
+        findsOneWidget,
+      );
+      final button = tester.widget<FilledButton>(find.byType(FilledButton));
+      expect(button.onPressed, isNull);
+    });
+
+    testWidgets('mentor with a withdrawal being processed is told so', (
+      tester,
+    ) async {
+      await pumpMoney(
+        tester,
+        68000,
+        eligibility: PayoutEligibility(
+          nextEligibleAt: DateTime.now().add(const Duration(days: 4)),
+          hasOpenRequest: true,
+        ),
+      );
+      expect(find.text('Withdrawal in progress'), findsOneWidget);
+      expect(find.textContaining('Next withdrawal'), findsNothing);
+    });
+
     testWidgets('mentor with earnings: button is on', (tester) async {
       await pumpMoney(tester, 68000);
       expect(find.text('₹680'), findsOneWidget);
       expect(find.text('Earned from calls'), findsNothing);
       final button = tester.widget<FilledButton>(find.byType(FilledButton));
       expect(button.onPressed, isNotNull);
+    });
+  });
+
+  group('dayMonthLabel', () {
+    test('says today, tomorrow, then the date', () {
+      final now = DateTime.now();
+      expect(dayMonthLabel(now), 'today');
+      expect(dayMonthLabel(now.add(const Duration(days: 1))), 'tomorrow');
+      final later = DateTime(now.year + 1, 12, 28);
+      expect(dayMonthLabel(later), 'on 28 Dec');
     });
   });
 

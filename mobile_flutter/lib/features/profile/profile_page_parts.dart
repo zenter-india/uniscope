@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/network/payouts_api.dart';
 import '../../core/network/referrals_api.dart';
 import '../../core/network/sessions_api.dart';
 import '../../core/network/users_api.dart';
@@ -17,7 +18,8 @@ import '../home/feed/community_feed_controller.dart';
 import '../home/feed/compose_fab.dart' show composeFromHome;
 import '../home/feed/scope_post.dart';
 import '../home/feed/scope_post_card.dart' show PostTypeLook;
-import '../sessions/call_time_windows.dart' show friendlyCallTime;
+import '../sessions/call_time_windows.dart'
+    show dayMonthLabel, friendlyCallTime;
 import '../sessions/session_list_screen.dart' show sessionsListProvider;
 import '../sharing/impact/share_impact_screen.dart';
 import '../universities/university_review_screen.dart'
@@ -858,7 +860,20 @@ class MoneyCard extends ConsumerWidget {
     if (isMentor) {
       big = '₹${wallet.balanceRupees.toStringAsFixed(0)}';
       canAct = wallet.balanceMinor > 0;
-      small = canAct ? '' : 'Earned from calls';
+      var note = canAct ? '' : 'Earned from calls';
+      if (canAct) {
+        // The server knows when the next withdrawal opens (it follows the
+        // cooldown an admin sets), so the date is never guessed here.
+        final e = ref.watch(payoutEligibilityProvider).asData?.value;
+        if (e != null && e.hasOpenRequest) {
+          note = 'Withdrawal in progress';
+          canAct = false;
+        } else if (e?.nextEligibleAt != null) {
+          note = 'Next withdrawal ${dayMonthLabel(e!.nextEligibleAt!)}';
+          canAct = false;
+        }
+      }
+      small = note;
       label = 'Available to withdraw';
       action = 'Withdraw';
     } else {
@@ -1309,7 +1324,7 @@ class _Segment extends StatelessWidget {
   }
 }
 
-int _sparksOf(ScopePost p) => p.counts.values.fold<int>(0, (a, b) => a + b);
+int sparksOf(ScopePost p) => p.counts.values.fold<int>(0, (a, b) => a + b);
 
 class _PostGrid extends ConsumerWidget {
   const _PostGrid({super.key, required this.filter, required this.isMentor});
@@ -1324,9 +1339,9 @@ class _PostGrid extends ConsumerWidget {
     final topIds = <String>{};
     if (filter == FeedFilter.mine && posts.length > 3) {
       final ranked = [...posts]
-        ..sort((a, b) => _sparksOf(b).compareTo(_sparksOf(a)));
+        ..sort((a, b) => sparksOf(b).compareTo(sparksOf(a)));
       for (final p in ranked.take(1)) {
-        if (_sparksOf(p) > 0) topIds.add(p.id);
+        if (sparksOf(p) > 0) topIds.add(p.id);
       }
       posts = [
         ...ranked.where((p) => topIds.contains(p.id)),
@@ -1361,7 +1376,7 @@ class _PostGrid extends ConsumerWidget {
             childAspectRatio: 0.9,
           ),
           itemBuilder: (_, i) =>
-              _PostTile(post: posts[i], top: topIds.contains(posts[i].id)),
+              PostTile(post: posts[i], top: topIds.contains(posts[i].id)),
         ),
         if (state.next != null) ...[
           const SizedBox(height: 10),
@@ -1404,15 +1419,16 @@ class _PostGridPlaceholder extends StatelessWidget {
   }
 }
 
-class _PostTile extends StatelessWidget {
-  const _PostTile({required this.post, this.top = false});
+/// A post as a small coloured card, used on Profile and on a mentor's page.
+class PostTile extends StatelessWidget {
+  const PostTile({super.key, required this.post, this.top = false});
   final ScopePost post;
   final bool top;
 
   @override
   Widget build(BuildContext context) {
     final t = post.scopeTheme;
-    final sparks = _sparksOf(post);
+    final sparks = sparksOf(post);
     // The gold ink on the teal Ask tile is hard to read, so it goes white.
     final ink = post.type == PostType.ask ? Colors.white : t.ink;
     // Short posts get big words, long ones smaller, so a tile never looks empty.
