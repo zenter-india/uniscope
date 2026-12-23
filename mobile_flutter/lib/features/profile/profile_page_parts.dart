@@ -267,56 +267,7 @@ class ProfileHeader extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 16),
-              Expanded(
-                child: Row(
-                  children: [
-                    for (final st in stats)
-                      Expanded(
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap:
-                              st.onTap ??
-                              (st.emptyHint == null
-                                  ? null
-                                  : () => showAppSnackBar(
-                                      context,
-                                      st.emptyHint!,
-                                    )),
-                          child: Column(
-                            children: [
-                              if (st.emptyHint != null)
-                                const SizedBox(
-                                  height: 28,
-                                  child: Icon(
-                                    Icons.star_outline_rounded,
-                                    size: 24,
-                                    color: AppColors.textMuted,
-                                  ),
-                                )
-                              else
-                                Text(
-                                  st.value,
-                                  style: const TextStyle(
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.w800,
-                                    color: AppColors.textPrimary,
-                                  ),
-                                ),
-                              const SizedBox(height: 2),
-                              Text(
-                                st.label,
-                                style: const TextStyle(
-                                  fontSize: 12.5,
-                                  color: AppColors.textSecondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
+              Expanded(child: ProfileStatsRow(stats: stats)),
             ],
           ),
         ),
@@ -440,44 +391,7 @@ class ProfileHeader extends StatelessWidget {
                 ),
               if (chips.isNotEmpty) ...[
                 const SizedBox(height: 8),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final c in chips)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: c.bg,
-                          borderRadius: BorderRadius.circular(99),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (c.icon != null) ...[
-                              Icon(c.icon, size: 14, color: c.fg),
-                              const SizedBox(width: 4),
-                            ],
-                            Flexible(
-                              child: Text(
-                                c.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: c.fg,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
+                ProfileChipWrap(chips: chips),
               ],
               if (uniqueId != null && uniqueId!.isNotEmpty) ...[
                 const SizedBox(height: 8),
@@ -553,6 +467,107 @@ class ProfileHeader extends StatelessWidget {
             ],
           ),
         ),
+      ],
+    );
+  }
+}
+
+/// The row of numbers beside the photo (Posts, Sparks, Rating…). Shared by
+/// the own Profile and a mentor's public page so both read the same.
+class ProfileStatsRow extends StatelessWidget {
+  const ProfileStatsRow({super.key, required this.stats});
+  final List<ProfileStat> stats;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        for (final st in stats)
+          Expanded(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap:
+                  st.onTap ??
+                  (st.emptyHint == null
+                      ? null
+                      : () => showAppSnackBar(context, st.emptyHint!)),
+              child: Column(
+                children: [
+                  if (st.emptyHint != null)
+                    const SizedBox(
+                      height: 28,
+                      child: Icon(
+                        Icons.star_outline_rounded,
+                        size: 24,
+                        color: AppColors.textMuted,
+                      ),
+                    )
+                  else
+                    Text(
+                      st.value,
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  const SizedBox(height: 2),
+                  Text(
+                    st.label,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// The small rounded tags under the bio, shared with the public page.
+class ProfileChipWrap extends StatelessWidget {
+  const ProfileChipWrap({super.key, required this.chips});
+  final List<ProfileChip> chips;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (final c in chips)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: c.bg,
+              borderRadius: BorderRadius.circular(99),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (c.icon != null) ...[
+                  Icon(c.icon, size: 14, color: c.fg),
+                  const SizedBox(width: 4),
+                ],
+                Flexible(
+                  child: Text(
+                    c.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: c.fg,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
       ],
     );
   }
@@ -1065,7 +1080,7 @@ class ProfileTabsBar extends ConsumerWidget {
         .watch(communityFeedProvider(FeedFilter.mine))
         .posts
         .length;
-    return _Segment(
+    return ProfileSegment(
       labels: ['My posts · $myCount', 'Saved'],
       index: tab,
       onChanged: onChanged,
@@ -1271,8 +1286,10 @@ class _BioSheetState extends ConsumerState<_BioSheet> {
   }
 }
 
-class _Segment extends StatelessWidget {
-  const _Segment({
+/// The pill-shaped two-way switch used for the Profile and public-page tabs.
+class ProfileSegment extends StatelessWidget {
+  const ProfileSegment({
+    super.key,
     required this.labels,
     required this.index,
     required this.onChanged,
@@ -1349,7 +1366,7 @@ class _PostGrid extends ConsumerWidget {
       ];
     }
     if (state.loading && posts.isEmpty) {
-      return const _PostGridPlaceholder();
+      return const PostGridPlaceholder();
     }
     if (posts.isEmpty) {
       final mine = filter == FeedFilter.mine;
@@ -1393,8 +1410,8 @@ class _PostGrid extends ConsumerWidget {
 }
 
 /// Grey tiles in the shape of the post grid while the posts load.
-class _PostGridPlaceholder extends StatelessWidget {
-  const _PostGridPlaceholder();
+class PostGridPlaceholder extends StatelessWidget {
+  const PostGridPlaceholder({super.key});
 
   @override
   Widget build(BuildContext context) {
