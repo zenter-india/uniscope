@@ -398,7 +398,9 @@ class _ProfileHomeScreenState extends ConsumerState<ProfileHomeScreen> {
                       ],
                     ],
                     if (!isOfficial) ...[
-                      MoneyCard(isMentor: isMentor),
+                      // A mentor's earnings and Withdraw live in the Wallet
+                      // tab; only a student's Uniminute balance is shown here.
+                      if (!isMentor) const MoneyCard(),
                       UpcomingCallCard(isMentor: isMentor),
                     ],
                     // Reviews and the "how students see you" preview, once the

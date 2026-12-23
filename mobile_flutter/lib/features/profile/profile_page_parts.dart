@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../core/network/payouts_api.dart';
 import '../../core/network/referrals_api.dart';
 import '../../core/network/sessions_api.dart';
 import '../../core/network/users_api.dart';
@@ -18,8 +17,7 @@ import '../home/feed/community_feed_controller.dart';
 import '../home/feed/compose_fab.dart' show composeFromHome;
 import '../home/feed/scope_post.dart';
 import '../home/feed/scope_post_card.dart' show PostTypeLook;
-import '../sessions/call_time_windows.dart'
-    show dayMonthLabel, friendlyCallTime;
+import '../sessions/call_time_windows.dart' show friendlyCallTime;
 import '../sessions/session_list_screen.dart' show sessionsListProvider;
 import '../sharing/impact/share_impact_screen.dart';
 import '../universities/university_review_screen.dart'
@@ -880,11 +878,10 @@ class PublicProfileCard extends StatelessWidget {
   }
 }
 
-/// Mentor: what can be withdrawn. Student: Uniminutes left, with a shortcut
-/// to add more.
+/// A student's Uniminutes left, with a shortcut to add more. (A mentor's
+/// earnings and Withdraw live in the Wallet tab.)
 class MoneyCard extends ConsumerWidget {
-  const MoneyCard({super.key, required this.isMentor});
-  final bool isMentor;
+  const MoneyCard({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -899,42 +896,14 @@ class MoneyCard extends ConsumerWidget {
       }
       return const _Gap(child: _MoneyPlaceholder());
     }
-    final String big;
-    final String small;
-    final String label;
-    final String action;
-    // Nothing to withdraw yet: say where earnings come from instead of
-    // offering a button that leads nowhere.
-    var canAct = true;
-    if (isMentor) {
-      big = '₹${wallet.balanceRupees.toStringAsFixed(0)}';
-      canAct = wallet.balanceMinor > 0;
-      var note = canAct ? '' : 'Earned from calls';
-      if (canAct) {
-        // The server knows when the next withdrawal opens (it follows the
-        // cooldown an admin sets), so the date is never guessed here.
-        final e = ref.watch(payoutEligibilityProvider).asData?.value;
-        if (e != null && e.hasOpenRequest) {
-          note = 'Withdrawal in progress';
-          canAct = false;
-        } else if (e?.nextEligibleAt != null) {
-          note = 'Next withdrawal ${dayMonthLabel(e!.nextEligibleAt!)}';
-          canAct = false;
-        }
-      }
-      small = note;
-      label = 'Available to withdraw';
-      action = 'Withdraw';
-    } else {
-      final left = wallet.availableUniminutes;
-      big = '$left';
-      final calls = left ~/ kCallSlotMinutes.first;
-      small = calls > 0
-          ? 'about $calls ${calls == 1 ? 'call' : 'calls'}'
-          : (left == 0 ? 'Add some to book a call' : '');
-      label = 'Uniminutes left';
-      action = 'Add';
-    }
+    final left = wallet.availableUniminutes;
+    final big = '$left';
+    final calls = left ~/ kCallSlotMinutes.first;
+    final small = calls > 0
+        ? 'about $calls ${calls == 1 ? 'call' : 'calls'}'
+        : (left == 0 ? 'Add some to book a call' : '');
+    const label = 'Uniminutes left';
+    const action = 'Add';
     return _Gap(
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -985,9 +954,7 @@ class MoneyCard extends ConsumerWidget {
               ),
             ),
             FilledButton(
-              onPressed: canAct
-                  ? () => context.go(isMentor ? '/dashboard' : '/wallet')
-                  : null,
+              onPressed: () => context.go('/wallet'),
               style: FilledButton.styleFrom(
                 backgroundColor: AppColors.primaryLight,
                 foregroundColor: AppColors.primaryDark,

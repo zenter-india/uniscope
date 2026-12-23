@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dio/dio.dart';
 import 'package:uniscope_mobile/core/network/college_wishlist_api.dart';
-import 'package:uniscope_mobile/core/network/payouts_api.dart';
 import 'package:uniscope_mobile/core/network/users_api.dart';
 import 'package:uniscope_mobile/features/sessions/call_time_windows.dart'
     show dayMonthLabel;
@@ -307,34 +306,6 @@ void main() {
   });
 
   group('MoneyCard', () {
-    Future<void> pumpMoney(
-      WidgetTester tester,
-      int balanceMinor, {
-      PayoutEligibility eligibility = const PayoutEligibility(),
-    }) async {
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            walletBalanceProvider.overrideWith(
-              (ref) async => Wallet(id: 'w', balanceMinor: balanceMinor),
-            ),
-            payoutEligibilityProvider.overrideWith((ref) async => eligibility),
-          ],
-          child: _wrap(const MoneyCard(isMentor: true)),
-        ),
-      );
-      await tester.pumpAndSettle();
-    }
-
-    testWidgets('mentor with nothing to withdraw: button is off, hint shown', (
-      tester,
-    ) async {
-      await pumpMoney(tester, 0);
-      expect(find.text('Earned from calls'), findsOneWidget);
-      final button = tester.widget<FilledButton>(find.byType(FilledButton));
-      expect(button.onPressed, isNull);
-    });
-
     testWidgets('student with no Uniminutes is told how to book a call', (
       tester,
     ) async {
@@ -345,49 +316,30 @@ void main() {
               (ref) async => Wallet(id: 'w', balanceMinor: 0),
             ),
           ],
-          child: _wrap(const MoneyCard(isMentor: false)),
+          child: _wrap(const MoneyCard()),
         ),
       );
       await tester.pumpAndSettle();
       expect(find.text('Add some to book a call'), findsOneWidget);
     });
 
-    testWidgets('mentor who withdrew recently sees when the next one opens', (
+    testWidgets('student with Uniminutes sees the balance and how many calls', (
       tester,
     ) async {
-      final next = DateTime.now().add(const Duration(days: 4));
-      await pumpMoney(
-        tester,
-        68000,
-        eligibility: PayoutEligibility(nextEligibleAt: next),
-      );
-      expect(
-        find.text('Next withdrawal ${dayMonthLabel(next)}'),
-        findsOneWidget,
-      );
-      final button = tester.widget<FilledButton>(find.byType(FilledButton));
-      expect(button.onPressed, isNull);
-    });
-
-    testWidgets('mentor with a withdrawal being processed is told so', (
-      tester,
-    ) async {
-      await pumpMoney(
-        tester,
-        68000,
-        eligibility: PayoutEligibility(
-          nextEligibleAt: DateTime.now().add(const Duration(days: 4)),
-          hasOpenRequest: true,
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            walletBalanceProvider.overrideWith(
+              (ref) async => Wallet(id: 'w', balanceMinor: 12000),
+            ),
+          ],
+          child: _wrap(const MoneyCard()),
         ),
       );
-      expect(find.text('Withdrawal in progress'), findsOneWidget);
-      expect(find.textContaining('Next withdrawal'), findsNothing);
-    });
-
-    testWidgets('mentor with earnings: button is on', (tester) async {
-      await pumpMoney(tester, 68000);
-      expect(find.text('₹680'), findsOneWidget);
-      expect(find.text('Earned from calls'), findsNothing);
+      await tester.pumpAndSettle();
+      expect(find.text('Uniminutes left'), findsOneWidget);
+      expect(find.text('12'), findsOneWidget);
+      expect(find.text('about 2 calls'), findsOneWidget);
       final button = tester.widget<FilledButton>(find.byType(FilledButton));
       expect(button.onPressed, isNotNull);
     });
@@ -413,7 +365,7 @@ void main() {
           overrides: [
             walletBalanceProvider.overrideWith((ref) => never.future),
           ],
-          child: _wrap(const MoneyCard(isMentor: true)),
+          child: _wrap(const MoneyCard()),
         ),
       );
       await tester.pump();
@@ -428,7 +380,7 @@ void main() {
               (ref) async => throw Exception('offline'),
             ),
           ],
-          child: _wrap(const MoneyCard(isMentor: true)),
+          child: _wrap(const MoneyCard()),
         ),
       );
       await tester.pumpAndSettle();
