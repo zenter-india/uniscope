@@ -8,6 +8,11 @@ import 'package:uniscope_mobile/core/network/mentors_api.dart';
 import 'package:uniscope_mobile/core/network/reviews_api.dart';
 import 'package:uniscope_mobile/core/theme/app_theme.dart';
 import 'package:uniscope_mobile/features/home/feed/scope_post.dart';
+import 'package:uniscope_mobile/features/profile/profile_page_parts.dart'
+    show StoryAvatarRing;
+import 'package:uniscope_mobile/features/sessions/session_list_screen.dart'
+    show sessionsListProvider;
+import 'package:uniscope_mobile/core/network/sessions_api.dart' show Session;
 import 'package:uniscope_mobile/features/mentors/mentor_detail_screen.dart';
 import 'package:uniscope_mobile/state/auth_controller.dart';
 
@@ -24,8 +29,9 @@ class _FakeAuth extends AuthController {
 }
 
 class _FakeCommunity extends CommunityApi {
-  _FakeCommunity(this.posts) : super(Dio());
+  _FakeCommunity(this.posts, [this.stories = const []]) : super(Dio());
   final List<ScopePost> posts;
+  final List<ScopePost> stories;
 
   @override
   Future<List<String>> blockedWords() async => const [];
@@ -38,7 +44,7 @@ class _FakeCommunity extends CommunityApi {
     String? authorId,
     int? limit,
     String? cursor,
-  }) async => (posts: posts, next: null);
+  }) async => (posts: type == PostType.story ? stories : posts, next: null);
 }
 
 ScopePost _post(String id, String text) => ScopePost(
@@ -94,6 +100,7 @@ Future<void> _pump(
   WidgetTester t, {
   Mentor? mentor,
   List<ScopePost> posts = const [],
+  List<ScopePost> stories = const [],
   UserRole viewerRole = UserRole.aspirant,
   Size size = const Size(412, 1100),
 }) async {
@@ -122,7 +129,9 @@ Future<void> _pump(
             ),
           ],
         ),
-        communityApiProvider.overrideWithValue(_FakeCommunity(posts)),
+        communityApiProvider.overrideWithValue(_FakeCommunity(posts, stories)),
+        // The story viewer keeps the chats list loaded for its reply bar.
+        sessionsListProvider.overrideWith((ref) async => const <Session>[]),
       ],
       child: MaterialApp(
         theme: buildAppTheme(),
@@ -277,6 +286,56 @@ void main() {
     // It sticks just under the app bar instead of scrolling away.
     expect(after, lessThan(120));
     expect(find.text('Posts'), findsOneWidget);
+  });
+
+  group('story on the photo', () {
+    ScopePost story(String authorId, String text) => ScopePost(
+      id: 's-$authorId',
+      type: PostType.story,
+      text: text,
+      createdAt: DateTime.now().subtract(const Duration(hours: 1)),
+      author: CommunityAuthor(
+        id: authorId,
+        displayName: 'Dr. Meera',
+        role: 'MENTOR',
+        detail: '',
+      ),
+    );
+
+    bool ringShown(WidgetTester t) =>
+        t.widget<StoryAvatarRing>(find.byType(StoryAvatarRing)).hasStory;
+
+    testWidgets('a mentor with a live story has the ring, and tapping the '
+        'photo plays it', (t) async {
+      await _pump(t, stories: [story('men', 'Ward round this morning')]);
+      expect(ringShown(t), isTrue);
+      await t.tap(find.byKey(const Key('mentor-photo')));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      await t.pump(const Duration(milliseconds: 600));
+      expect(
+        find.textContaining('Ward round this morning', findRichText: true),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('with no story there is no ring and the photo does nothing', (
+      t,
+    ) async {
+      await _pump(t);
+      expect(ringShown(t), isFalse);
+      await t.tap(find.byKey(const Key('mentor-photo')));
+      await t.pump(const Duration(milliseconds: 600));
+      expect(find.byType(StoryAvatarRing), findsOneWidget);
+      expect(find.text('Posts'), findsOneWidget);
+    });
+
+    testWidgets('someone else\'s story does not put the ring on this mentor', (
+      t,
+    ) async {
+      await _pump(t, stories: [story('another', 'Not this mentor')]);
+      expect(ringShown(t), isFalse);
+    });
   });
 
   testWidgets('a long name and long chips do not overflow a narrow phone', (

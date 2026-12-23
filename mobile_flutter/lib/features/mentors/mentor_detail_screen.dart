@@ -7,6 +7,8 @@ import '../../core/network/reviews_api.dart';
 import '../../core/theme/app_theme.dart';
 import '../../state/auth_controller.dart';
 import '../../widgets/app_widgets.dart';
+import '../home/feed/mentor_stories.dart'
+    show hasStoryBy, openStoryOf, storyPostsProvider;
 import '../home/feed/scope_post.dart';
 import '../profile/profile_page_parts.dart'
     show
@@ -17,7 +19,8 @@ import '../profile/profile_page_parts.dart'
         ProfileSegment,
         ProfileStat,
         ProfileStatsRow,
-        ProfileTabsBarDelegate;
+        ProfileTabsBarDelegate,
+        StoryAvatarRing;
 import '../reports/safety_menu_sheet.dart';
 import '../sessions/call_request_sheet.dart';
 import 'mentor_list_screen.dart' show startChatWithMentor;
@@ -239,7 +242,7 @@ class _MentorProfileViewState extends State<_MentorProfileView> {
   }
 }
 
-class _MentorHeader extends StatelessWidget {
+class _MentorHeader extends ConsumerWidget {
   const _MentorHeader({required this.mentor, required this.onOpenReviews});
   final Mentor mentor;
   final VoidCallback onOpenReviews;
@@ -312,7 +315,14 @@ class _MentorHeader extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // A story from the last 24 hours puts the ring on the photo, and tapping
+    // the photo plays it, like Instagram.
+    final hasStory = ref.watch(
+      storyPostsProvider.select((s) => hasStoryBy(s, mentor.id)),
+    );
+    final isAspirant =
+        ref.watch(authControllerProvider).user?.role == UserRole.aspirant;
     final bio = _clean(mentor.bio);
     final chips = _chips;
     final stats = [
@@ -340,20 +350,21 @@ class _MentorHeader extends StatelessWidget {
         children: [
           Row(
             children: [
-              Container(
-                width: 88,
-                height: 88,
-                padding: const EdgeInsets.all(3),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Colors.white,
-                  border: Border.all(color: _ring, width: 3),
-                ),
-                child: AppAvatar(
+              GestureDetector(
+                key: const Key('mentor-photo'),
+                onTap: hasStory
+                    ? () => openStoryOf(
+                        context,
+                        ref,
+                        mentor.id,
+                        callsOn: isAspirant && mentor.isAvailable,
+                      )
+                    : null,
+                child: StoryAvatarRing(
                   name: mentor.displayName,
-                  size: 76,
-                  solid: true,
                   avatarUrl: mentor.avatarUrl,
+                  hasStory: hasStory,
+                  ring: _ring,
                 ),
               ),
               const SizedBox(width: 16),

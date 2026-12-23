@@ -18,6 +18,8 @@ import '../../widgets/app_widgets.dart';
 import '../home/feed/community_feed_controller.dart'
     show FeedFilter, communityFeedProvider;
 import '../home/feed/compose_fab.dart' show composeFromHome;
+import '../home/feed/mentor_stories.dart'
+    show hasOwnStory, openOwnStory, storyPostsProvider;
 import '../home/feed/scope_post.dart' show PostType;
 import '../home/mentor_home_screen.dart' show mentorDashboardStatsProvider;
 import '../sessions/session_list_screen.dart' show sessionsListProvider;
@@ -127,6 +129,9 @@ class _ProfileHomeScreenState extends ConsumerState<ProfileHomeScreen> {
     // Until the profile arrives, the bio and the "Next" card would point at
     // things the person may already have done, so they wait with a grey bar.
     final profileLoading = profile == null && myProfileAsync.isLoading;
+    // A story from the last 24 hours puts a ring on the photo; tapping it plays
+    // the story (the camera badge still changes the photo).
+    final hasStory = ref.watch(storyPostsProvider.select(hasOwnStory));
 
     // "Your Scope": the next things that make this profile stand out.
     final hasPosted = ref
@@ -336,6 +341,8 @@ class _ProfileHomeScreenState extends ConsumerState<ProfileHomeScreen> {
               child: ProfileHeader(
                 name: displayName,
                 avatarUrl: profile?.avatarUrl,
+                hasStory: hasStory,
+                onStoryTap: () => openOwnStory(context, ref),
                 loading: profileLoading,
                 isMentor: isMentor,
                 isVerified: isVerified,

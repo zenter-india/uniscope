@@ -87,6 +87,71 @@ class _CameraBadge extends StatelessWidget {
   );
 }
 
+/// The round photo on a Profile page. With a live story it gets the same
+/// teal-to-amber ring as on Home; without one, a plain [ring]-coloured border.
+class StoryAvatarRing extends StatelessWidget {
+  const StoryAvatarRing({
+    super.key,
+    required this.name,
+    required this.avatarUrl,
+    required this.hasStory,
+    required this.ring,
+  });
+
+  final String name;
+  final String? avatarUrl;
+  final bool hasStory;
+  final Color ring;
+
+  @override
+  Widget build(BuildContext context) => hasStory
+      ? Container(
+          width: 88,
+          height: 88,
+          padding: const EdgeInsets.all(3),
+          decoration: const BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: SweepGradient(
+              colors: [
+                Color(0xFF4C9E97),
+                Color(0xFFE2A93B),
+                Color(0xFFD85A30),
+                Color(0xFF4C9E97),
+              ],
+            ),
+          ),
+          child: Container(
+            padding: const EdgeInsets.all(3),
+            decoration: const BoxDecoration(
+              shape: BoxShape.circle,
+              color: Colors.white,
+            ),
+            child: AppAvatar(
+              name: name,
+              size: 74,
+              solid: true,
+              avatarUrl: avatarUrl,
+            ),
+          ),
+        )
+      : Container(
+          width: 88,
+          height: 88,
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: Colors.white,
+            border: Border.all(color: ring, width: 3),
+          ),
+          child: AppAvatar(
+            name: name,
+            size: 76,
+            solid: true,
+            avatarUrl: avatarUrl,
+          ),
+        );
+}
+
 /// The top of the Profile page: a plain title bar with the menu button, the
 /// avatar, the name, bio, chips and the two main buttons.
 class ProfileHeader extends StatelessWidget {
@@ -108,6 +173,7 @@ class ProfileHeader extends StatelessWidget {
     required this.stats,
     required this.onShare,
     this.hasStory = false,
+    this.onStoryTap,
     this.loading = false,
     this.onEditBio,
     this.statusLabel,
@@ -129,6 +195,10 @@ class ProfileHeader extends StatelessWidget {
   /// True while the person has a story from the last 24 hours: the photo then
   /// gets the story ring and tapping it plays the story.
   final bool hasStory;
+
+  /// Plays the person's story. Only used while [hasStory]; the camera badge
+  /// still changes the photo.
+  final VoidCallback? onStoryTap;
 
   /// True until the profile has arrived. The bio spot then shows a grey bar
   /// instead of "Add a bio", which would be wrong for someone who has a bio.
@@ -210,61 +280,30 @@ class ProfileHeader extends StatelessWidget {
           child: Row(
             children: [
               GestureDetector(
-                onTap: onEditAvatar,
+                key: const Key('profile-photo'),
+                // With a live story the photo plays it, like Instagram; the
+                // camera badge is then the way to change the photo.
+                onTap: hasStory && onStoryTap != null
+                    ? onStoryTap
+                    : onEditAvatar,
                 child: Stack(
                   clipBehavior: Clip.none,
                   children: [
-                    hasStory
-                        // A live story: the same teal-to-amber ring as on Home.
-                        ? Container(
-                            width: 88,
-                            height: 88,
-                            padding: const EdgeInsets.all(3),
-                            decoration: const BoxDecoration(
-                              shape: BoxShape.circle,
-                              gradient: SweepGradient(
-                                colors: [
-                                  Color(0xFF4C9E97),
-                                  Color(0xFFE2A93B),
-                                  Color(0xFFD85A30),
-                                  Color(0xFF4C9E97),
-                                ],
-                              ),
-                            ),
-                            child: Container(
-                              padding: const EdgeInsets.all(3),
-                              decoration: const BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: Colors.white,
-                              ),
-                              child: AppAvatar(
-                                name: name,
-                                size: 74,
-                                solid: true,
-                                avatarUrl: avatarUrl,
-                              ),
-                            ),
-                          )
-                        : Container(
-                            width: 88,
-                            height: 88,
-                            padding: const EdgeInsets.all(3),
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: Colors.white,
-                              border: Border.all(color: ring, width: 3),
-                            ),
-                            child: AppAvatar(
-                              name: name,
-                              size: 76,
-                              solid: true,
-                              avatarUrl: avatarUrl,
-                            ),
-                          ),
-                    const Positioned(
+                    StoryAvatarRing(
+                      name: name,
+                      avatarUrl: avatarUrl,
+                      hasStory: hasStory,
+                      ring: ring,
+                    ),
+                    Positioned(
                       right: 0,
                       bottom: 0,
-                      child: _CameraBadge(),
+                      child: GestureDetector(
+                        key: const Key('profile-photo-badge'),
+                        behavior: HitTestBehavior.opaque,
+                        onTap: onEditAvatar,
+                        child: const _CameraBadge(),
+                      ),
                     ),
                   ],
                 ),
