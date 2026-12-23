@@ -259,9 +259,15 @@ class _MentorHeader extends StatelessWidget {
   String? get _college {
     final uni = mentor.university;
     if (uni == null) return null;
-    final name = uni.locationLabel.isEmpty
-        ? uni.name
-        : '${uni.name}, ${uni.locationLabel}';
+    // Some names already end with the place ("…Medical Sciences, Delhi"); adding
+    // "New Delhi, Delhi" after that would only repeat it.
+    final place = uni.locationLabel;
+    final repeats =
+        place.isEmpty ||
+        (uni.state != null &&
+            uni.state!.isNotEmpty &&
+            uni.name.toLowerCase().contains(uni.state!.toLowerCase()));
+    final name = repeats ? uni.name : '${uni.name}, $place';
     return mentor.yearOfStudy == null
         ? name
         : '$name \u00b7 Year ${mentor.yearOfStudy}';

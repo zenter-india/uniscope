@@ -169,6 +169,29 @@ void main() {
     expect(find.text('Usually free Morning \u00b7 Evening'), findsOneWidget);
   });
 
+  testWidgets('a college whose name already has the place is not repeated', (
+    t,
+  ) async {
+    final m = Mentor.fromJson({
+      'id': 'men',
+      'displayName': 'Dr. Meera',
+      'role': 'MENTOR',
+      'pricePerMinuteMinor': 1000,
+      'university': {
+        'id': 'u1',
+        'name': 'All India Institute of Medical Sciences, Delhi',
+        'slug': 'aiims-delhi',
+        'city': 'New Delhi',
+        'state': 'Delhi',
+      },
+    });
+    await _pump(t, mentor: m);
+    expect(
+      find.text('All India Institute of Medical Sciences, Delhi'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('Chat and Call sit in the header, under the bio', (t) async {
     await _pump(t);
     expect(find.text('Chat'), findsOneWidget);
