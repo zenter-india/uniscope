@@ -8,7 +8,7 @@ import '../../core/theme/app_theme.dart';
 import '../../state/auth_controller.dart';
 import '../../widgets/app_widgets.dart';
 import '../home/feed/mentor_stories.dart'
-    show hasStoryBy, openStoryOf, storyPostsProvider;
+    show hasStory, openStoryOf, storiesByProvider;
 import '../home/feed/scope_post.dart';
 import '../profile/profile_page_parts.dart'
     show
@@ -318,9 +318,7 @@ class _MentorHeader extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     // A story from the last 24 hours puts the ring on the photo, and tapping
     // the photo plays it, like Instagram.
-    final hasStory = ref.watch(
-      storyPostsProvider.select((s) => hasStoryBy(s, mentor.id)),
-    );
+    final storyLive = ref.watch(storiesByProvider(mentor.id).select(hasStory));
     final isAspirant =
         ref.watch(authControllerProvider).user?.role == UserRole.aspirant;
     final bio = _clean(mentor.bio);
@@ -352,7 +350,7 @@ class _MentorHeader extends ConsumerWidget {
             children: [
               GestureDetector(
                 key: const Key('mentor-photo'),
-                onTap: hasStory
+                onTap: storyLive
                     ? () => openStoryOf(
                         context,
                         ref,
@@ -363,7 +361,7 @@ class _MentorHeader extends ConsumerWidget {
                 child: StoryAvatarRing(
                   name: mentor.displayName,
                   avatarUrl: mentor.avatarUrl,
-                  hasStory: hasStory,
+                  hasStory: storyLive,
                   ring: _ring,
                 ),
               ),

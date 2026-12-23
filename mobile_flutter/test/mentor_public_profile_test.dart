@@ -44,7 +44,17 @@ class _FakeCommunity extends CommunityApi {
     String? authorId,
     int? limit,
     String? cursor,
-  }) async => (posts: type == PostType.story ? stories : posts, next: null);
+  }) async {
+    if (type != PostType.story) return (posts: posts, next: null);
+    // Like the server: a story list narrowed to one author when asked.
+    return (
+      posts: [
+        for (final p in stories)
+          if (authorId == null || p.author.id == authorId) p,
+      ],
+      next: null,
+    );
+  }
 }
 
 ScopePost _post(String id, String text) => ScopePost(

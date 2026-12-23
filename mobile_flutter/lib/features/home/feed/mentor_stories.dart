@@ -39,30 +39,56 @@ final storyPostsProvider = FutureProvider.autoDispose<List<ScopePost>>((
   return page.posts.where((p) => p.createdAt.isAfter(cutoff)).toList();
 });
 
-/// True while the signed-in person has a story from the last 24 hours. Used as
-/// `ref.watch(storyPostsProvider.select(hasOwnStory))`, so it reads the same
-/// list as the Home row and the two always agree. (It is a plain function, not a
-/// provider of its own: a provider built on [storyPostsProvider] was re-run in
-/// the middle of a frame when the Profile came back on screen after a story
-/// was deleted.)
-bool hasOwnStory(AsyncValue<List<ScopePost>> stories) =>
-    stories.asData?.value.any((p) => p.mine) ?? false;
+/// The signed-in person's own stories from the last 24 hours (the ring and the
+/// viewer on their Profile). Asked for on its own, so it never depends on the
+/// shared Home page of stories having room for them.
+final ownStoriesProvider = FutureProvider.autoDispose<List<ScopePost>>((
+  ref,
+) async {
+  final page = await ref
+      .watch(communityApiProvider)
+      .list(type: PostType.story, mine: true);
+  return _lastDay(page.posts);
+});
 
-/// True while [authorId] has a story from the last 24 hours (the ring on their
-/// public page). Same plain-function style as [hasOwnStory].
-bool hasStoryBy(AsyncValue<List<ScopePost>> stories, String authorId) =>
-    stories.asData?.value.any((p) => p.author.id == authorId) ?? false;
+/// One mentor's stories from the last 24 hours (the ring and the viewer on
+/// their public page); only mentors have public pages, so only they are listed.
+final storiesByProvider = FutureProvider.autoDispose
+    .family<List<ScopePost>, String>((ref, authorId) async {
+      final page = await ref
+          .watch(communityApiProvider)
+          .list(type: PostType.story, authorId: authorId);
+      return _lastDay(page.posts);
+    });
+
+List<ScopePost> _lastDay(List<ScopePost> posts) {
+  final cutoff = DateTime.now().subtract(const Duration(hours: 24));
+  return posts.where((p) => p.createdAt.isAfter(cutoff)).toList();
+}
+
+/// Reloads every list of stories (Home, the own Profile and public pages) after
+/// a story was posted, deleted or pulled to refresh.
+void refreshStories(WidgetRef ref) {
+  ref.invalidate(storyPostsProvider);
+  ref.invalidate(ownStoriesProvider);
+  ref.invalidate(storiesByProvider);
+}
+
+/// True once a list of stories has loaded with at least one story in it. Used
+/// as `ref.watch(ownStoriesProvider.select(hasStory))` for the ring on a photo.
+/// (A plain function, not a provider of its own: a provider built on another
+/// one was re-run in the middle of a frame when the Profile came back on screen
+/// after a story was deleted.)
+bool hasStory(AsyncValue<List<ScopePost>> stories) =>
+    stories.asData?.value.isNotEmpty ?? false;
 
 /// Plays the signed-in person's own story full screen (opened from the photo
 /// on their Profile). Nobody is replied to here and no call is offered; the
 /// author can delete a slide, as on Home.
 Future<void> openOwnStory(BuildContext context, WidgetRef ref) async {
   final posts =
-      ref.read(storyPostsProvider).asData?.value ?? const <ScopePost>[];
-  final stories = _buildStories([
-    for (final p in posts)
-      if (p.mine) p,
-  ]);
+      ref.read(ownStoriesProvider).asData?.value ?? const <ScopePost>[];
+  final stories = _buildStories(posts);
   if (stories.isEmpty) return;
   final deleted = await _playStories(
     context,
@@ -85,14 +111,9 @@ Future<void> openStoryOf(
   bool callsOn = false,
 }) async {
   final posts =
-      ref.read(storyPostsProvider).asData?.value ?? const <ScopePost>[];
-  final stories = _buildStories(
-    [
-      for (final p in posts)
-        if (p.author.id == authorId) p,
-    ],
-    callsOnIds: {if (callsOn) authorId},
-  );
+      ref.read(storiesByProvider(authorId)).asData?.value ??
+      const <ScopePost>[];
+  final stories = _buildStories(posts, callsOnIds: {if (callsOn) authorId});
   if (stories.isEmpty) return;
   final deleted = await _playStories(
     context,
@@ -153,7 +174,7 @@ Future<bool> _playStories(
             return false;
           }
           deleted = true;
-          ref.invalidate(storyPostsProvider);
+          refreshStories(ref);
           return true;
         },
       ),

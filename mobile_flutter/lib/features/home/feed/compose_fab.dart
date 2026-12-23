@@ -7,7 +7,7 @@ import '../../../state/auth_controller.dart';
 import '../../../widgets/app_widgets.dart' show showAppSnackBar;
 import 'coach_targets.dart';
 import 'community_feed_controller.dart';
-import 'mentor_stories.dart' show storyPostsProvider;
+import 'mentor_stories.dart' show refreshStories;
 import 'scope_composer.dart';
 import 'scope_post.dart';
 import 'story_composer.dart';
@@ -39,7 +39,7 @@ Future<void> composeFromHome(
   if (post == null || !context.mounted) return;
   if (post.type == PostType.story) {
     // A story lives in the circles for a day, not in the feed.
-    ref.invalidate(storyPostsProvider);
+    refreshStories(ref);
     showAppSnackBar(context, 'Story added. It disappears after 24 hours.');
     return;
   }
