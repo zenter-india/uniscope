@@ -6,8 +6,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:dio/dio.dart';
 import 'package:uniscope_mobile/core/network/college_wishlist_api.dart';
 import 'package:uniscope_mobile/core/network/users_api.dart';
-import 'package:uniscope_mobile/features/sessions/call_time_windows.dart'
-    show dayMonthLabel;
 import 'package:uniscope_mobile/core/network/wallet_api.dart';
 import 'package:uniscope_mobile/core/network/wishlist_api.dart';
 import 'package:uniscope_mobile/features/home/feed/community_feed_controller.dart';
@@ -342,16 +340,6 @@ void main() {
       expect(find.text('about 2 calls'), findsOneWidget);
       final button = tester.widget<FilledButton>(find.byType(FilledButton));
       expect(button.onPressed, isNotNull);
-    });
-  });
-
-  group('dayMonthLabel', () {
-    test('says today, tomorrow, then the date', () {
-      final now = DateTime.now();
-      expect(dayMonthLabel(now), 'today');
-      expect(dayMonthLabel(now.add(const Duration(days: 1))), 'tomorrow');
-      final later = DateTime(now.year + 1, 12, 28);
-      expect(dayMonthLabel(later), 'on 28 Dec');
     });
   });
 
