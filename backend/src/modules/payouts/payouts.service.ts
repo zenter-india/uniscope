@@ -165,39 +165,6 @@ export class PayoutsService {
   }
 
   /**
-   * When the mentor may next request a payout, for the app's money card
-   * ("Next withdrawal on 28 Dec"). `nextEligibleAt` is null when they can
-   * request now. Uses the same rule as [requestPayout] (the admin-tunable
-   * cooldown, counted from their latest request whatever its outcome), so the
-   * date the app shows can never disagree with what the server enforces.
-   * `hasOpenRequest` is true while a request is still PENDING/PROCESSING.
-   */
-  async getEligibility(
-    mentorId: string,
-  ): Promise<{ nextEligibleAt: Date | null; hasOpenRequest: boolean }> {
-    const [open, last, cooldownDays] = await Promise.all([
-      this.prisma.payoutRequest.findFirst({
-        where: { mentorId, status: { in: OPEN_STATUSES } },
-        select: { id: true },
-      }),
-      this.prisma.payoutRequest.findFirst({
-        where: { mentorId },
-        orderBy: { createdAt: 'desc' },
-        select: { createdAt: true },
-      }),
-      this.cooldownDays(),
-    ]);
-    let nextEligibleAt: Date | null = null;
-    if (last) {
-      const ends = new Date(
-        last.createdAt.getTime() + cooldownDays * 24 * 60 * 60 * 1000,
-      );
-      if (ends > new Date()) nextEligibleAt = ends;
-    }
-    return { nextEligibleAt, hasOpenRequest: !!open };
-  }
-
-  /**
    * Mentor-initiated. The amount is never mentor-chosen — it's the sum of
    * SESSION_CREDIT ledger entries since their last COMPLETED payout (or
    * account start), so a mentor can't request more than they've actually

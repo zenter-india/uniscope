@@ -37,26 +37,6 @@ class PayoutRequest {
       );
 }
 
-/// When a mentor may next request a payout. Comes from the server so the date
-/// always matches the cooldown an admin has set.
-class PayoutEligibility {
-  const PayoutEligibility({this.nextEligibleAt, this.hasOpenRequest = false});
-
-  /// Null when a request can be made now.
-  final DateTime? nextEligibleAt;
-
-  /// A request is still being processed.
-  final bool hasOpenRequest;
-
-  factory PayoutEligibility.fromJson(Map<String, dynamic> json) =>
-      PayoutEligibility(
-        nextEligibleAt: json['nextEligibleAt'] != null
-            ? DateTime.parse(json['nextEligibleAt'] as String).toLocal()
-            : null,
-        hasOpenRequest: json['hasOpenRequest'] as bool? ?? false,
-      );
-}
-
 class PayoutsApi {
   PayoutsApi(this._dio);
 
@@ -71,11 +51,6 @@ class PayoutsApi {
     return PayoutRequest.fromJson(res.data!);
   }
 
-  Future<PayoutEligibility> eligibility() async {
-    final res = await _dio.get<Map<String, dynamic>>('/payouts/eligibility');
-    return PayoutEligibility.fromJson(res.data!);
-  }
-
   Future<List<PayoutRequest>> listMine() async {
     final res = await _dio.get<List<dynamic>>('/payouts/mine');
     return res.data!.map((e) => PayoutRequest.fromJson(e as Map<String, dynamic>)).toList();
@@ -84,9 +59,4 @@ class PayoutsApi {
 
 final payoutsApiProvider = Provider<PayoutsApi>(
   (ref) => PayoutsApi(ref.watch(dioProvider)),
-);
-
-/// Mentor only. Not read for anyone else.
-final payoutEligibilityProvider = FutureProvider.autoDispose<PayoutEligibility>(
-  (ref) => ref.watch(payoutsApiProvider).eligibility(),
 );
