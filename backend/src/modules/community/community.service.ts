@@ -69,6 +69,11 @@ const POSTS_PER_HOUR = 10;
 const COMMENTS_PER_HOUR = 30;
 const REPORTS_PER_HOUR = 20;
 
+/** Posts and comments by a banned account are not shown to anyone. They stay
+ * in the database (and in the admin Community queue) and come back if the
+ * account is unbanned. */
+const AUTHOR_NOT_BANNED = { isBanned: false } as const;
+
 const AUTHOR_SELECT = {
   id: true,
   displayName: true,
@@ -337,6 +342,7 @@ export class CommunityService {
         where: {
           postId: { in: ids },
           status: CommunityContentStatus.VISIBLE,
+          author: AUTHOR_NOT_BANNED,
           OR: [{ parentId: null }, { parent: { status: CommunityContentStatus.VISIBLE } }],
         },
         _count: { _all: true },
@@ -450,7 +456,9 @@ export class CommunityService {
   }
 
   private async findVisiblePost(id: string) {
-    const post = await this.prisma.communityPost.findUnique({ where: { id } });
+    const post = await this.prisma.communityPost.findFirst({
+      where: { id, author: AUTHOR_NOT_BANNED },
+    });
     if (!post || post.status !== CommunityContentStatus.VISIBLE) {
       throw new NotFoundException('This post is no longer available.');
     }
@@ -470,8 +478,8 @@ export class CommunityService {
 
   /** One post, as the feed shows it (for a notification tap or a shared link). */
   async getPost(viewerId: string, id: string): Promise<CommunityPostResponse> {
-    const row = await this.prisma.communityPost.findUnique({
-      where: { id },
+    const row = await this.prisma.communityPost.findFirst({
+      where: { id, author: AUTHOR_NOT_BANNED },
       include: { author: { select: AUTHOR_SELECT } },
     });
     if (
@@ -509,11 +517,12 @@ export class CommunityService {
         parentId: null,
         status: CommunityContentStatus.VISIBLE,
         createdAt: { gte: since },
-        author: { role: UserRole.MENTOR },
+        author: { role: UserRole.MENTOR, ...AUTHOR_NOT_BANNED },
         ...(blocked.length > 0 && { authorId: { notIn: blocked } }),
         post: {
           type: CommunityPostType.ASK,
           status: CommunityContentStatus.VISIBLE,
+          author: AUTHOR_NOT_BANNED,
           ...(blocked.length > 0 && { authorId: { notIn: blocked } }),
         },
       },
@@ -562,12 +571,13 @@ export class CommunityService {
         status: CommunityContentStatus.VISIBLE,
         createdAt: { gte: since },
         authorId: { not: viewerId, ...(blocked.length > 0 && { notIn: blocked }) },
+        author: AUTHOR_NOT_BANNED,
         NOT: {
           comments: {
             some: {
               status: CommunityContentStatus.VISIBLE,
               parentId: null,
-              author: { role: UserRole.MENTOR },
+              author: { role: UserRole.MENTOR, ...AUTHOR_NOT_BANNED },
             },
           },
         },
@@ -609,7 +619,7 @@ export class CommunityService {
     const blocked = await this.blockedIds(viewerId);
     if (q.authorId) {
       const author = await this.prisma.user.findFirst({
-        where: { id: q.authorId, role: UserRole.MENTOR },
+        where: { id: q.authorId, role: UserRole.MENTOR, ...AUTHOR_NOT_BANNED },
         select: { id: true },
       });
       if (!author || blocked.includes(q.authorId)) {
@@ -623,6 +633,7 @@ export class CommunityService {
     }
     const where: Prisma.CommunityPostWhereInput = {
       status: CommunityContentStatus.VISIBLE,
+      author: AUTHOR_NOT_BANNED,
       // Stories are not feed posts: they only show in the Home circles, and
       // only for 24 hours. Everything else lists every other kind of post.
       ...(q.type === CommunityPostType.STORY
@@ -670,6 +681,7 @@ export class CommunityService {
       this.prisma.communityPost.findMany({
         where: {
           status: CommunityContentStatus.VISIBLE,
+          author: AUTHOR_NOT_BANNED,
           type: { not: CommunityPostType.STORY },
           ...(blocked.length > 0 && { authorId: { notIn: blocked } }),
         },
@@ -992,7 +1004,13 @@ export class CommunityService {
     const notBlocked = blocked.length > 0 ? { authorId: { notIn: blocked } } : {};
 
     const rows = await this.prisma.communityComment.findMany({
-      where: { postId, parentId: null, status: CommunityContentStatus.VISIBLE, ...notBlocked },
+      where: {
+        postId,
+        parentId: null,
+        status: CommunityContentStatus.VISIBLE,
+        author: AUTHOR_NOT_BANNED,
+        ...notBlocked,
+      },
       orderBy: [
         // Enum order is ASPIRANT, MENTOR, ADMIN, so "desc" puts mentors first.
         ...(post.type === CommunityPostType.ASK ? [{ author: { role: 'desc' as const } }] : []),
@@ -1013,6 +1031,7 @@ export class CommunityService {
             where: {
               parentId: { in: page.map((c) => c.id) },
               status: CommunityContentStatus.VISIBLE,
+              author: AUTHOR_NOT_BANNED,
               ...notBlocked,
             },
             orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
