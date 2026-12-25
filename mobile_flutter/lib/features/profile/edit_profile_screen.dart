@@ -154,9 +154,17 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
             ('Display name', profile.displayName),
             if (profile.uniqueId != null) ('ID', profile.uniqueId!),
             if ((profile.gender ?? '').isNotEmpty) ('Gender', profile.gender!),
-            if (isMentor)
-              ('Field of study', _orDash(profile.stream))
-            else ...[
+            if (isMentor) ...[
+              ('Field of study', _orDash(profile.stream)),
+              // Fixed after sign-up, but it is what students see on the
+              // mentor's page, so show it here too (only when it is set).
+              if ((profile.qualification ?? '').trim().isNotEmpty)
+                ('Degree', profile.qualification!.trim()),
+              if ((profile.specialization ?? '').trim().isNotEmpty)
+                ('Specialization', profile.specialization!.trim()),
+              if ((profile.universityName ?? '').trim().isNotEmpty)
+                ('College', profile.universityName!.trim()),
+            ] else ...[
               ('Qualification', _orDash(profile.qualification)),
               ('Field of interest', _orDash(profile.stream)),
               // Only set once a qualification beyond "Higher Secondary

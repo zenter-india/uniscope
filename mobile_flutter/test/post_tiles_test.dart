@@ -63,6 +63,8 @@ class _FakeApi extends CommunityApi {
     PostType? type,
     bool saved = false,
     bool mine = false,
+    String? authorId,
+    int? limit,
     String? cursor,
   }) async => (posts: posts, next: null);
 }

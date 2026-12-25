@@ -10,7 +10,7 @@ import 'feed/community_feed_controller.dart';
 
 import 'feed/home_feed.dart';
 import 'feed/home_header.dart';
-import 'feed/mentor_stories.dart' show storyPostsProvider;
+import 'feed/mentor_stories.dart' show refreshStories;
 
 /// The aspirant's Home: a compact greeting, one card about what matters today
 /// (an answer for you, or the question of the day), the community feed (UNI-41)
@@ -32,7 +32,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         onRefresh: () async {
           ref.invalidate(communityBannedProvider);
           ref.invalidate(homeHighlightsProvider);
-          ref.invalidate(storyPostsProvider);
+          refreshStories(ref);
           ref.invalidate(mentorsListProvider(kNoMentorFilters));
           await ref
               .read(communityFeedProvider(FeedFilter.all).notifier)

@@ -39,6 +39,225 @@ final storyPostsProvider = FutureProvider.autoDispose<List<ScopePost>>((
   return page.posts.where((p) => p.createdAt.isAfter(cutoff)).toList();
 });
 
+/// The signed-in person's own stories from the last 24 hours (the ring and the
+/// viewer on their Profile). Asked for on its own, so it never depends on the
+/// shared Home page of stories having room for them.
+final ownStoriesProvider = FutureProvider.autoDispose<List<ScopePost>>((
+  ref,
+) async {
+  final page = await ref
+      .watch(communityApiProvider)
+      .list(type: PostType.story, mine: true);
+  return _lastDay(page.posts);
+});
+
+/// One mentor's stories from the last 24 hours (the ring and the viewer on
+/// their public page); only mentors have public pages, so only they are listed.
+final storiesByProvider = FutureProvider.autoDispose
+    .family<List<ScopePost>, String>((ref, authorId) async {
+      final page = await ref
+          .watch(communityApiProvider)
+          .list(type: PostType.story, authorId: authorId);
+      return _lastDay(page.posts);
+    });
+
+List<ScopePost> _lastDay(List<ScopePost> posts) {
+  final cutoff = DateTime.now().subtract(const Duration(hours: 24));
+  return posts.where((p) => p.createdAt.isAfter(cutoff)).toList();
+}
+
+/// Reloads every list of stories (Home, the own Profile and public pages) after
+/// a story was posted, deleted or pulled to refresh.
+void refreshStories(WidgetRef ref) {
+  ref.invalidate(storyPostsProvider);
+  ref.invalidate(ownStoriesProvider);
+  ref.invalidate(storiesByProvider);
+}
+
+/// True once a list of stories has loaded with at least one story in it. Used
+/// as `ref.watch(ownStoriesProvider.select(hasStory))` for the ring on a photo.
+/// (A plain function, not a provider of its own: a provider built on another
+/// one was re-run in the middle of a frame when the Profile came back on screen
+/// after a story was deleted.)
+bool hasStory(AsyncValue<List<ScopePost>> stories) =>
+    stories.asData?.value.isNotEmpty ?? false;
+
+/// Plays the signed-in person's own story full screen (opened from the photo
+/// on their Profile). Nobody is replied to here and no call is offered; the
+/// author can delete a slide, as on Home.
+Future<void> openOwnStory(BuildContext context, WidgetRef ref) async {
+  final posts =
+      ref.read(ownStoriesProvider).asData?.value ?? const <ScopePost>[];
+  final stories = _buildStories(posts);
+  if (stories.isEmpty) return;
+  final deleted = await _playStories(
+    context,
+    ref,
+    stories,
+    0,
+    canTalk: false,
+    loadSessions: false,
+  );
+  if (deleted && context.mounted) showAppSnackBar(context, 'Story deleted.');
+}
+
+/// Plays one person's story full screen, as from the Home row: a viewer can
+/// reply or react, and a student gets a one-tap call when [callsOn] (the
+/// mentor is taking call bookings). Opened from the photo on their public page.
+Future<void> openStoryOf(
+  BuildContext context,
+  WidgetRef ref,
+  String authorId, {
+  bool callsOn = false,
+}) async {
+  final posts =
+      ref.read(storiesByProvider(authorId)).asData?.value ??
+      const <ScopePost>[];
+  final stories = _buildStories(posts, callsOnIds: {if (callsOn) authorId});
+  if (stories.isEmpty) return;
+  final deleted = await _playStories(
+    context,
+    ref,
+    stories,
+    0,
+    // Only an aspirant books calls; a mentor never calls another mentor.
+    canTalk: ref.read(authControllerProvider).user?.role == UserRole.aspirant,
+  );
+  if (deleted && context.mounted) showAppSnackBar(context, 'Story deleted.');
+}
+
+/// Opens the full-screen viewer on [stories] and returns whether a slide was
+/// deleted. Shared by the Home row, the own Profile and a public page, so a
+/// story behaves the same wherever it is opened from.
+Future<bool> _playStories(
+  BuildContext context,
+  WidgetRef ref,
+  List<_Story> stories,
+  int start, {
+  required bool canTalk,
+  void Function(_Story story)? onSeen,
+  bool loadSessions = true,
+}) async {
+  var deleted = false;
+  void Function()? stopKeeping;
+  if (loadSessions) {
+    // The reply bar needs the chats list (a mentor can reply to a student only
+    // when they share a session): keep it loaded while the viewer is open.
+    final keep = ref.listenManual(sessionsListProvider, (_, __) {});
+    stopKeeping = keep.close;
+    try {
+      await ref.read(sessionsListProvider.future);
+    } catch (_) {}
+  }
+  if (!context.mounted) {
+    stopKeeping?.call();
+    return false;
+  }
+  await Navigator.of(context, rootNavigator: true).push(
+    PageRouteBuilder<void>(
+      opaque: true,
+      transitionDuration: const Duration(milliseconds: 260),
+      pageBuilder: (_, __, ___) => _StoryViewer(
+        stories: stories,
+        start: start,
+        canTalk: canTalk,
+        onTalk: (s) => _talkTo(context, ref, s),
+        canReplyTo: (s) => _viewerCanReply(ref, s),
+        onReply: (s, slide, {text, reaction}) =>
+            _replyToStory(ref, s, slide, text: text, reaction: reaction),
+        onSeen: onSeen ?? (_) {},
+        // Only the author's own story can be deleted; the server checks too.
+        onDelete: (postId) async {
+          try {
+            await ref.read(communityApiProvider).delete(postId);
+          } on CommunityException {
+            return false;
+          }
+          deleted = true;
+          refreshStories(ref);
+          return true;
+        },
+      ),
+      transitionsBuilder: (_, a, __, child) =>
+          FadeTransition(opacity: a, child: child),
+    ),
+  );
+  stopKeeping?.call();
+  return deleted;
+}
+
+/// Whether the viewer can message this person from their story: a student
+/// can message any mentor, a mentor any other mentor, and a mentor a student
+/// only when they already share a session.
+bool _viewerCanReply(WidgetRef ref, _Story s) {
+  if (s.mine) return false;
+  final me = ref.read(authControllerProvider).user;
+  if (me == null) return false;
+  final sessions = ref.read(sessionsListProvider).asData?.value;
+  return canReplyToStory(
+    viewerRole: me.role,
+    viewerIsOfficial: me.isOfficial,
+    storyIsMine: s.mine,
+    authorIsMentor: s.isMentor,
+    sharesSessionWithAuthor:
+        sessions?.any((x) => x.aspirantId == s.id) ?? false,
+  );
+}
+
+/// Sends a typed reply or a reaction. A reaction is also kept on the story
+/// post itself (so the author sees it with the others); the message goes to
+/// the author's chat in the background. Returns a message to show when it
+/// failed, null when it worked.
+Future<String?> _replyToStory(
+  WidgetRef ref,
+  _Story story,
+  _Slide slide, {
+  String? text,
+  Reaction? reaction,
+}) async {
+  final postId = slide.postId;
+  try {
+    if (reaction != null && postId != null && slide.moment == null) {
+      await ref.read(communityApiProvider).react(postId, reaction);
+    }
+  } on CommunityException catch (e) {
+    return e.message;
+  } catch (_) {
+    return 'Could not send that. Try again.';
+  }
+  if (!_viewerCanReply(ref, story)) return null;
+  final body = text ?? reaction?.label;
+  if (body == null || body.trim().isEmpty) return null;
+  return sendStoryReply(
+    ref,
+    authorId: story.id,
+    authorIsMentor: story.isMentor,
+    // Every posted story (a campus moment too) is shown above the message
+    // in the chat.
+    postId: postId,
+    text: body.trim(),
+    reaction: reaction,
+  );
+}
+
+/// Opens the call-request sheet for the mentor whose story was playing.
+void _talkTo(BuildContext context, WidgetRef ref, _Story s) {
+  final all =
+      ref.read(mentorsListProvider(kNoMentorFilters)).asData?.value ??
+      const <Mentor>[];
+  final windows = all
+      .where((m) => m.id == s.id)
+      .map((m) => m.availableDays)
+      .firstOrNull;
+  showCallRequestSheet(
+    context,
+    ref,
+    mentorId: s.id,
+    mentorName: s.name,
+    mentorWindows: windows ?? const [],
+  );
+}
+
 const _tints = [
   Color(0xFF4C9E97),
   Color(0xFF2E6B78),
@@ -175,123 +394,20 @@ class _MentorStoriesRowState extends ConsumerState<MentorStoriesRow> {
   static final _seen = <String>{};
 
   Future<void> _open(List<_Story> stories, int start) async {
-    var deleted = false;
-    // The reply bar needs the chats list (a mentor can reply to a student only
-    // when they share a session): keep it loaded while the viewer is open.
-    final keepSessions = ref.listenManual(sessionsListProvider, (_, __) {});
-    try {
-      await ref.read(sessionsListProvider.future);
-    } catch (_) {}
-    if (!mounted) {
-      keepSessions.close();
-      return;
-    }
-    await Navigator.of(context, rootNavigator: true).push(
-      PageRouteBuilder<void>(
-        opaque: true,
-        transitionDuration: const Duration(milliseconds: 260),
-        pageBuilder: (_, __, ___) => _StoryViewer(
-          stories: stories,
-          start: start,
-          // Only an aspirant books calls; a mentor never calls another mentor.
-          canTalk:
-              ref.read(authControllerProvider).user?.role == UserRole.aspirant,
-          onTalk: _talk,
-          canReplyTo: _canReplyTo,
-          onReply: _reply,
-          onSeen: (s) {
-            if (s.hasPosts) _seen.add(s.id);
-          },
-          // Only the author's own story can be deleted; the server checks too.
-          onDelete: (postId) async {
-            try {
-              await ref.read(communityApiProvider).delete(postId);
-            } on CommunityException {
-              return false;
-            }
-            deleted = true;
-            ref.invalidate(storyPostsProvider);
-            return true;
-          },
-        ),
-        transitionsBuilder: (_, a, __, child) =>
-            FadeTransition(opacity: a, child: child),
-      ),
+    final deleted = await _playStories(
+      context,
+      ref,
+      stories,
+      start,
+      // Only an aspirant books calls; a mentor never calls another mentor.
+      canTalk: ref.read(authControllerProvider).user?.role == UserRole.aspirant,
+      onSeen: (s) {
+        if (s.hasPosts) _seen.add(s.id);
+      },
     );
-    keepSessions.close();
     if (!mounted) return;
     setState(() {});
     if (deleted) showAppSnackBar(context, 'Story deleted.');
-  }
-
-  /// Whether the viewer can message this person from their story: a student
-  /// can message any mentor, a mentor any other mentor, and a mentor a student
-  /// only when they already share a session.
-  bool _canReplyTo(_Story s) {
-    final me = ref.read(authControllerProvider).user;
-    if (me == null) return false;
-    final sessions = ref.read(sessionsListProvider).asData?.value;
-    return canReplyToStory(
-      viewerRole: me.role,
-      viewerIsOfficial: me.isOfficial,
-      storyIsMine: s.mine,
-      authorIsMentor: s.isMentor,
-      sharesSessionWithAuthor:
-          sessions?.any((x) => x.aspirantId == s.id) ?? false,
-    );
-  }
-
-  /// Sends a typed reply or a reaction. A reaction is also kept on the story
-  /// post itself (so the author sees it with the others); the message goes to
-  /// the author's chat in the background. Returns a message to show when it
-  /// failed, null when it worked.
-  Future<String?> _reply(
-    _Story story,
-    _Slide slide, {
-    String? text,
-    Reaction? reaction,
-  }) async {
-    final postId = slide.postId;
-    try {
-      if (reaction != null && postId != null && slide.moment == null) {
-        await ref.read(communityApiProvider).react(postId, reaction);
-      }
-    } on CommunityException catch (e) {
-      return e.message;
-    } catch (_) {
-      return 'Could not send that. Try again.';
-    }
-    if (!_canReplyTo(story)) return null;
-    final body = text ?? reaction?.label;
-    if (body == null || body.trim().isEmpty) return null;
-    return sendStoryReply(
-      ref,
-      authorId: story.id,
-      authorIsMentor: story.isMentor,
-      // Every posted story (a campus moment too) is shown above the message
-      // in the chat.
-      postId: postId,
-      text: body.trim(),
-      reaction: reaction,
-    );
-  }
-
-  /// Opens the call-request sheet for the mentor whose story was playing.
-  void _talk(_Story s) {
-    final all =
-        ref.read(mentorsListProvider(kNoMentorFilters)).asData?.value ??
-        const <Mentor>[];
-    final windows = all
-        .where((m) => m.id == s.id)
-        .map((m) => m.availableDays)
-        .firstOrNull;
-    showCallRequestSheet(
-      context,
-      ref,
-      mentorId: s.id,
-      mentorName: s.name,
-      mentorWindows: windows ?? const [],
-    );
   }
 
   @override

@@ -1,11 +1,26 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/network/community_api.dart';
 import '../../core/network/mentors_api.dart';
 import '../../core/network/reviews_api.dart';
 import '../../core/theme/app_theme.dart';
 import '../../state/auth_controller.dart';
 import '../../widgets/app_widgets.dart';
+import '../home/feed/mentor_stories.dart'
+    show hasStory, openStoryOf, storiesByProvider;
+import '../home/feed/scope_post.dart';
+import '../profile/profile_page_parts.dart'
+    show
+        PostGridPlaceholder,
+        PostTile,
+        ProfileChip,
+        ProfileChipWrap,
+        ProfileSegment,
+        ProfileStat,
+        ProfileStatsRow,
+        ProfileTabsBarDelegate,
+        StoryAvatarRing;
 import '../reports/safety_menu_sheet.dart';
 import '../sessions/call_request_sheet.dart';
 import 'mentor_list_screen.dart' show startChatWithMentor;
@@ -19,9 +34,10 @@ final mentorReviewsListProvider = FutureProvider.autoDispose
       (ref, mentorId) => ref.watch(reviewsApiProvider).listForMentor(mentorId),
     );
 
-/// Read-only mentor profile: identity, track record, bio, expertise, and
-/// reviews, over a persistent Chat / Call action bar. Reviews are written
-/// from the post-session flow in SessionListScreen, never from here.
+/// A mentor's public page, laid out like the person's own Profile: photo with
+/// the numbers beside it, name and bio, the Chat / Call buttons right under
+/// them, then a pinned switch between their posts and their reviews. Reviews
+/// are written from the post-session flow in SessionListScreen, never here.
 class MentorDetailScreen extends ConsumerWidget {
   const MentorDetailScreen({super.key, required this.mentorId});
   final String mentorId;
@@ -52,38 +68,9 @@ class MentorDetailScreen extends ConsumerWidget {
             _GradientHeader(
               mentorId: mentor.id,
               mentorName: mentor.displayName,
+              title: mentor.uniqueId == null ? null : '@${mentor.uniqueId}',
             ),
-            Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.md,
-                  0,
-                  AppSpacing.md,
-                  AppSpacing.lg,
-                ),
-                child: Column(
-                  // stretch, not start — otherwise cards whose content is
-                  // narrow (the expertise Wrap) shrink-wrap instead of
-                  // spanning the column.
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Previously floated up over the header via
-                    // Transform.translate — that's a paint-only shift that
-                    // doesn't reserve layout space, so it clipped the
-                    // mentor's name under the header on shorter viewports.
-                    const SizedBox(height: AppSpacing.md),
-                    _IdentityCard(mentor: mentor),
-                    _AboutCard(mentor: mentor),
-                    const SizedBox(height: AppSpacing.md),
-                    _ReviewsSection(
-                      mentorId: mentorId,
-                      reviewCount: mentor.reviewCount,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            _ActionBar(mentor: mentor),
+            Expanded(child: _MentorProfileView(mentor: mentor)),
           ],
         ),
       ),
@@ -109,10 +96,14 @@ class _HeaderScaffold extends StatelessWidget {
 }
 
 class _GradientHeader extends ConsumerWidget {
-  const _GradientHeader({this.mentorId, this.mentorName});
+  const _GradientHeader({this.mentorId, this.mentorName, this.title});
 
   final String? mentorId;
   final String? mentorName;
+
+  /// The mentor's ID once loaded ("@M11260000001"); a plain label while the
+  /// page is still loading.
+  final String? title;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -123,9 +114,9 @@ class _GradientHeader extends ConsumerWidget {
       child: Padding(
         padding: const EdgeInsets.fromLTRB(
           AppSpacing.sm,
+          AppSpacing.xs,
           AppSpacing.sm,
-          AppSpacing.sm,
-          AppSpacing.lg,
+          AppSpacing.xs,
         ),
         child: Row(
           children: [
@@ -137,15 +128,17 @@ class _GradientHeader extends ConsumerWidget {
               ),
               tooltip: 'Back',
             ),
-            const Expanded(
+            Expanded(
               child: Text(
-                'MENTOR PROFILE',
+                title ?? 'MENTOR PROFILE',
                 textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: AppColors.textPrimary,
-                  fontSize: AppFont.sm,
+                  fontSize: title == null ? AppFont.sm : AppFont.md,
                   fontWeight: AppFont.bold,
-                  letterSpacing: 1.4,
+                  letterSpacing: title == null ? 1.4 : 0.2,
                 ),
               ),
             ),
@@ -175,367 +168,417 @@ class _GradientHeader extends ConsumerWidget {
   }
 }
 
-class _IdentityCard extends StatelessWidget {
-  const _IdentityCard({required this.mentor});
+/// The scrolling page: the header, then the pinned Posts / Reviews switch and
+/// whichever of the two is selected.
+class _MentorProfileView extends StatefulWidget {
+  const _MentorProfileView({required this.mentor});
   final Mentor mentor;
 
-  /// College name with its district/state appended (2026-09-19, per client
-  /// request) — many colleges share a name across different districts
-  /// (generic-named DNB/Diploma hospital-training sites especially), and
-  /// this profile is often reached directly rather than by drilling in
-  /// from that specific college's own page, so the name alone can't tell
-  /// a student which same-named college the mentor is actually from.
-  String? get _affiliation {
+  @override
+  State<_MentorProfileView> createState() => _MentorProfileViewState();
+}
+
+class _MentorProfileViewState extends State<_MentorProfileView> {
+  int _tab = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final mentor = widget.mentor;
+    // Tall enough for the switch at the user's text size.
+    final tabBarExtent =
+        (46 + MediaQuery.textScalerOf(context).scale(13) * 1.25).ceilToDouble();
+    final reviewsLabel = mentor.reviewCount > 0
+        ? 'Reviews · ${mentor.reviewCount}'
+        : 'Reviews';
+
+    return CustomScrollView(
+      slivers: [
+        SliverToBoxAdapter(
+          child: _MentorHeader(
+            mentor: mentor,
+            onOpenReviews: () => setState(() => _tab = 1),
+          ),
+        ),
+        SliverPersistentHeader(
+          pinned: true,
+          delegate: ProfileTabsBarDelegate(
+            extent: tabBarExtent,
+            child: ProfileSegment(
+              labels: ['Posts', reviewsLabel],
+              index: _tab,
+              onChanged: (i) => setState(() => _tab = i),
+            ),
+          ),
+        ),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.md,
+            AppSpacing.sm,
+            AppSpacing.md,
+            AppSpacing.xl,
+          ),
+          sliver: SliverToBoxAdapter(
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 220),
+              layoutBuilder: (current, previous) => Stack(
+                fit: StackFit.passthrough,
+                alignment: Alignment.topCenter,
+                children: [...previous, ?current],
+              ),
+              child: _tab == 0
+                  ? _MentorPosts(
+                      key: const ValueKey('tab-posts'),
+                      mentorId: mentor.id,
+                    )
+                  : _MentorReviews(
+                      key: const ValueKey('tab-reviews'),
+                      mentorId: mentor.id,
+                    ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _MentorHeader extends ConsumerWidget {
+  const _MentorHeader({required this.mentor, required this.onOpenReviews});
+  final Mentor mentor;
+  final VoidCallback onOpenReviews;
+
+  static const _ring = Color(0xFFBA7517);
+  static const _green = (Color(0xFFE1F5EE), Color(0xFF085041));
+  static const _purple = (Color(0xFFEEEDFE), Color(0xFF3C3489));
+  static const _amber = (Color(0xFFFAEEDA), Color(0xFF633806));
+  static const _blue = (Color(0xFFE6F1FB), Color(0xFF0C447C));
+  static const _grey = (Color(0xFFEEF1EF), Color(0xFF4A5A52));
+
+  String? _clean(String? v) =>
+      (v == null || v.trim().isEmpty) ? null : v.trim();
+
+  /// The college with its district/state appended (many colleges share a
+  /// name across districts) and the year of study.
+  String? get _college {
     final uni = mentor.university;
-    final collegeLine = uni == null
-        ? null
-        : uni.locationLabel.isEmpty
-        ? uni.name
-        : '${uni.name}, ${uni.locationLabel}';
-    final parts = <String>[
-      if (collegeLine != null) collegeLine,
-      if (mentor.yearOfStudy != null) 'Year ${mentor.yearOfStudy}',
-    ];
-    return parts.isEmpty ? null : parts.join(' · ');
+    if (uni == null) return null;
+    // Some names already end with the place ("…Medical Sciences, Delhi"); adding
+    // "New Delhi, Delhi" after that would only repeat it.
+    final place = uni.locationLabel;
+    final repeats =
+        place.isEmpty ||
+        (uni.state != null &&
+            uni.state!.isNotEmpty &&
+            uni.name.toLowerCase().contains(uni.state!.toLowerCase()));
+    final name = repeats ? uni.name : '${uni.name}, $place';
+    return mentor.yearOfStudy == null
+        ? name
+        : '$name \u00b7 Year ${mentor.yearOfStudy}';
   }
 
-  /// The mentor's academic identity — field of study, degree, and
-  /// specialisation — shown right under the college line. These used to be
-  /// mixed into the "Can help with" chips alongside languages; they belong
-  /// with the name/affiliation, not the "topics" list.
-  List<(IconData, String)> get _academicTags {
-    final field = mentor.stream?.trim().isNotEmpty == true
-        ? mentor.stream!.trim()
-        : (mentor.specialty?.trim().isNotEmpty == true
-              ? mentor.specialty!.trim()
-              : null);
+  /// Field, degree and specialization in one chip ("Medical · MD · Paediatrics").
+  String get _fieldLine => [
+    _clean(mentor.stream) ?? _clean(mentor.specialty),
+    _clean(mentor.qualification),
+    _clean(mentor.specialization),
+  ].whereType<String>().join(' \u00b7 ');
+
+  List<ProfileChip> get _chips {
+    final field = _fieldLine;
     return [
-      if (mentor.gender?.trim().isNotEmpty == true)
-        (Icons.wc_rounded, mentor.gender!.trim()),
-      if (field != null) (Icons.school_rounded, field),
-      if (mentor.qualification?.trim().isNotEmpty == true)
-        (Icons.school_rounded, mentor.qualification!.trim()),
-      if (mentor.specialization?.trim().isNotEmpty == true)
-        (Icons.workspace_premium_rounded, mentor.specialization!.trim()),
+      if (_college != null)
+        ProfileChip(_college!, _green.$1, _green.$2, Icons.school_rounded),
+      if (field.isNotEmpty) ProfileChip(field, _purple.$1, _purple.$2),
+      if (mentor.languages.isNotEmpty)
+        ProfileChip(
+          mentor.languages.join(', '),
+          _amber.$1,
+          _amber.$2,
+          Icons.translate_rounded,
+        ),
+      // Advisory only: nothing blocks a booking on another day.
+      if (mentor.availableDays.isNotEmpty)
+        ProfileChip(
+          'Usually free ${mentor.availableDays.join(' \u00b7 ')}',
+          _blue.$1,
+          _blue.$2,
+          Icons.schedule_rounded,
+        ),
+      if (_clean(mentor.gender) != null)
+        ProfileChip(
+          _clean(mentor.gender)!,
+          _grey.$1,
+          _grey.$2,
+          Icons.person_outline_rounded,
+        ),
     ];
   }
-
-  @override
-  Widget build(BuildContext context) {
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      child: Column(
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              AppAvatar(
-                name: mentor.displayName,
-                size: 76,
-                avatarUrl: mentor.avatarUrl,
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      mentor.displayName,
-                      style: const TextStyle(
-                        fontSize: AppFont.xl,
-                        fontWeight: AppFont.extraBold,
-                        color: AppColors.textPrimary,
-                        height: 1.15,
-                      ),
-                    ),
-                    if (mentor.uniqueId != null) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        '@${mentor.uniqueId}',
-                        style: const TextStyle(
-                          fontSize: AppFont.xs,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ],
-                    if (mentor.isVerified) ...[
-                      const SizedBox(height: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.primaryLight,
-                          borderRadius: BorderRadius.circular(AppRadius.full),
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.verified_rounded,
-                              size: 14,
-                              color: AppColors.primary,
-                            ),
-                            SizedBox(width: 4),
-                            Text(
-                              'Verified student',
-                              style: TextStyle(
-                                fontSize: AppFont.xs,
-                                fontWeight: AppFont.bold,
-                                color: AppColors.primaryDark,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 6),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      // Calls are aspirant -> mentor only. Another mentor
-                      // viewing this profile can only chat (UNI-35), so they
-                      // see no call status at all; a mentor on their own
-                      // profile still sees their real call status.
-                      child: Consumer(
-                        builder: (context, ref, _) {
-                          final viewer = ref.watch(authControllerProvider).user;
-                          final isPeerMentor =
-                              viewer?.role == UserRole.mentor &&
-                              viewer?.id != mentor.id;
-                          if (isPeerMentor) return const SizedBox.shrink();
-                          return CallAvailabilityChip(
-                            isAvailable: mentor.isAvailable,
-                          );
-                        },
-                      ),
-                    ),
-                    if (_affiliation != null) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        _affiliation!,
-                        style: const TextStyle(
-                          fontSize: AppFont.sm,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ],
-                    if (_academicTags.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          for (final (icon, label) in _academicTags)
-                            _ExpertiseChip(icon: icon, label: label),
-                        ],
-                      ),
-                    ],
-                    if (mentor.rating != null) ...[
-                      const SizedBox(height: 6),
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.star_rounded,
-                            size: 18,
-                            color: AppColors.warning,
-                          ),
-                          const SizedBox(width: 3),
-                          Text(
-                            mentor.rating!.toStringAsFixed(1),
-                            style: const TextStyle(
-                              fontSize: AppFont.md,
-                              fontWeight: AppFont.extraBold,
-                              color: AppColors.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(width: 5),
-                          Text(
-                            '(${mentor.reviewCount} reviews)',
-                            style: const TextStyle(
-                              fontSize: AppFont.xs,
-                              color: AppColors.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _AboutCard extends StatelessWidget {
-  const _AboutCard({required this.mentor});
-  final Mentor mentor;
-
-  @override
-  Widget build(BuildContext context) {
-    final hasBio = mentor.bio != null && mentor.bio!.trim().isNotEmpty;
-    // Field of study / degree / specialisation moved up to _IdentityCard
-    // (right under the college line) — this section is now just the
-    // languages the mentor speaks.
-    final hasLanguages = mentor.languages.isNotEmpty;
-    final hasDays = mentor.availableDays.isNotEmpty;
-
-    if (!hasBio && !hasLanguages && !hasDays) return const SizedBox.shrink();
-
-    return AppCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (hasBio) ...[
-            const Text(
-              'About',
-              style: TextStyle(
-                fontSize: AppFont.md,
-                fontWeight: AppFont.bold,
-                color: AppColors.textPrimary,
-              ),
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              mentor.bio!,
-              style: const TextStyle(
-                fontSize: AppFont.sm,
-                color: AppColors.textPrimary,
-                height: 1.5,
-              ),
-            ),
-          ],
-          if (hasDays) ...[
-            if (hasBio) const SizedBox(height: AppSpacing.md),
-            const Text(
-              'Usually free on',
-              style: TextStyle(
-                fontSize: AppFont.md,
-                fontWeight: AppFont.bold,
-                color: AppColors.textPrimary,
-              ),
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            // Advisory only — the mentor said these are their typical days,
-            // and nothing blocks a booking on any other day. Worded as a
-            // habit ("usually") rather than a schedule so it can't be read
-            // as a guarantee.
-            Text(
-              mentor.availableDays.join(' · '),
-              style: const TextStyle(
-                fontSize: AppFont.sm,
-                color: AppColors.textSecondary,
-              ),
-            ),
-          ],
-          if (hasLanguages) ...[
-            if (hasBio || hasDays) const SizedBox(height: AppSpacing.md),
-            const Text(
-              'Speaks',
-              style: TextStyle(
-                fontSize: AppFont.md,
-                fontWeight: AppFont.bold,
-                color: AppColors.textPrimary,
-              ),
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final language in mentor.languages)
-                  _ExpertiseChip(
-                    icon: Icons.translate_rounded,
-                    label: language,
-                  ),
-              ],
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _ExpertiseChip extends StatelessWidget {
-  const _ExpertiseChip({required this.icon, required this.label});
-  final IconData icon;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-      decoration: BoxDecoration(
-        color: AppColors.primaryLight,
-        borderRadius: BorderRadius.circular(AppRadius.full),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14, color: AppColors.primary),
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: AppFont.xs,
-              fontWeight: AppFont.semibold,
-              color: AppColors.primaryDark,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ReviewsSection extends ConsumerWidget {
-  const _ReviewsSection({required this.mentorId, required this.reviewCount});
-  final String mentorId;
-  final int reviewCount;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final reviewsAsync = ref.watch(mentorReviewsListProvider(mentorId));
+    // A story from the last 24 hours puts the ring on the photo, and tapping
+    // the photo plays it, like Instagram.
+    final storyLive = ref.watch(storiesByProvider(mentor.id).select(hasStory));
+    final isAspirant =
+        ref.watch(authControllerProvider).user?.role == UserRole.aspirant;
+    final bio = _clean(mentor.bio);
+    final chips = _chips;
+    final stats = [
+      ProfileStat('${mentor.studentsHelped ?? 0}', 'Students'),
+      if (mentor.rating == null)
+        const ProfileStat(
+          '',
+          'Rating',
+          emptyHint:
+              'No ratings yet. They appear after the first reviewed call.',
+        )
+      else
+        ProfileStat(
+          mentor.rating!.toStringAsFixed(1),
+          'Rating',
+          onTap: onOpenReviews,
+        ),
+      ProfileStat('${mentor.reviewCount}', 'Reviews', onTap: onOpenReviews),
+    ];
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 6, 20, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              GestureDetector(
+                key: const Key('mentor-photo'),
+                onTap: storyLive
+                    ? () => openStoryOf(
+                        context,
+                        ref,
+                        mentor.id,
+                        callsOn: isAspirant && mentor.isAvailable,
+                      )
+                    : null,
+                child: StoryAvatarRing(
+                  name: mentor.displayName,
+                  avatarUrl: mentor.avatarUrl,
+                  hasStory: storyLive,
+                  ring: _ring,
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(child: ProfileStatsRow(stats: stats)),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Flexible(
+                child: Text(
+                  mentor.displayName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 21,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ),
+              if (mentor.isVerified) ...[
+                const SizedBox(width: 6),
+                const Tooltip(
+                  message: 'Verified student',
+                  child: Icon(
+                    Icons.verified_rounded,
+                    size: 20,
+                    color: AppColors.verified,
+                  ),
+                ),
+              ],
+            ],
+          ),
+          if (bio != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              bio,
+              style: const TextStyle(
+                fontSize: 14.5,
+                height: 1.4,
+                color: AppColors.textPrimary,
+              ),
+            ),
+          ],
+          if (chips.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            ProfileChipWrap(chips: chips),
+          ],
+          _ActionArea(mentor: mentor),
+        ],
+      ),
+    );
+  }
+}
+
+/// Call status and the Chat / Call buttons. Chat and call are aspirant→mentor
+/// actions. A mentor viewing ANOTHER mentor gets Chat only (UNI-35) — the real
+/// call flow would run a Uniminutes balance check against a wallet that never
+/// funds calls — and sees no call status at all. Anyone else (an admin, or a
+/// mentor on their own page) sees the status but has nothing to tap.
+class _ActionArea extends ConsumerWidget {
+  const _ActionArea({required this.mentor});
+  final Mentor mentor;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final viewer = ref.watch(authControllerProvider).user;
+    final isAspirant = viewer?.role == UserRole.aspirant;
+    final isPeerMentor =
+        viewer?.role == UserRole.mentor && viewer?.id != mentor.id;
+    // The official Uniscope account never calls or chats (the server refuses it).
+    final canAct =
+        (isAspirant || isPeerMentor) && !(viewer?.isOfficial ?? false);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          reviewCount > 0 ? 'Reviews ($reviewCount)' : 'Reviews',
-          style: const TextStyle(
-            fontSize: AppFont.lg,
-            fontWeight: AppFont.extraBold,
-            color: AppColors.textPrimary,
-          ),
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        reviewsAsync.when(
-          loading: () =>
-              const Column(children: [SkeletonCard(), SkeletonCard()]),
-          error: (err, _) => const EmptyState(
-            icon: Icons.wifi_off_rounded,
-            title: 'Could not load reviews',
-            message: 'Pull to refresh to try again.',
-          ),
-          data: (reviews) => reviews.isEmpty
-              ? const EmptyState(
-                  icon: Icons.star_rounded,
-                  title: 'No reviews yet',
-                  message:
-                      'Reviews appear here after aspirants complete a session.',
-                )
-              : Column(
-                  children: [
-                    for (final review in reviews) _ReviewTile(review: review),
-                  ],
+        // Says what the Call button below will do: calls are stated intent,
+        // never "online" (chat is always open).
+        if (!isPeerMentor) ...[
+          const SizedBox(height: 12),
+          CallAvailabilityChip(isAvailable: mentor.isAvailable),
+        ],
+        if (canAct) ...[
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => startChatWithMentor(context, ref, mentor.id),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.primaryDark,
+                    side: const BorderSide(color: AppColors.primaryDark),
+                    minimumSize: const Size.fromHeight(42),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: const Icon(Icons.forum_rounded, size: 18),
+                  label: const Text(
+                    'Chat',
+                    style: TextStyle(fontWeight: AppFont.bold),
+                  ),
                 ),
-        ),
+              ),
+              if (!isPeerMentor) ...[
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: mentor.isAvailable
+                        ? () => showCallRequestSheet(
+                            context,
+                            ref,
+                            mentorId: mentor.id,
+                            mentorName: mentor.displayName,
+                            mentorWindows: mentor.availableDays,
+                          )
+                        : null,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.primaryDark,
+                      minimumSize: const Size.fromHeight(42),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    icon: const Icon(Icons.call_rounded, size: 18),
+                    label: Text(
+                      mentor.isAvailable ? 'Call' : 'Calls off',
+                      style: const TextStyle(fontWeight: AppFont.bold),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
       ],
+    );
+  }
+}
+
+/// The mentor's latest posts, so an aspirant can read how they think before
+/// booking.
+final _mentorPostsProvider = FutureProvider.autoDispose
+    .family<List<ScopePost>, String>((ref, mentorId) async {
+      final page = await ref
+          .watch(communityApiProvider)
+          .list(authorId: mentorId, limit: 24);
+      return page.posts;
+    });
+
+class _MentorPosts extends ConsumerWidget {
+  const _MentorPosts({super.key, required this.mentorId});
+  final String mentorId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return ref
+        .watch(_mentorPostsProvider(mentorId))
+        .when(
+          loading: () => const PostGridPlaceholder(),
+          error: (_, _) => const EmptyState(
+            icon: Icons.wifi_off_rounded,
+            title: 'Could not load posts',
+            message: 'Check your connection and try again.',
+          ),
+          data: (posts) => posts.isEmpty
+              ? const EmptyState(
+                  icon: Icons.edit_note_rounded,
+                  title: 'No posts yet',
+                  message: 'Their tips and answers will show up here.',
+                )
+              : GridView.builder(
+                  key: const ValueKey('mentor-posts'),
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: posts.length,
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 200,
+                    mainAxisSpacing: 10,
+                    crossAxisSpacing: 10,
+                    childAspectRatio: 0.9,
+                  ),
+                  itemBuilder: (_, i) => PostTile(post: posts[i]),
+                ),
+        );
+  }
+}
+
+class _MentorReviews extends ConsumerWidget {
+  const _MentorReviews({super.key, required this.mentorId});
+  final String mentorId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final reviewsAsync = ref.watch(mentorReviewsListProvider(mentorId));
+    return reviewsAsync.when(
+      loading: () => const Column(children: [SkeletonCard(), SkeletonCard()]),
+      error: (err, _) => const EmptyState(
+        icon: Icons.wifi_off_rounded,
+        title: 'Could not load reviews',
+        message: 'Check your connection and try again.',
+      ),
+      data: (reviews) => reviews.isEmpty
+          ? const EmptyState(
+              icon: Icons.star_rounded,
+              title: 'No reviews yet',
+              message:
+                  'Reviews appear here after aspirants complete a session.',
+            )
+          : Column(
+              children: [
+                for (final review in reviews) _ReviewTile(review: review),
+              ],
+            ),
     );
   }
 }
@@ -627,117 +670,6 @@ class _ReviewTile extends StatelessWidget {
             ),
           ],
         ],
-      ),
-    );
-  }
-}
-
-class _ActionBar extends ConsumerWidget {
-  const _ActionBar({required this.mentor});
-  final Mentor mentor;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    // Chat and call are aspirant→mentor actions. A mentor viewing ANOTHER
-    // mentor gets Chat only — there is no Call option at all (the real call
-    // flow would run a Uniminutes balance check against a wallet that never
-    // funds calls). Anyone else (an admin, or a mentor on their own profile)
-    // has nothing to do down here: hide the whole bar.
-    final viewer = ref.watch(authControllerProvider).user;
-    final isAspirant = viewer?.role == UserRole.aspirant;
-    final isPeerMentor =
-        viewer?.role == UserRole.mentor && viewer?.id != mentor.id;
-    if (!isAspirant && !isPeerMentor) return const SizedBox.shrink();
-    // The official Uniscope account never calls or chats (the server refuses it).
-    if (viewer?.isOfficial ?? false) return const SizedBox.shrink();
-
-    return Container(
-      decoration: const BoxDecoration(
-        color: AppColors.surface,
-        border: Border(top: BorderSide(color: AppColors.border)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.md,
-            AppSpacing.sm,
-            AppSpacing.md,
-            AppSpacing.sm,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () =>
-                          startChatWithMentor(context, ref, mentor.id),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.primary,
-                        side: const BorderSide(color: AppColors.primary),
-                        padding: const EdgeInsets.symmetric(vertical: 13),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(AppRadius.md),
-                        ),
-                      ),
-                      icon: const Icon(Icons.forum_rounded, size: 18),
-                      label: const Text(
-                        'Chat',
-                        style: TextStyle(fontWeight: AppFont.bold),
-                      ),
-                    ),
-                  ),
-                  // No Call option when a mentor views another mentor.
-                  if (!isPeerMentor) ...[
-                    const SizedBox(width: AppSpacing.sm),
-                    Expanded(
-                      child: FilledButton.icon(
-                        onPressed: mentor.isAvailable
-                            ? () => showCallRequestSheet(
-                                context,
-                                ref,
-                                mentorId: mentor.id,
-                                mentorName: mentor.displayName,
-                                mentorWindows: mentor.availableDays,
-                              )
-                            : null,
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.primary,
-                          padding: const EdgeInsets.symmetric(vertical: 13),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(AppRadius.md),
-                          ),
-                        ),
-                        icon: const Icon(Icons.call_rounded, size: 18),
-                        label: Text(
-                          mentor.isAvailable ? 'Call' : 'Calls off',
-                          style: const TextStyle(fontWeight: AppFont.bold),
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-              // Explains the disabled Call button at the exact moment it's
-              // confusing, and makes the model explicit: chat never depends
-              // on availability, calls do.
-              if (!isPeerMentor && !mentor.isAvailable) ...[
-                const SizedBox(height: AppSpacing.xs),
-                const Text(
-                  "This mentor isn't taking call bookings right now. "
-                  'You can still message them anytime.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: AppFont.xs,
-                    color: AppColors.textMuted,
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
       ),
     );
   }

@@ -76,11 +76,13 @@ class CommunityApi {
   }
 
   /// One page of the feed, newest first. [mine] and [saved] narrow it to the
-  /// viewer's own or saved posts.
+  /// viewer's own or saved posts; [authorId] to one mentor's posts.
   Future<({List<ScopePost> posts, String? next})> list({
     PostType? type,
     bool saved = false,
     bool mine = false,
+    String? authorId,
+    int? limit,
     String? cursor,
   }) =>
       _guard(() async {
@@ -88,6 +90,8 @@ class CommunityApi {
           if (type != null) 'type': type.wire,
           if (saved) 'saved': 'true',
           if (mine) 'mine': 'true',
+          'author': ?authorId,
+          'limit': ?limit,
           'cursor': ?cursor,
         });
         final data = res.data!;

@@ -6,320 +6,448 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/network/college_wishlist_api.dart';
-import '../home/feed/community_feed_controller.dart' show FeedFilter;
-import 'profile_hero.dart';
-import '../home/feed/community_post_list.dart' show CommunityPostsPage;
-import '../../core/referrals/referral_nudges.dart';
-import '../../core/sharing/share_impact_nudge.dart';
 import '../../core/network/university_reviews_api.dart'
     show hasReviewedUniversityProvider;
 import '../../core/network/users_api.dart';
 import '../../core/network/wishlist_api.dart';
+import '../../core/referrals/referral_nudges.dart';
+import '../../core/sharing/share_impact_nudge.dart';
 import '../../core/theme/app_theme.dart';
 import '../../state/auth_controller.dart';
 import '../../widgets/app_widgets.dart';
+import '../home/feed/community_feed_controller.dart'
+    show FeedFilter, communityFeedProvider;
+import '../home/feed/compose_fab.dart' show composeFromHome;
+import '../home/feed/mentor_stories.dart'
+    show hasStory, openOwnStory, ownStoriesProvider;
+import '../home/feed/scope_post.dart' show PostType;
+import '../home/mentor_home_screen.dart' show mentorDashboardStatsProvider;
+import '../sessions/session_list_screen.dart' show sessionsListProvider;
 import '../sharing/impact/share_impact_screen.dart';
 import '../universities/university_review_screen.dart'
     show CollegeReviewPromptBanner, openUniversityReview;
+import '../wallet/wallet_screen.dart' show walletBalanceProvider;
+import 'profile_page_parts.dart';
 
-(String, Color) _verificationPresentation(String? status) {
+String? _verificationLabel(String? status) {
   switch (status) {
     case 'VERIFIED':
-      return ('Verified', AppColors.verified);
+      return null;
     case 'SUBMITTED':
     case 'UNDER_REVIEW':
-      return ('Pending review', AppColors.info);
+      return 'Pending review';
     case 'REJECTED':
-      return ('Resubmit needed', AppColors.error);
+      return 'Resubmit needed';
     default:
-      return ('Unverified', AppColors.warning);
+      return 'Unverified';
   }
 }
 
-class ProfileHomeScreen extends ConsumerWidget {
+Color _verificationColor(String? status) {
+  switch (status) {
+    case 'SUBMITTED':
+    case 'UNDER_REVIEW':
+      return AppColors.info;
+    case 'REJECTED':
+      return AppColors.error;
+    default:
+      return AppColors.warning;
+  }
+}
+
+/// Pull down on the Profile: reload everything the page shows. One failed
+/// request must not stop the others, so errors are swallowed here (each
+/// card already has its own way of showing "could not load").
+Future<void> _refreshProfile(WidgetRef ref, {required bool isMentor}) async {
+  Future<void> quiet(Future<Object?> f) async {
+    try {
+      await f;
+    } catch (_) {}
+  }
+
+  await Future.wait([
+    quiet(ref.refresh(myProfileProvider.future)),
+    quiet(ref.refresh(walletBalanceProvider.future)),
+    quiet(ref.refresh(sessionsListProvider.future)),
+    if (isMentor) quiet(ref.refresh(mentorDashboardStatsProvider.future)),
+    quiet(ref.read(communityFeedProvider(FeedFilter.mine).notifier).refresh()),
+    quiet(ref.read(communityFeedProvider(FeedFilter.saved).notifier).refresh()),
+  ]);
+}
+
+class ProfileHomeScreen extends ConsumerStatefulWidget {
   const ProfileHomeScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ProfileHomeScreen> createState() => _ProfileHomeScreenState();
+}
+
+class _ProfileHomeScreenState extends ConsumerState<ProfileHomeScreen> {
+  int _tab = 0; // 0 = my posts, 1 = saved
+  final _scroll = ScrollController();
+  final _tabsKey = GlobalKey();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  /// Switch the My posts / Saved tab and bring the grid into view. A number
+  /// under the photo (Sparks, Saved…) and the shortlist tiles both use this.
+  void _openTab(int tab) {
+    setState(() => _tab = tab);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _tabsKey.currentContext;
+      if (ctx == null || !mounted) return;
+      Scrollable.ensureVisible(
+        ctx,
+        duration: const Duration(milliseconds: 320),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final user = ref.watch(authControllerProvider).user;
     final myProfileAsync = ref.watch(myProfileProvider);
     final displayName = (user?.displayName.isNotEmpty ?? false)
         ? user!.displayName
         : 'Student';
     final isMentor = user?.role == UserRole.mentor;
+    // The official Uniscope account has no wallet, no calls and no referrals.
     final isOfficial = user?.isOfficial ?? false;
-    final roleLabel = isOfficial
-        ? 'Official Uniscope account'
-        : (isMentor ? 'Mentor' : 'Aspirant');
     final savedColleges = ref.watch(savedCollegeIdsProvider).value?.length ?? 0;
     final savedMentors = ref.watch(savedMentorIdsProvider).value?.length ?? 0;
     // Verification proves a mentor's college identity to aspirants booking
     // them — aspirants aren't vetted for anything, so this whole section
     // (status chip + Get Verified prompt) only applies to mentors.
     final verificationStatus = myProfileAsync.asData?.value.verificationStatus;
-    final (statusLabel, statusColor) = _verificationPresentation(
-      verificationStatus,
-    );
     final isVerified = verificationStatus == 'VERIFIED';
     final profile = myProfileAsync.asData?.value;
+    // Until the profile arrives, the bio and the "Next" card would point at
+    // things the person may already have done, so they wait with a grey bar.
+    final profileLoading = profile == null && myProfileAsync.isLoading;
+    // A story from the last 24 hours puts a ring on the photo; tapping it plays
+    // the story (the camera badge still changes the photo).
+    final ownStory = ref.watch(ownStoriesProvider.select(hasStory));
 
-    final heroSubtitle = [
-      if (isMentor) profile?.universityName,
-      if (isMentor) profile?.stream,
-    ].whereType<String>().where((s) => s.isNotEmpty).join(' · ');
+    // "Your Scope": the next things that make this profile stand out.
+    final hasPosted = ref
+        .watch(communityFeedProvider(FeedFilter.mine))
+        .posts
+        .isNotEmpty;
+    final universityId = profile?.universityId;
+    final reviewed =
+        isMentor &&
+        universityId != null &&
+        (ref.watch(hasReviewedUniversityProvider(universityId)).asData?.value ??
+            false);
+    final sessionCount = isMentor
+        ? ref
+                  .watch(mentorDashboardStatsProvider)
+                  .asData
+                  ?.value
+                  .totalSessionsCount ??
+              0
+        : ref.watch(sessionsListProvider).asData?.value.length ?? 0;
+    VoidCallback shareFirstPost() =>
+        () => composeFromHome(context, ref, type: PostType.tip);
+    final scopeSteps = isMentor
+        ? [
+            ScopeStep(
+              label: 'Get verified',
+              hint: 'Upload your college ID so aspirants can trust you.',
+              done: isVerified,
+              onTap: () => context.go('/profile/verification'),
+            ),
+            ScopeStep(
+              label: 'Review your college',
+              hint: 'Share what it is really like. It also switches Calls on.',
+              done: reviewed,
+              onTap: !isVerified || universityId == null
+                  ? () => context.go('/profile/verification')
+                  : () => openUniversityReview(
+                      context,
+                      ref,
+                      universityId: universityId,
+                      universityName: profile?.universityName ?? 'Your college',
+                      asMentorOwnCollege: true,
+                    ),
+            ),
+            ScopeStep(
+              label: 'Turn on Calls',
+              hint: 'Use the switch below to start earning from calls.',
+              done: profile?.isMentorAvailable ?? false,
+            ),
+            ScopeStep(
+              label: 'Add your UPI ID',
+              hint: 'You need it to withdraw your earnings.',
+              done: (profile?.upiId ?? '').isNotEmpty,
+              onTap: () => context.go('/profile/edit'),
+            ),
+            ScopeStep(
+              label: 'Share your first post',
+              hint: 'A Tip or an Insight helps aspirants get to know you.',
+              done: hasPosted,
+              onTap: shareFirstPost(),
+            ),
+            ScopeStep(
+              label: 'Complete your first session',
+              hint: 'It happens when an aspirant chats with or books you.',
+              done: sessionCount > 0,
+            ),
+          ]
+        : [
+            ScopeStep(
+              label: 'Pick your stream',
+              hint: 'So we can suggest the right mentors and colleges.',
+              done: (profile?.stream ?? '').isNotEmpty,
+              onTap: () => context.go('/profile/edit'),
+            ),
+            ScopeStep(
+              label: 'Save a college',
+              hint: 'Tap the heart on a college you like.',
+              done: savedColleges > 0,
+              onTap: () => context.go('/colleges'),
+            ),
+            ScopeStep(
+              label: 'Save a mentor',
+              hint: 'Keep mentors you want to talk to.',
+              done: savedMentors > 0,
+              onTap: () => context.go('/mentors'),
+            ),
+            ScopeStep(
+              label: 'Talk to a mentor',
+              hint: 'Send a message or book a short call.',
+              done: sessionCount > 0,
+              onTap: () => context.go('/mentors'),
+            ),
+            ScopeStep(
+              label: 'Share your first post',
+              hint: 'Ask a question or share what you learned.',
+              done: hasPosted,
+              onTap: shareFirstPost(),
+            ),
+          ];
+    const green = (Color(0xFFE1F5EE), Color(0xFF085041));
+    const purple = (Color(0xFFEEEDFE), Color(0xFF3C3489));
+    const amber = (Color(0xFFFAEEDA), Color(0xFF633806));
+    const blue = (Color(0xFFE6F1FB), Color(0xFF0C447C));
+    String? nonEmpty(String? v) => (v == null || v.trim().isEmpty) ? null : v;
+    final languages = (profile?.languages.isNotEmpty ?? false)
+        ? profile!.languages.join(', ')
+        : nonEmpty(profile?.preferredLanguage);
+    final fieldLine = [
+      nonEmpty(profile?.stream),
+      nonEmpty(profile?.qualification),
+      nonEmpty(profile?.specialization),
+    ].whereType<String>().map((e) => e.trim()).join(' \u00b7 ');
+    final chips = <ProfileChip>[
+      if (isMentor) ...[
+        if (nonEmpty(profile?.universityName) != null)
+          ProfileChip(
+            profile!.universityName!,
+            green.$1,
+            green.$2,
+            Icons.school_rounded,
+          ),
+        // Field, degree and specialization in one chip ("Medical · MD ·
+        // Paediatrics"): what an aspirant sees first when choosing a mentor.
+        if (fieldLine.isNotEmpty) ProfileChip(fieldLine, purple.$1, purple.$2),
+        if (languages != null)
+          ProfileChip(languages, amber.$1, amber.$2, Icons.translate_rounded),
+        if (nonEmpty(profile?.preferredMentorshipTiming) != null)
+          ProfileChip(
+            profile!.preferredMentorshipTiming!,
+            blue.$1,
+            blue.$2,
+            Icons.schedule_rounded,
+          ),
+      ] else ...[
+        ProfileChip('Aspirant', green.$1, green.$2),
+        if (nonEmpty(profile?.stream) != null)
+          ProfileChip(profile!.stream!, purple.$1, purple.$2),
+        if (nonEmpty(profile?.qualification) != null)
+          ProfileChip(profile!.qualification!, amber.$1, amber.$2),
+        // The goal: what they are aiming for.
+        if (nonEmpty(profile?.courseInterested) != null)
+          ProfileChip(
+            'Target: ${profile!.courseInterested!.trim()}',
+            blue.$1,
+            blue.$2,
+            Icons.flag_outlined,
+          ),
+      ],
+    ];
+    final mine = ref.watch(communityFeedProvider(FeedFilter.mine));
+    final savedPostsState = ref.watch(communityFeedProvider(FeedFilter.saved));
+    final sparks = mine.posts.fold<int>(
+      0,
+      (a, p) => a + p.counts.values.fold<int>(0, (x, y) => x + y),
+    );
+    final more = mine.next != null ? '+' : '';
+    final dashAsync = isMentor ? ref.watch(mentorDashboardStatsProvider) : null;
+    final dash = dashAsync?.asData?.value;
+    final savedAll = savedPostsState.posts.length;
+    final stats = isMentor
+        ? [
+            ProfileStat(
+              '${dash?.totalSessionsCount ?? 0}',
+              'Calls',
+              onTap: () => context.go('/chats'),
+            ),
+            dash?.rating == null
+                ? const ProfileStat(
+                    '',
+                    'Rating',
+                    emptyHint: 'Ratings appear after your first reviewed call.',
+                  )
+                : ProfileStat(
+                    dash!.rating!.toStringAsFixed(1),
+                    'Rating',
+                    onTap: () => context.push('/profile/reviews'),
+                  ),
+            ProfileStat('$sparks$more', 'Sparks', onTap: () => _openTab(0)),
+          ]
+        : [
+            ProfileStat(
+              '${mine.posts.length}$more',
+              'Posts',
+              onTap: () => _openTab(0),
+            ),
+            ProfileStat('$sparks$more', 'Sparks', onTap: () => _openTab(0)),
+            ProfileStat('$savedAll', 'Saved', onTap: () => _openTab(1)),
+          ];
+    final menuDot =
+        ref.watch(referralIsNewProvider) ||
+        (isMentor && ref.watch(shareImpactIsNewProvider));
+
+    // Tall enough for the switch at the user's text size.
+    final tabBarExtent =
+        (46 + MediaQuery.textScalerOf(context).scale(13) * 1.25).ceilToDouble();
 
     return Scaffold(
       backgroundColor: AppColors.background,
-      appBar: GradientAppBar(
-        // The aspirant profile has no logo chip (explicit request); the
-        // mentor profile and the other main tabs do.
-        leading: isMentor ? const AppBarLogo() : null,
-        title: const Text('Profile'),
-      ),
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: [
-            Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.md,
-                  0,
-                  AppSpacing.md,
-                  AppSpacing.md,
+      body: RefreshIndicator(
+        color: AppColors.primary,
+        onRefresh: () => _refreshProfile(ref, isMentor: isMentor),
+        child: CustomScrollView(
+          controller: _scroll,
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            SliverToBoxAdapter(
+              child: ProfileHeader(
+                name: displayName,
+                avatarUrl: profile?.avatarUrl,
+                hasStory: ownStory,
+                onStoryTap: () => openOwnStory(context, ref),
+                loading: profileLoading,
+                isMentor: isMentor,
+                isVerified: isVerified,
+                statusLabel: isMentor && profile != null
+                    ? _verificationLabel(verificationStatus)
+                    : null,
+                statusColor: _verificationColor(verificationStatus),
+                onStatusTap: () => context.go('/profile/verification'),
+                chips: chips.take(isMentor ? 3 : 4).toList(),
+                bio: profile?.bio,
+                uniqueId: profile?.uniqueId,
+                menuDot: menuDot,
+                onMenu: () => showProfileMenu(context, ref),
+                onEditAvatar: () => context.push('/profile/avatar'),
+                onEdit: () => context.go('/profile/edit'),
+                onEditBio: () => showBioSheet(context, current: profile?.bio),
+                stats: stats,
+                onShare: () => shareProfile(
+                  context,
+                  ref,
+                  name: displayName,
+                  isMentor: isMentor,
                 ),
+                secondaryLabel: isOfficial
+                    ? 'Settings'
+                    : isMentor
+                    ? 'Share your impact'
+                    : 'Refer and earn',
+                onSecondary: isOfficial
+                    ? () => context.go('/profile/settings')
+                    : isMentor
+                    ? () => Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          builder: (_) => const ShareImpactScreen(),
+                        ),
+                      )
+                    : () => context.push('/profile/referrals'),
+              ),
+            ),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.md,
+                AppSpacing.md,
+                AppSpacing.md,
+                0,
+              ),
+              sliver: SliverToBoxAdapter(
                 child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    ProfileHero(
-                      name: displayName,
-                      avatarUrl: myProfileAsync.asData?.value.avatarUrl,
-                      uniqueId: myProfileAsync.asData?.value.uniqueId,
-                      subtitle: heroSubtitle,
-                      onEditAvatar: () => context.push('/profile/avatar'),
-                      chips: [
-                        HeroChip(label: roleLabel),
-                        if (isMentor)
-                          HeroChip(label: statusLabel, dot: statusColor),
-                      ],
-                    ),
+                    NextStepCard(steps: scopeSteps, loading: profileLoading),
                     if (isMentor) ...[
-                      const SizedBox(height: AppSpacing.md),
                       const CollegeReviewPromptBanner(),
-                      const MentorAvailabilityCard(),
-                    ] else ...[
-                      const SizedBox(height: AppSpacing.md),
-                      AppCard(
-                        padding: const EdgeInsets.symmetric(
-                          vertical: AppSpacing.sm,
-                        ),
-                        child: Row(
-                          children: [
-                            _Stat(
-                              value: '$savedColleges',
-                              label: 'Saved Colleges',
-                              onTap: () => context.push('/colleges/saved'),
-                            ),
-                            const _StatDivider(),
-                            _Stat(
-                              value: '$savedMentors',
-                              label: 'Saved Mentors',
-                              onTap: () => context.push('/mentors/saved'),
-                            ),
-                          ],
-                        ),
-                      ),
+                      // Before verification the "Next: Get verified" line above
+                      // already says it, so the call switch (locked until then)
+                      // only appears once there is something to switch.
+                      if (profile == null || isVerified) ...[
+                        const MentorAvailabilityCard(),
+                        const SizedBox(height: 12),
+                      ],
                     ],
-                    const SizedBox(height: AppSpacing.md),
-                    AppCard(
-                      padding: EdgeInsets.zero,
-                      child: Column(
-                        children: [
-                          _MenuRow(
-                            icon: Icons.edit_rounded,
-                            label: 'Profile Details',
-                            onTap: () => context.go('/profile/edit'),
-                          ),
-                          _MenuRow(
-                            icon: Icons.article_outlined,
-                            label: 'My posts',
-                            onTap: () => CommunityPostsPage.open(
-                              context,
-                              FeedFilter.mine,
-                            ),
-                          ),
-                          _MenuRow(
-                            icon: Icons.bookmark_border_rounded,
-                            label: 'Saved posts',
-                            onTap: () => CommunityPostsPage.open(
-                              context,
-                              FeedFilter.saved,
-                            ),
-                          ),
-                          if (isMentor)
-                            _MenuRow(
-                              icon: Icons.verified_user_rounded,
-                              label: 'Verification',
-                              onTap: () => context.go('/profile/verification'),
-                            ),
-                          if (isMentor)
-                            _MenuRow(
-                              icon: Icons.star_rounded,
-                              label: 'Your Reviews',
-                              onTap: () => context.push('/profile/reviews'),
-                            ),
-                          if (isMentor)
-                            _MenuRow(
-                              icon: Icons.ios_share_rounded,
-                              label: 'Share your impact',
-                              tag: ref.watch(shareImpactIsNewProvider)
-                                  ? 'NEW'
-                                  : null,
-                              onTap: () => Navigator.of(context).push<void>(
-                                MaterialPageRoute(
-                                  builder: (_) => const ShareImpactScreen(),
-                                ),
-                              ),
-                            ),
-                          // Only a VERIFIED mentor has a real, id-checked
-                          // universityId (see VerificationService.review's
-                          // link) — that's also exactly the same eligibility
-                          // the backend enforces for posting a review of it
-                          // (see UniversityReviewsService.create). The row
-                          // always shows for a mentor now (2026-09-07, per
-                          // request) rather than disappearing until eligible
-                          // — a locked row with a lock glyph explains why
-                          // instead of the feature looking simply missing;
-                          // tapping it early routes to Verification instead
-                          // of a form that would just 403.
-                          if (isMentor)
-                            Builder(
-                              builder: (context) {
-                                final universityId =
-                                    myProfileAsync.asData?.value.universityId;
-                                final canReview =
-                                    isVerified && universityId != null;
-                                // A review is write-once — once posted the row
-                                // reads "Reviewed" and does nothing.
-                                final alreadyReviewed =
-                                    canReview &&
-                                    (ref
-                                            .watch(
-                                              hasReviewedUniversityProvider(
-                                                universityId,
-                                              ),
-                                            )
-                                            .asData
-                                            ?.value ??
-                                        false);
-                                return _MenuRow(
-                                  icon: Icons.rate_review_rounded,
-                                  label: alreadyReviewed
-                                      ? 'Your College Review'
-                                      : 'Rate Your College',
-                                  locked: !canReview,
-                                  subtitle: alreadyReviewed
-                                      ? 'Tap to view what you submitted'
-                                      : canReview
-                                      ? null
-                                      : !isVerified
-                                      ? 'Verify your account first'
-                                      : 'No college linked to your account yet',
-                                  onTap: canReview
-                                      ? () => openUniversityReview(
-                                          context,
-                                          ref,
-                                          universityId: universityId,
-                                          universityName:
-                                              myProfileAsync
-                                                  .asData
-                                                  ?.value
-                                                  .universityName ??
-                                              'Your college',
-                                          asMentorOwnCollege: true,
-                                        )
-                                      : !isVerified
-                                      ? () =>
-                                            context.go('/profile/verification')
-                                      : () => showAppSnackBar(
-                                          context,
-                                          'No college is linked to your account — message support to get this fixed.',
-                                        ),
-                                );
-                              },
-                            ),
-                          // Mentors already have Wallet as the top-level
-                          // "Earnings" tab — this row is aspirant-only, since
-                          // the Mentors tab took over that slot in the
-                          // aspirant bottom nav.
-                          if (user?.role != UserRole.mentor && !isOfficial)
-                            _MenuRow(
-                              icon: Icons.account_balance_wallet_rounded,
-                              label: 'Wallet',
-                              onTap: () => context.go('/wallet'),
-                            ),
-                          // UNI-43 Refer & Earn — both roles, on the main
-                          // Profile menu (not inside Settings).
-                          if (!isOfficial)
-                            _MenuRow(
-                            icon: Icons.card_giftcard_rounded,
-                            label: 'Refer and earn',
-                            subtitle: isMentor
-                                ? 'Earn ₹50 for every PG mentor you invite'
-                                : 'Earn 5 Uniminutes for every PG mentor you invite',
-                            tag: ref.watch(referralIsNewProvider)
-                                ? 'NEW'
-                                : null,
-                            onTap: () => context.push('/profile/referrals'),
-                          ),
-                          _MenuRow(
-                            icon: Icons.settings_rounded,
-                            label: 'Settings',
-                            onTap: () => context.go('/profile/settings'),
-                          ),
-                          // Same support chat the Sessions tab's "Need
-                          // help?" banner opens (SupportChatScreen, lazily
-                          // provisioned per user) — just a second entry
-                          // point, not a separate support system. Available
-                          // to both roles.
-                          _MenuRow(
-                            icon: Icons.support_agent_rounded,
-                            label: 'Need Help?',
-                            onTap: () => context.push('/help'),
-                            isLast: true,
-                          ),
-                        ],
+                    if (!isOfficial) ...[
+                      // A mentor's earnings and Withdraw live in the Wallet
+                      // tab; only a student's Uniminute balance is shown here.
+                      if (!isMentor) const MoneyCard(),
+                      UpcomingCallCard(isMentor: isMentor),
+                    ],
+                    // The mentor's reviews, once the numbers are in (a failed
+                    // load simply hides the card).
+                    if (isMentor &&
+                        !isOfficial &&
+                        (dash != null ||
+                            ((dashAsync?.isLoading ?? false) &&
+                                !(dashAsync?.hasError ?? false))))
+                      PublicProfileCard(
+                        loaded: dash != null,
+                        rating: dash?.rating,
+                        reviewCount: dash?.reviewCount ?? 0,
+                        onReviews: () => context.push('/profile/reviews'),
                       ),
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    AppCard(
-                      padding: EdgeInsets.zero,
-                      onTap: () =>
-                          ref.read(authControllerProvider.notifier).logout(),
-                      child: const Padding(
-                        padding: EdgeInsets.all(AppSpacing.md),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.logout_rounded,
-                              size: 20,
-                              color: AppColors.error,
-                            ),
-                            SizedBox(width: AppSpacing.md),
-                            Text(
-                              'Log Out',
-                              style: TextStyle(
-                                fontSize: AppFont.md,
-                                color: AppColors.error,
-                                fontWeight: AppFont.bold,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.xl),
                   ],
                 ),
+              ),
+            ),
+            // The switch stays stuck to the top while the grid scrolls.
+            SliverToBoxAdapter(child: SizedBox(key: _tabsKey, height: 0)),
+            SliverPersistentHeader(
+              pinned: true,
+              delegate: ProfileTabsBarDelegate(
+                extent: tabBarExtent,
+                child: ProfileTabsBar(
+                  tab: _tab,
+                  onChanged: (i) => setState(() => _tab = i),
+                ),
+              ),
+            ),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.md,
+                12,
+                AppSpacing.md,
+                AppSpacing.xl,
+              ),
+              sliver: SliverToBoxAdapter(
+                child: ProfileTabsBody(isMentor: isMentor, tab: _tab),
               ),
             ),
           ],
@@ -482,22 +610,25 @@ class _MentorAvailabilityCardState
             ],
           ),
           const SizedBox(height: AppSpacing.xs),
-          Text(
-            !isVerified
-                ? 'Students can already find and message you. Verify your '
-                      'identity to start accepting paid calls and earning too.'
-                : reviewGateOpen
-                ? 'Students can always message you. Add a review of your '
-                      'college to unlock paid call bookings — it takes a minute '
-                      'and helps future applicants.'
-                : 'Students can always message you. This only controls whether '
-                      'they can book a paid call — it stays on until you turn '
-                      'it off yourself.',
-            style: const TextStyle(
-              fontSize: AppFont.xs,
-              color: AppColors.textSecondary,
+          // Until the profile arrives we cannot tell whether this mentor is
+          // verified, so the explanation waits instead of saying "verify".
+          if (!firstLoad)
+            Text(
+              !isVerified
+                  ? 'Students can already find and message you. Verify your '
+                        'identity to start accepting paid calls and earning too.'
+                  : reviewGateOpen
+                  ? 'Students can always message you. Add a review of your '
+                        'college to unlock paid call bookings — it takes a minute '
+                        'and helps future applicants.'
+                  : 'Students can always message you. This only controls whether '
+                        'they can book a paid call — it stays on until you turn '
+                        'it off yourself.',
+              style: const TextStyle(
+                fontSize: AppFont.xs,
+                color: AppColors.textSecondary,
+              ),
             ),
-          ),
           if (!firstLoad && !isVerified) ...[
             const SizedBox(height: AppSpacing.xs),
             GestureDetector(
@@ -526,172 +657,6 @@ class _MentorAvailabilityCardState
             ),
           ],
         ],
-      ),
-    );
-  }
-}
-
-class _Stat extends StatelessWidget {
-  const _Stat({required this.value, required this.label, this.onTap});
-  final String value;
-  final String label;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(AppRadius.sm),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-          child: Column(
-            children: [
-              Text(
-                value,
-                style: const TextStyle(
-                  fontSize: AppFont.xl,
-                  fontWeight: AppFont.extraBold,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                label,
-                style: const TextStyle(
-                  fontSize: AppFont.xs,
-                  color: AppColors.textSecondary,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _StatDivider extends StatelessWidget {
-  const _StatDivider();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(width: 1, height: 36, color: AppColors.border);
-  }
-}
-
-class _MenuRow extends StatelessWidget {
-  const _MenuRow({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-    this.isLast = false,
-    this.subtitle,
-    this.locked = false,
-    this.tag,
-  });
-
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-  final bool isLast;
-
-  /// A small highlighted tag before the chevron, e.g. "NEW".
-  final String? tag;
-
-  /// Shown under the label — e.g. "Verify your account first" while [locked].
-  final String? subtitle;
-
-  /// Renders the row dimmed with a lock glyph instead of the usual chevron.
-  /// The row still handles [onTap] — a locked row explains why rather than
-  /// disappearing, so the feature isn't invisible before it unlocks.
-  final bool locked;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.md,
-          vertical: 14,
-        ),
-        decoration: BoxDecoration(
-          border: isLast
-              ? null
-              : const Border(bottom: BorderSide(color: AppColors.border)),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                color: locked
-                    ? AppColors.textMuted.withValues(alpha: 0.12)
-                    : AppColors.primaryLight,
-                shape: BoxShape.circle,
-              ),
-              child: Icon(
-                icon,
-                size: 17,
-                color: locked ? AppColors.textMuted : AppColors.primary,
-              ),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: AppFont.md,
-                      fontWeight: AppFont.medium,
-                      color: locked
-                          ? AppColors.textMuted
-                          : AppColors.textPrimary,
-                    ),
-                  ),
-                  if (subtitle != null) ...[
-                    const SizedBox(height: 1),
-                    Text(
-                      subtitle!,
-                      style: const TextStyle(
-                        fontSize: AppFont.xs,
-                        color: AppColors.textMuted,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            if (tag != null) ...[
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                decoration: BoxDecoration(
-                  color: AppColors.accent,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  tag!,
-                  style: const TextStyle(
-                    fontSize: 10,
-                    fontWeight: AppFont.bold,
-                    letterSpacing: 0.8,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-            ],
-            Icon(
-              locked ? Icons.lock_outline_rounded : Icons.chevron_right_rounded,
-              size: locked ? 18 : 22,
-              color: AppColors.textMuted,
-            ),
-          ],
-        ),
       ),
     );
   }

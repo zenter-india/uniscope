@@ -61,10 +61,12 @@ export class CommunityController {
     @Query('type') type?: string,
     @Query('saved') saved?: string,
     @Query('mine') mine?: string,
+    @Query('author', new ParseUUIDPipe({ optional: true })) author?: string,
     @Query('cursor') cursor?: string,
     @Query('limit') limit?: string,
   ) {
     return this.service.listPosts(user.sub, {
+      authorId: author,
       type: POST_TYPES.includes(type as CommunityPostType)
         ? (type as CommunityPostType)
         : undefined,
