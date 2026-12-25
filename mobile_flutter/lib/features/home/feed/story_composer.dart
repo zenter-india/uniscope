@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/community_api.dart';
@@ -29,12 +30,13 @@ Future<ScopePost?> showStoryComposer(
 /// Scope, Midnight, Black, White, Sunrise, Ocean.
 const _storyThemes = [0, 1, 7, 8, 2, 6];
 
-/// The story line's text box: the size characters are hidden and sized words
-/// show in proportion, so what you type matches the card above.
-class _LineController extends TextEditingController {
-  // A gentle range (13 to 20) so the box stays tidy; the card above shows
-  // the real sizes.
-  static double boxPx(int level) => 13.0 + level * 0.8;
+/// The story line, typed straight onto the story card: the size characters
+/// are hidden and every word shows at the size and colour the card draws it,
+/// so what you type is what people will see. The card sets [theme] and
+/// [sizeOf] each time it builds.
+class StoryLineController extends TextEditingController {
+  ScopeTheme? theme;
+  double Function(int level)? sizeOf;
 
   @override
   TextSpan buildTextSpan({
@@ -46,9 +48,9 @@ class _LineController extends TextEditingController {
     children: scopeSpans(
       text,
       style ?? const TextStyle(),
-      kScopeThemes.first,
+      theme ?? kScopeThemes.first,
       showMarks: true,
-      sizeOf: boxPx,
+      sizeOf: sizeOf,
     ),
   );
 }
@@ -76,7 +78,8 @@ class _StoryComposerState extends ConsumerState<_StoryComposer>
 
   /// The text colour (an index into [kInkChoices]; 0 = the colour's own).
   int _ink = 0;
-  final _line = _LineController();
+  final _line = StoryLineController();
+  final _lineFocus = FocusNode();
   PostFont _font = PostFont.classic;
 
   /// The size of the whole line (see [sizePx]); single words can differ.
@@ -94,6 +97,7 @@ class _StoryComposerState extends ConsumerState<_StoryComposer>
   void dispose() {
     detach();
     _line.dispose();
+    _lineFocus.dispose();
     super.dispose();
   }
 
@@ -218,54 +222,52 @@ class _StoryComposerState extends ConsumerState<_StoryComposer>
                         padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
                         child: SizedBox(
                           height: cardH,
-                          child: AspectRatio(
-                            aspectRatio: 9 / 12.5,
-                            child: StoryMomentCard(
-                              moment: _moment,
-                              colors: theme.colors,
-                              ink: theme.ink,
-                              font: _font,
-                              level: _level,
-                              placeholder: 'What is on your mind?',
+                          // Tap anywhere on the card to write on it.
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: _lineFocus.requestFocus,
+                            child: AspectRatio(
+                              aspectRatio: 9 / 12.5,
+                              child: StoryMomentCard(
+                                moment: _moment,
+                                colors: theme.colors,
+                                ink: theme.ink,
+                                font: _font,
+                                level: _level,
+                                placeholder: 'What is on your mind?',
+                                editor: _line,
+                                editorFocus: _lineFocus,
+                                editorFormatters: [
+                                  RichInputFormatter(maxVisible: kStoryLineMax),
+                                ],
+                                onEdited: (_) => setState(() => _error = null),
+                              ),
                             ),
                           ),
                         ),
                       ),
                       Expanded(
                         child: ListView(
-                          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                          keyboardDismissBehavior:
+                              ScrollViewKeyboardDismissBehavior.onDrag,
                           padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
                           children: [
-                            TextField(
-                              controller: _line,
-                              inputFormatters: [
-                                RichInputFormatter(maxVisible: kStoryLineMax),
+                            Row(
+                              children: [
+                                const Expanded(child: _Label('Font and size')),
+                                if (_line.text.isNotEmpty)
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 8),
+                                    child: Text(
+                                      '${visibleLength(_line.text)}/$kStoryLineMax',
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: AppColors.textMuted,
+                                      ),
+                                    ),
+                                  ),
                               ],
-                              maxLines: 4,
-                              minLines: 1,
-                              textCapitalization: TextCapitalization.sentences,
-                              onChanged: (_) => setState(() => _error = null),
-                              // The box shows the chosen font, and sizes in proportion.
-                              style: TextStyle(
-                                fontFamily: _font.family,
-                                fontWeight: _font.weight ?? FontWeight.w600,
-                                fontSize: _LineController.boxPx(_level),
-                                color: AppColors.textPrimary,
-                              ),
-                              decoration: InputDecoration(
-                                counterText:
-                                    '${visibleLength(_line.text)}/$kStoryLineMax',
-                                hintText: 'Write anything, in your own words',
-                                filled: true,
-                                fillColor: AppColors.primaryLight,
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                  borderSide: BorderSide.none,
-                                ),
-                              ),
                             ),
-                            const SizedBox(height: 6),
-                            const _Label('Font and size'),
                             TextFieldTapRegion(
                               child: RichStyleBar(
                                 font: _font,
@@ -534,6 +536,10 @@ class StoryMomentCard extends StatelessWidget {
     this.big = false,
     this.font = PostFont.classic,
     this.level = kDefaultSizeLevel,
+    this.editor,
+    this.editorFocus,
+    this.editorFormatters,
+    this.onEdited,
   });
 
   final StoryMoment moment;
@@ -549,6 +555,13 @@ class StoryMomentCard extends StatelessWidget {
   /// The card font and the size of the whole line.
   final PostFont font;
   final int level;
+
+  /// The maker types straight onto the card: when set, the line is a text
+  /// field (showing [placeholder] while empty) instead of plain text.
+  final StoryLineController? editor;
+  final FocusNode? editorFocus;
+  final List<TextInputFormatter>? editorFormatters;
+  final ValueChanged<String>? onEdited;
 
   @override
   Widget build(BuildContext context) {
@@ -606,35 +619,74 @@ class StoryMomentCard extends StatelessWidget {
             ],
           ),
         ],
-        if (line.isNotEmpty) ...[
+        if (editor != null || line.isNotEmpty) ...[
           SizedBox(height: (hasEmoji || moment.stars > 0 ? 18 : 0) * scale),
-          Text.rich(
-            TextSpan(
-              children: scopeSpans(
-                line,
-                TextStyle(
-                  color: hasLine ? ink : ink.withValues(alpha: 0.5),
-                  fontFamily: font.family,
-                  fontSize:
-                      lineBase *
-                      fit *
-                      sizePx(level) /
-                      sizePx(kDefaultSizeLevel),
-                  height: 1.25,
-                  fontWeight: font.weight ?? FontWeight.w700,
+          Builder(
+            builder: (context) {
+              final lineStyle = TextStyle(
+                color: hasLine ? ink : ink.withValues(alpha: 0.5),
+                fontFamily: font.family,
+                fontSize:
+                    lineBase * fit * sizePx(level) / sizePx(kDefaultSizeLevel),
+                height: 1.25,
+                fontWeight: font.weight ?? FontWeight.w700,
+              );
+              final cardTheme = ScopeTheme(
+                'story',
+                colors,
+                ink,
+                ink.withValues(alpha: 0.2),
+                ink,
+              );
+              double sizeOf(int l) =>
+                  lineBase * fit * sizePx(l) / sizePx(kDefaultSizeLevel);
+              final ed = editor;
+              if (ed != null) {
+                ed
+                  ..theme = cardTheme
+                  ..sizeOf = sizeOf;
+                return TextField(
+                  controller: ed,
+                  focusNode: editorFocus,
+                  inputFormatters: editorFormatters,
+                  onChanged: onEdited,
+                  maxLines: null,
+                  keyboardType: TextInputType.multiline,
+                  textCapitalization: TextCapitalization.sentences,
+                  textAlign: TextAlign.center,
+                  cursorColor: ink,
+                  style: lineStyle.copyWith(color: ink),
+                  // No box of its own: the app's text field theme gives every
+                  // state a border, so each one is switched off here.
+                  decoration: InputDecoration(
+                    isCollapsed: true,
+                    filled: false,
+                    contentPadding: EdgeInsets.zero,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    disabledBorder: InputBorder.none,
+                    errorBorder: InputBorder.none,
+                    focusedErrorBorder: InputBorder.none,
+                    hintText: placeholder,
+                    hintStyle: lineStyle.copyWith(
+                      color: ink.withValues(alpha: 0.5),
+                    ),
+                  ),
+                );
+              }
+              return Text.rich(
+                TextSpan(
+                  children: scopeSpans(
+                    line,
+                    lineStyle,
+                    cardTheme,
+                    sizeOf: sizeOf,
+                  ),
                 ),
-                ScopeTheme(
-                  'story',
-                  colors,
-                  ink,
-                  ink.withValues(alpha: 0.2),
-                  ink,
-                ),
-                sizeOf: (l) =>
-                    lineBase * fit * sizePx(l) / sizePx(kDefaultSizeLevel),
-              ),
-            ),
-            textAlign: TextAlign.center,
+                textAlign: TextAlign.center,
+              );
+            },
           ),
         ],
       ],
