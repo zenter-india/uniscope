@@ -18,7 +18,7 @@ type Tab = (typeof TABS)[number];
 const TAB_LABELS: Record<Tab, string> = {
   reports: 'Reports',
   posts: 'All posts',
-  words: 'Blocked words',
+  words: 'Flagged words',
   blocked: 'Blocked from posting',
 };
 
@@ -114,11 +114,13 @@ export default async function CommunityPage({
   return (
     <DashboardShell title="Community" email={email}>
       <p className="mb-5 text-sm text-zinc-500 dark:text-zinc-400">
-        Posts and comments from the app&apos;s Home feed. Abusive words, phone numbers,
-        links and handles are blocked automatically before anything is posted, and a
-        post or comment reported by 3 different people is hidden until you review it.
-        This is where reports are reviewed, the blocked words are edited, and where
-        people can be blocked from posting.
+        Posts and comments from the app&apos;s Home feed. Phone numbers, links, emails
+        and handles are blocked automatically before anything is posted. Abusive words
+        are not blocked: the app shows a strict warning that foul language leads to
+        permanent account restriction, and the person can still post, so act on them
+        through Reports and Blocked from posting. A post or comment reported by 3
+        different people is hidden until you review it. This is also where the flagged
+        words are edited.
       </p>
       <FilterTabs
         items={TABS}
