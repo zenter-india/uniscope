@@ -8,7 +8,8 @@ import type { CommunityWordList, CommunityWordRule } from './types';
 
 /**
  * The abusive-word list: the built-in words, plus the ones added here, minus the
- * ones cleared here as false alarms. Changes apply to new posts and comments
+ * ones cleared here as false alarms. A listed word only triggers a warning in the
+ * app; it does not stop the post (contact details do). Changes apply to new posts and comments
  * within a minute. The tester shows what the filters would say about a piece
  * of text without posting anything.
  */
@@ -33,7 +34,7 @@ export function WordsPanel({ initial }: { initial: CommunityWordList }) {
   const submit = (kind: 'BLOCK' | 'ALLOW') => {
     const w = word.trim();
     if (!w) return;
-    run(() => setCommunityWord(w, kind), kind === 'BLOCK' ? `"${w.toLowerCase()}" is now blocked.` : `"${w.toLowerCase()}" is now allowed.`);
+    run(() => setCommunityWord(w, kind), kind === 'BLOCK' ? `"${w.toLowerCase()}" is now on the warning list.` : `"${w.toLowerCase()}" is now allowed.`);
     setWord('');
   };
 
@@ -71,8 +72,9 @@ export function WordsPanel({ initial }: { initial: CommunityWordList }) {
       <section className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
         <h2 className="text-sm font-medium text-zinc-900 dark:text-zinc-100">Add or clear a word</h2>
         <p className="mt-1 text-xs text-zinc-500">
-          One word, letters only. <strong>Block</strong> adds it to the list. <strong>Allow</strong> clears a word the
-          list wrongly catches (for example a place name), so it can be posted.
+          One word, letters only. <strong>Flag</strong> adds it to the warning list: people who use it see a strict
+          warning but can still post. <strong>Allow</strong> clears a word the list wrongly catches (for example a
+          place name), so it gets no warning.
         </p>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <Input
@@ -84,7 +86,7 @@ export function WordsPanel({ initial }: { initial: CommunityWordList }) {
             onKeyDown={(e) => e.key === 'Enter' && submit('BLOCK')}
           />
           <Button variant="dangerSolid" disabled={pending || !word.trim()} onClick={() => submit('BLOCK')}>
-            Block
+            Flag
           </Button>
           <Button disabled={pending || !word.trim()} onClick={() => submit('ALLOW')}>
             Allow
@@ -122,7 +124,8 @@ export function WordsPanel({ initial }: { initial: CommunityWordList }) {
       <section className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
         <h2 className="text-sm font-medium text-zinc-900 dark:text-zinc-100">Try a piece of text</h2>
         <p className="mt-1 text-xs text-zinc-500">
-          Shows what would be blocked, including phone numbers, links, emails and handles. Nothing is posted.
+          Shows what the filters would catch. Phone numbers, links, emails and handles are blocked; flagged words only
+          get a warning. Nothing is posted.
         </p>
         <Textarea
           className="mt-3"
@@ -142,11 +145,14 @@ export function WordsPanel({ initial }: { initial: CommunityWordList }) {
           {result && (
             <span className="text-sm">
               {result.blockedWords.length === 0 && result.contacts.length === 0 ? (
-                <span className="text-emerald-700 dark:text-emerald-400">Allowed. Nothing would be blocked.</span>
+                <span className="text-emerald-700 dark:text-emerald-400">Allowed. Nothing would be flagged or blocked.</span>
               ) : (
                 <span className="text-red-700 dark:text-red-400">
-                  Blocked:{' '}
-                  {[...result.blockedWords.map((w) => `“${w}” (word)`), ...result.contacts.map((c) => `“${c}” (contact detail)`)].join(', ')}
+                  Found:{' '}
+                  {[
+                    ...result.blockedWords.map((w) => `“${w}” (word, warning only)`),
+                    ...result.contacts.map((c) => `“${c}” (contact detail, blocked)`),
+                  ].join(', ')}
                 </span>
               )}
             </span>
