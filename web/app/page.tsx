@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { SiteNav } from "../components/SiteNav";
-import { HeroCold } from "../components/HeroCold";
-import { HeroWarm } from "../components/HeroWarm";
+import { HeroAnimated } from "../components/HeroAnimated";
+import { HeroFeatures } from "../components/HeroFeatures";
 import { ClosingCta } from "../components/ClosingCta";
 import { GetStarted } from "../components/GetStarted";
 import { AppDownload } from "../components/AppDownload";
@@ -11,8 +11,8 @@ export default function HomePage() {
   return (
     <>
       <SiteNav />
-      <HeroCold />
-      <HeroWarm />
+      <HeroAnimated />
+      <HeroFeatures />
       <ClosingCta />
       <GetStarted />
       <AppDownload />
